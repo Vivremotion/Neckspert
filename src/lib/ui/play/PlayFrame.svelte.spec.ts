@@ -349,14 +349,8 @@ describe('PlayFrame', () => {
 		for (const name of ['lane', 'link-lane']) {
 			for (const status of ['count-in', 'awaiting'] as const) {
 				// A level: only ever told before play (the breath, the listen-in, the count).
-<<<<<<< HEAD
 				expect(shown(name, status, 'level-up')).toBe('field');
 				expect(shown(name, status, 'level-down')).toBe('field');
-				expect(shown(name, status, 'aid-level')).toBe('field');
-=======
-				expect(shown(world, status, 'level-up')).toBe('field');
-				expect(shown(world, status, 'level-down')).toBe('field');
->>>>>>> 3078bb4 (feat: count levels from the first, without aid levels)
 			}
 		}
 		const controller = new StageController();

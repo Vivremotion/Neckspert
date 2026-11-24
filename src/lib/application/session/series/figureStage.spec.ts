@@ -537,11 +537,10 @@ describe('figureStage, a form moved to its chord', () => {
 		]);
 	});
 
-<<<<<<< HEAD
 	it('writes the spelling of its moved notes into the figure, for the staff', () => {
 		const flat = {
 			...planned(FORM_EXERCISE, { shape: 'maj7', first: 'es', beats: 4 }),
-			exerciseLevel: -1
+			exerciseLevel: 0
 		};
 		const notes = stage(FORM_EXERCISE, flat, 'round').figure.voices[0].elements.flatMap((e) =>
 			e.kind === 'note' ? [[e.pitch, e.accidental]] : []
@@ -574,7 +573,7 @@ describe('figureStage, a form moved to its chord', () => {
 		};
 		const aided = {
 			...planned(onFlats, { shape: 'maj7', first: 'd', beats: 4 }),
-			exerciseLevel: -1
+			exerciseLevel: 0
 		};
 		const engraved = stage(onFlats, aided, 'round').figure;
 		expect(validateFigure(engraved)).toBeNull();
@@ -583,14 +582,9 @@ describe('figureStage, a form moved to its chord', () => {
 		).toEqual([undefined, 1, undefined, 1]);
 	});
 
-	it('writes its moved notes into the figure for the tab aid', () => {
-		const aided = { ...item, exerciseLevel: -1 };
-		const model = stage(FORM_EXERCISE, aided, 'round');
-=======
 	it('writes its moved notes into the figure for the tab its level 1 shows', () => {
 		const tabbed = { ...item, exerciseLevel: 0 };
 		const model = stage(FORM_EXERCISE, tabbed, 'round');
->>>>>>> 3078bb4 (feat: count levels from the first, without aid levels)
 		expect(model.notation).toEqual({ staff: false, tab: true });
 		const notes = model.figure.voices[0].elements.flatMap((e) =>
 			e.kind === 'note' ? [{ pitch: e.pitch, string: e.string }] : []
