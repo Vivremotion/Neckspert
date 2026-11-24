@@ -69,7 +69,7 @@
 	 * in a bar without click, « silence » (the cursor is gone too). No « clic »: the click is
 	 * the rule, its absence the state worth a word.
 	 */
-	const levelText = $derived(m.level.aid ? t.aidLevel : t.level(m.level.shown, m.level.of));
+	const levelText = $derived(t.level(m.level.shown, m.level.of));
 	const inPlay = $derived(m.phase === 'play' || m.phase === 'listening');
 	const parts = $derived([
 		m.exerciseLabel,
@@ -93,8 +93,7 @@
 	/** The figure goes by without the player: the accompaniment alone, or a figure heard. */
 	const phaseText = $derived(
 		m.phase === 'listen-in' || m.phase === 'listening' ? t.heard[m.phase] : null
-	);
-	const told = $derived(breathing ? toldCycle(m.settled) : null);
+	);	const told = $derived(breathing ? toldCycle(m.settled) : null);
 	const line = $derived(
 		told
 			? feedbackLine(told.report, i18n.locale, told.verdict, m.plainWords, {
