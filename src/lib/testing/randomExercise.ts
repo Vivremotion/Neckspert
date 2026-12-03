@@ -318,8 +318,8 @@ function showAt<L extends { params: object }>(levels: L[], shows: boolean[], sho
 
 /**
  * A presentation made of the set's fields, and what its showing levels add (`Shown`); now and
- * then a field or a picture it lacks. The draws are those of the aided and fading presentation
- * they replace (issue #19), so every seed draws the exercise it drew.
+ * then a field or a picture it lacks. The draw order is the one the pre-#19 generator had (issue
+ * #19), so every seed draws the exercise it drew.
  */
 function randomPresentation(
 	random: () => number,
@@ -1146,7 +1146,8 @@ function someOf<T>(random: () => number, values: readonly T[]): T[] {
 
 /**
  * A presentation of a passage, the set's fields and the member's, and what its first level shows:
- * the shapes admitted, or a detail. Drawn as the aided presentation it replaces was.
+ * the shapes admitted, or a detail. The draw order is the one the pre-#19 generator had, so every
+ * seed draws the exercise it drew.
  */
 function passagePresentation(
 	random: () => number,

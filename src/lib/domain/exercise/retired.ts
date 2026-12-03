@@ -18,6 +18,8 @@ const ANTI_BLOCKING_ADVICE =
 const LISTEN_ADVICE = 'listen "aid" is no longer read: write "free"';
 const AID_LEVEL_ADVICE =
 	'aid is no longer read: a level is its place in the list, the first is level 1; remove "aid"';
+const AIDED_LEVEL_ADVICE =
+	'params.aided is no longer read: write what the level shows in the level, e.g. "presentation.detail" or "presentation.picture"';
 
 /** The advice for a retired slot of the presentation a level writes at `path`; null for any other. */
 function presentationPathProblem(path: string, value: unknown): string | null {
@@ -32,7 +34,13 @@ function presentationPathProblem(path: string, value: unknown): string | null {
 	return null;
 }
 
-/** The levels a definition writes, each list with the path that names it. */
+/**
+ * The levels a definition writes, each list with the path that names it. `params.ladders.<nom>` is
+ * a shape the engine read before chantier 2 and reads no more (a spec pins that): it is listed
+ * here only, so a file that still writes it is refused for its retired keys rather than played
+ * without them. The checks that read levels for what they play (`validate.ts`, `checkCost.ts`)
+ * know `levels` and `params.ladder` only.
+ */
 function levelLists(
 	definition: Record<string, unknown>,
 	params: Record<string, unknown>
@@ -59,6 +67,9 @@ function levelProblem(
 				return `${name}[${index}].${AID_LEVEL_ADVICE}`;
 			}
 			if (!isRecord(level) || !isRecord(level.params)) continue;
+			if (Object.hasOwn(level.params, 'aided')) {
+				return `${name}[${index}].${AIDED_LEVEL_ADVICE}`;
+			}
 			for (const [path, value] of Object.entries(level.params)) {
 				const advice = presentationPathProblem(path, value);
 				if (advice) return `${name}[${index}].params["${path}"]: ${advice}`;
@@ -73,13 +84,6 @@ function levelProblem(
 export function retiredProblem(definition: unknown): string | null {
 	if (!isRecord(definition)) return null;
 	const params = isRecord(definition.params) ? definition.params : {};
-	if (Array.isArray(params.ladder)) {
-		for (const [index, level] of params.ladder.entries()) {
-			if (isRecord(level) && isRecord(level.params) && Object.hasOwn(level.params, 'aided')) {
-				return `params.ladder[${index}].params.aided is no longer read: write what the level shows in the level, e.g. "presentation.detail" or "presentation.picture"`;
-			}
-		}
-	}
 	const presentation = definition.presentation;
 	if (isRecord(presentation)) {
 		if (Object.hasOwn(presentation, 'aided')) return AIDED_ADVICE;

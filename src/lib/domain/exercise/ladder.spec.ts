@@ -73,7 +73,7 @@ describe('ladderOf', () => {
 		}
 		expect(validateLadder([{ ...level, drop: { failures: 0 } }])).toMatch(/drop/);
 		expect(validateLadder([{ ...level, success: 'recall' as unknown as 'direct-recall' }])).toMatch(
-			/level 0: .*success/
+			/ladder\[0\]: .*success/
 		);
 		// A lead of a beat and a half: an exact fraction of a beat.
 		expect(validateLadder([{ ...level, params: { leadBeats: 1.5 } }])).toBeNull();

@@ -115,8 +115,8 @@ function limitsProblem(definition: ExerciseDefinition): string | null {
 
 function ladderProblem(params: ExerciseDefinition['params']): string | null {
 	if (params.ladder !== undefined) {
-		const invalid = validateLadder(params.ladder as Ladder);
-		if (invalid !== null) return `params.ladder ${invalid}`;
+		const invalid = validateLadder(params.ladder as Ladder, 'params.ladder');
+		if (invalid !== null) return invalid;
 	}
 	return null;
 }
@@ -317,10 +317,10 @@ function levelsProblem(definition: ExerciseDefinition): string | null {
 				try {
 					atItemLevel = overrideParams(atLevel, level.params as LevelOverrides);
 				} catch (error) {
-					return `${field} level ${index}: ${(error as Error).message}`;
+					return `${field}[${index}]: ${(error as Error).message}`;
 				}
 				const values = valuesProblem(atItemLevel, 'level');
-				if (values !== null) return `${field} level ${index}: ${values}`;
+				if (values !== null) return `${field}[${index}]: ${values}`;
 			}
 		}
 	}
@@ -437,7 +437,7 @@ function itemsProblem(definition: ExerciseDefinition, budget: CheckBudget): stri
 					if (error instanceof RoundCheckExceeded) budget.charge(error.cost);
 					// The compiler names the exercise too: it is named once.
 					const problem = (error as Error).message.replace(`${definition.id}: `, '');
-					return `${field} does not compile at exercise level ${level}: ${problem}`;
+					return `${field} does not compile at exercise level ${level + 1}: ${problem}`;
 				}
 				budget.charge(compiledExtra(round, compiled));
 			}
@@ -475,10 +475,10 @@ function servedFiguresProblem(definition: ExerciseDefinition, budget: CheckBudge
 			served = figureItemsAt(definition, level, meter);
 		} catch (error) {
 			if (!(error instanceof RoundCompileError)) throw error;
-			return `the round does not compile at exercise level ${level}: ${named(error)}`;
+			return `the round does not compile at exercise level ${level + 1}: ${named(error)}`;
 		}
 		if (served === null) return null;
-		if (served.length === 0) return `no figure fits the round at exercise level ${level}`;
+		if (served.length === 0) return `no figure fits the round at exercise level ${level + 1}`;
 		for (const { id, item } of served) {
 			const planned: PlannedItem = {
 				exerciseId: definition.id,
@@ -501,7 +501,7 @@ function servedFiguresProblem(definition: ExerciseDefinition, budget: CheckBudge
 			} catch (error) {
 				if (error instanceof RoundCheckExceeded) budget.charge(error.cost);
 				if (!(error instanceof RoundCompileError)) throw error;
-				return `figures (${JSON.stringify(id)}) does not compile at exercise level ${level}: ${named(error)}`;
+				return `figures (${JSON.stringify(id)}) does not compile at exercise level ${level + 1}: ${named(error)}`;
 			}
 			budget.charge(compiledExtra(definition.round, compiled));
 		}

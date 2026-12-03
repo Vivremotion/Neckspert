@@ -22,20 +22,20 @@ export function levelConditionsProblem(level: Level<unknown>): string | null {
 }
 
 /**
- * Null when the ladder can be run, else why not: empty, a lead neither null (no lead) nor a
- * positive exact fraction of a beat, a success neither `'any'` nor `'direct-recall'`, a pass or
- * drop not a positive integer.
+ * Null when the ladder can be run, else why not, named by `field` and the level's place in the
+ * list: empty, a lead neither null (no lead) nor a positive exact fraction of a beat, a success
+ * neither `'any'` nor `'direct-recall'`, a pass or drop not a positive integer.
  */
-export function validateLadder(ladder: Ladder): string | null {
-	if (!Array.isArray(ladder)) return 'is not a list of levels';
-	if (ladder.length === 0) return 'is empty';
+export function validateLadder(ladder: Ladder, field = 'ladder'): string | null {
+	if (!Array.isArray(ladder)) return `${field} is not a list of levels`;
+	if (ladder.length === 0) return `${field} is empty`;
 	for (const [index, level] of ladder.entries()) {
 		const lead = level?.params?.leadBeats;
 		if (lead !== null && !(isBeatCount(lead) && lead > 0)) {
-			return `level ${index}: the lead must be null or a positive number of beats, an exact fraction of a beat, got ${lead}`;
+			return `${field}[${index}]: the lead must be null or a positive number of beats, an exact fraction of a beat, got ${lead}`;
 		}
 		const conditions = levelConditionsProblem(level);
-		if (conditions !== null) return `level ${index}: ${conditions}`;
+		if (conditions !== null) return `${field}[${index}]: ${conditions}`;
 	}
 	return null;
 }
@@ -46,7 +46,7 @@ export function ladderOf(definition: ExerciseDefinition): Ladder {
 	if (written === undefined) {
 		throw new Error(`${definition.id}: params.ladder is missing, the exercise writes no ladder`);
 	}
-	const invalid = validateLadder(written);
-	if (invalid !== null) throw new Error(`${definition.id}: params.ladder ${invalid}`);
+	const invalid = validateLadder(written, 'params.ladder');
+	if (invalid !== null) throw new Error(`${definition.id}: ${invalid}`);
 	return written;
 }

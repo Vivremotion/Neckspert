@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ARPEGGIO_EXERCISE } from '$lib/testing/arpeggioExercise';
 import { GESTURE_ZONE, LOCATE_NECK, TRIADS_ZONE } from '$lib/testing/catalog';
+import { exerciseParamsOf } from './levels';
 import {
 	CheckBudget,
 	CheckBudgetExceeded,
@@ -54,7 +55,8 @@ describe('the cost of params', () => {
 		Object.fromEntries(Array.from({ length: count }, (_, i) => [`k${i}`, i]));
 
 	it('adds to a round the params it reads, as many as its most written level and its first ladder level', () => {
-		const base = Object.keys(LOCATE_NECK.params).length + 4;
+		// The top the code counts: the entries the resolution of the exercise's params holds.
+		const base = Object.keys(exerciseParamsOf(LOCATE_NECK)).length;
 		const ladder = (LOCATE_NECK.params.ladder as { params: object }[])[0].params;
 		const first = Object.keys(ladder).length;
 		const units = (entries: number) => Math.ceil(entries / PARAM_ENTRIES_PER_UNIT);
@@ -80,7 +82,7 @@ describe('the cost of params', () => {
 	it('reads nothing it cannot count', () => {
 		expect(
 			levelsCheckCost({ ...LOCATE_NECK, levels: 'x' as never, params: 3 as never })
-		).toBeLessThanOrEqual(2);
+		).toBeLessThanOrEqual(3);
 	});
 });
 

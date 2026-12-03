@@ -485,12 +485,12 @@ describe('a definition file at the limits of what checking it may cost', () => {
 	});
 
 	it('loads the levels at the most params the budget accepts, and refuses one param more in its words', () => {
-		// 59 params at each of 100 levels and 100 ladder levels: about 296 000, loaded in about
-		// 0.45 s here (Apple M3 Pro); 60: about 312 000.
-		const accepted = timedLoad(levelsRecipe('h-recipe', 59));
+		// 61 params at each of 100 levels and 100 ladder levels load in about 0.5 s here (Apple
+		// M3 Pro); 62 ask more checking than a start can afford.
+		const accepted = timedLoad(levelsRecipe('h-recipe', 61));
 		expect(accepted.refusals).toEqual([]);
 		expect(accepted.ms).toBeLessThan(WORST_ACCEPTED_MS);
-		const over = timedLoad(levelsRecipe('h-recipe', 60));
+		const over = timedLoad(levelsRecipe('h-recipe', 62));
 		expect(over.refusals).toHaveLength(1);
 		expect(over.refusals[0].reason).toMatch(
 			/^this file asks more checking than a start can afford \(cost \d+, at most 300000\)$/
@@ -635,7 +635,7 @@ describe('a definition file at the limits of what checking it may cost', () => {
 		expect(refusals).toHaveLength(1);
 		expect(refusals[0].reason).toMatch(
 			new RegExp(
-				`^items\\[0\\] \\(${JSON.stringify(item.item).replace(/[|()]/g, '\\$&')}\\) does not compile at exercise level 0: round\\.length spans 500000 bars, more than the 1024 a round may span$`
+				`^items\\[0\\] \\(${JSON.stringify(item.item).replace(/[|()]/g, '\\$&')}\\) does not compile at exercise level 1: round\\.length spans 500000 bars, more than the 1024 a round may span$`
 			)
 		);
 		expect(ms).toBeLessThan(REFUSED_MS);
@@ -652,11 +652,11 @@ describe('a definition file at the limits of what checking it may cost', () => {
 					params: { ...(rhythm.params as object), cycleBars: 400 },
 					figures: [{ id: 'eighths', lilypond: 'c32 '.repeat(32) }]
 				},
-				'figures ("eighths") does not compile at exercise level 0: round.expectations[0].figure would give 12800 notes over 400 bars, more than the 1024 notes a figure round may hold'
+				'figures ("eighths") does not compile at exercise level 1: round.expectations[0].figure would give 12800 notes over 400 bars, more than the 1024 notes a figure round may hold'
 			],
 			[
 				{ params: { ...(rhythm.params as object), cycleBars: 400_000 } },
-				'figures ("eighths") does not compile at exercise level 0: round.length spans 400000 bars, more than the 1024 a round may span'
+				'figures ("eighths") does not compile at exercise level 1: round.length spans 400000 bars, more than the 1024 a round may span'
 			],
 			[
 				{
@@ -671,7 +671,7 @@ describe('a definition file at the limits of what checking it may cost', () => {
 						]
 					}
 				},
-				'figures ("eighths") does not compile at exercise level 0: round.length spans 50000000 bars, more than the 1024 a round may span'
+				'figures ("eighths") does not compile at exercise level 1: round.length spans 50000000 bars, more than the 1024 a round may span'
 			]
 		];
 		for (const [written, reason] of cases) {

@@ -814,7 +814,7 @@ Ces raisons valent aussi pour la consigne qu'un niveau réécrit (voir « Ce que
 Un fichier écrit avant le ticket #19 (novembre 2026) peut écrire des clés que plus rien ne lit. L'exercice est refusé, pas joué sans elles, avec une phrase qui dit quoi écrire à la place. `<liste>` est `levels`, `params.ladder` ou `params.ladders.<nom>`, et `<i>` le rang du niveau dans la liste :
 
 - `<liste>[<i>].aid is no longer read: a level is its place in the list, the first is level 1; remove "aid"`.
-- `params.ladder[<i>].params.aided is no longer read: write what the level shows in the level, e.g. "presentation.detail" or "presentation.picture"`.
+- `<liste>[<i>].params.aided is no longer read: write what the level shows in the level, e.g. "presentation.detail" or "presentation.picture"`.
 - `presentation.aided is no longer read: write "presentation.detail" or "presentation.picture" in the params of the level that shows it`. Écrit à un niveau (un chemin `presentation.aided…`, ou une `presentation` entière qui écrit `aided`), le refus nomme d'abord le niveau et le chemin : `<liste>[<i>].params["<chemin>"]: presentation.aided is no longer read: …`.
 - `presentation.fading is no longer read: no aid comes back after a miss; write "presentation.picture" in the params of the level that draws it`, de même à un niveau.
 - `params.learning.presentAtOnce is no longer read: remove it` ; `params.learning.aidFadeSuccesses is no longer read: remove it`.

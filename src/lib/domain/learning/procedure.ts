@@ -357,7 +357,7 @@ class Procedure implements LearningProcedure {
 	}
 
 	/**
-	 * A new item, served in learning at level 0, the first of its ladder (decision 5 of issue #19);
+	 * A new item, served in learning at level 1 (index 0), the first of its ladder (decision 5 of issue #19);
 	 * its card stays in memory until the recorder makes it at its first attempt, so an item a pause
 	 * cut comes again without being introduced twice. `gated` false: past the success thresholds,
 	 * only when nothing else can be served.

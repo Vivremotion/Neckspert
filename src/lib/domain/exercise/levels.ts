@@ -182,7 +182,7 @@ export function presentationOf(
 export function tempoOf(definition: ExerciseDefinition, exerciseLevel: number): number {
 	const { tempo } = resolvedParamsOf(definition, { exerciseLevel, itemLevel: null });
 	if (typeof tempo !== 'number' || !Number.isFinite(tempo) || tempo <= 0) {
-		throw new Error(`${definition.id}: level ${exerciseLevel} resolves no tempo, got ${tempo}`);
+		throw new Error(`${definition.id}: level ${exerciseLevel + 1} resolves no tempo, got ${tempo}`);
 	}
 	return tempo;
 }

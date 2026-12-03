@@ -292,7 +292,7 @@ function tabProblem(definition: ExerciseDefinition): string | null {
 		for (const { id, figure } of figuresAt(definition, entry.figure, level)) {
 			const problem = unfrettedNote(figure);
 			if (problem) {
-				return `${definition.id}: exercise level ${level} shows the tab of figure "${id}", whose ${problem}`;
+				return `${definition.id}: exercise level ${level + 1} shows the tab of figure "${id}", whose ${problem}`;
 			}
 		}
 	}

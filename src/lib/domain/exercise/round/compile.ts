@@ -50,6 +50,14 @@ function memo<T>(cache: ResolutionCache | undefined, key: string, make: () => T)
 export const ROUND_GIVEN_PARAMS: readonly string[] = ['leadBeats', 'previewBeats'];
 
 /**
+ * What a round reads of the item played: its content, its exercise level, its lead, its item level
+ * and its passage params — not the phase or the temperature it was served with, which nothing of
+ * the round reads. A `PlannedItem` is one; the summary passes what the attempt kept alone.
+ */
+export type RoundItem = Pick<PlannedItem, 'item' | 'exerciseLevel' | 'leadBeats'> &
+	Partial<Pick<PlannedItem, 'level' | 'passage'>>;
+
+/**
  * The params a template reads: the item's resolved params (`resolvedParamsOf`: the exercise's, its
  * exercise level's, its item level's), the item's lead and the preview, then its passage params
  * (`PlannedItem.passage.each`, a name the load lets no other source give). Only the level's part
@@ -57,7 +65,7 @@ export const ROUND_GIVEN_PARAMS: readonly string[] = ['leadBeats', 'previewBeats
  */
 export function roundParamsOf(
 	definition: ExerciseDefinition,
-	item: PlannedItem,
+	item: RoundItem,
 	resolved: { previewBeats: number; cache?: ResolutionCache }
 ): Readonly<Record<string, unknown>> {
 	const at = { exerciseLevel: item.exerciseLevel, itemLevel: item.level ?? null };
@@ -97,7 +105,7 @@ export class RoundCheckExceeded extends RoundCompileError {
 /** What a compilation reads, and how it names a failure. */
 interface Context {
 	definition: ExerciseDefinition;
-	item: PlannedItem;
+	item: RoundItem;
 	meter: Meter;
 	params: Readonly<Record<string, unknown>>;
 	/**
@@ -501,7 +509,7 @@ export function roundAccompanimentOf(
 	);
 	if (!isAccompaniment(found)) {
 		throw new RoundCompileError(
-			`${definition.id}: round.accompaniment reads param "${written.param}", which gives no accompaniment at exercise level ${exerciseLevel}`
+			`${definition.id}: round.accompaniment reads param "${written.param}", which gives no accompaniment at exercise level ${exerciseLevel + 1}`
 		);
 	}
 	return found;
@@ -510,7 +518,7 @@ export function roundAccompanimentOf(
 /** The context of `item`'s round, its params resolved at its levels. */
 function contextOf(
 	definition: ExerciseDefinition,
-	item: PlannedItem,
+	item: RoundItem,
 	meter: Meter,
 	resolved: { previewBeats: number; cache?: ResolutionCache; maxExpectations?: number }
 ): Context {
@@ -537,7 +545,7 @@ function firstFigureEntry(
  */
 export function roundFigureOf(
 	definition: ExerciseDefinition,
-	item: PlannedItem,
+	item: RoundItem,
 	meter: Meter
 ): { id: string; figure: Figure } | null {
 	const first = firstFigureEntry(definition.round);

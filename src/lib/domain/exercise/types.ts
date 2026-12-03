@@ -176,7 +176,7 @@ export interface LadderParams {
 }
 
 /**
- * An item's levels, level 0 first, as its exercise writes them (`params.ladder`): each level's
+ * An item's levels, level 1 first (index 0), as its exercise writes them (`params.ladder`): each level's
  * lead, its pass and drop, and what counts as a success there. A level may override any
  * other dotted path of the resolved params too (`resolvedParamsOf`).
  */

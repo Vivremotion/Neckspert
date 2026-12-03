@@ -206,8 +206,8 @@ export class ExerciseLevels {
 	}
 
 	/**
-	 * The stored state brought into the exercise's levels, `0..N-1` (a level below 0 the migration
-	 * did not shift, one above a top that came down), its runs started again; level 0 without one.
+	 * The stored state brought into the exercise's levels, `0..N-1` (an index below 0 the migration
+	 * did not shift, one above a top that came down), its runs started again; index 0 without one.
 	 */
 	private startOf(
 		exerciseId: ExerciseId,

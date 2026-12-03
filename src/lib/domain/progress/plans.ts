@@ -18,7 +18,7 @@ function shuffle<T>(items: readonly T[], random: () => number): T[] {
 
 /**
  * The level an item is free-played at: its level, brought into the ladder its exercise writes, as
- * the learning procedure serves it; an item without a level is at level 0, the procedure's default.
+ * the learning procedure serves it; an item without a level is at level 1 (index 0), the procedure's default.
  */
 export function freeLevelOf(input: {
 	subject: LearningSubject;

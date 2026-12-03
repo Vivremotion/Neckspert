@@ -153,16 +153,21 @@ function paramPaths(stack: unknown[]): string[] {
 
 /**
  * What the levels of an exercise may copy, as counted before any is resolved: `top`, the entries
- * of its own params as the engine resolves them (with the four it adds: tempo, windows, pacing,
- * direct recall); `under(key)`, the nested size of what its params hold under a key; what each
- * exercise level and each ladder level writes (`writesOf`; one level writing nothing when it
- * writes no levels).
+ * of its own params as the engine resolves them; `under(key)`, the nested size of what its params
+ * hold under a key; what each exercise level and each ladder level writes (`writesOf`; one level
+ * writing nothing when it writes no levels).
  */
 function levelShape(definition: ExerciseDefinition) {
 	const params: unknown = definition.params;
 	let own: Readonly<Record<string, unknown>> = isRecord(params) ? params : {};
+	// The keys the resolution adds over what is written — tempo, windows, pacing, the presentation,
+	// the directRecall its skill writes. `own` holds them once the resolution succeeds; they are
+	// counted apart only when it threw and the written params are counted instead.
+	const ADDED_KEYS = 5;
+	let top = Object.keys(own).length + ADDED_KEYS;
 	try {
 		own = exerciseParamsOf(definition);
+		top = Object.keys(own).length;
 	} catch {
 		// What cannot be resolved is refused by its own check; counted on what is written.
 	}
@@ -181,7 +186,7 @@ function levelShape(definition: ExerciseDefinition) {
 	const steps = Array.isArray(ladder) ? ladder : [];
 	const presentation: unknown = definition.presentation;
 	return {
-		top: Object.keys(own).length + 4,
+		top,
 		under,
 		levels,
 		// What the presentation checks resolve: the presentation and the paths each level writes in it.
@@ -217,14 +222,15 @@ function resolutionCost(
 
 /**
  * What checking the presentation at its levels costs (`presentationProblem`), an upper bound: the
- * presentation resolved and checked at each exercise level that rewrites it, and at each ladder
- * level that rewrites it over each exercise level, each time its entries and the paths written in
- * it; nothing for an exercise without a presentation.
+ * presentation resolved and checked once as it is written, then at each exercise level that
+ * rewrites it, and at each ladder level that rewrites it over each exercise level, each time its
+ * entries and the paths written in it; nothing for an exercise without a presentation.
  */
 function presentationEntries(shape: ReturnType<typeof levelShape>): number {
 	const { presentation, presentationLevels, presentationLadder, levels } = shape;
 	if (presentation === null) return 0;
-	let entries = 0;
+	// The exercise's own presentation, checked before any level's.
+	let entries = presentation;
 	for (const level of presentationLevels) {
 		if (level.count > 0) entries += presentation + level.written;
 	}

@@ -11,7 +11,7 @@ import type { PlannedItem } from '$lib/domain/types';
  * The items of an exercise session: the items the exercise writes (`items`, keys parsed by its
  * set, each with the length its entry gives), in order and again from the first; else its figures, each served as the item its
  * round reads it on (`figureItemsAt`): the same again (`pick: 'loop'`) or the next one
- * (`'next'`). Each item is a turn of the series; served at level 0, it is served again at the
+ * (`'next'`). Each item is a turn of the series; served at level 1 (index 0), it is served again at the
  * level its exercise plays (`atLevel`), with the figure of that turn that fits the level's round.
  * Free play, hot: it never ends on its own, the series' length does; it learns nothing from an
  * attempt. Throws, naming the exercise, on an item its set cannot read, or on an exercise it
@@ -79,7 +79,7 @@ function turnItems(definition: ExerciseDefinition): (turn: number, level: number
 	return (turn, level) => {
 		const figures = figureItemsAt(definition, level, meter) ?? [];
 		if (figures.length === 0) {
-			throw new Error(`No figure of ${definition.id} fits its round at level ${level}`);
+			throw new Error(`No figure of ${definition.id} fits its round at level ${level + 1}`);
 		}
 		if (definition.pick !== 'next') return figures[0].item;
 		return figures[turn % figures.length].item;

@@ -122,7 +122,9 @@ function leadProblem(check: Check): string | null {
 	);
 	return without.length === 0
 		? null
-		: `reads param "leadBeats", which ${field} level ${without.join(', ')} gives no lead`;
+		: `reads param "leadBeats", which ${without
+				.map((at) => `${field}[${at}]`)
+				.join(', ')} ${without.length === 1 ? 'gives' : 'give'} no lead`;
 }
 
 /**
@@ -418,7 +420,7 @@ function namedFigures(
 			if (!found) {
 				return at(
 					field,
-					`reads param "${ref.param}", which exercise level ${level} gives as ${JSON.stringify(id) ?? 'nothing'}, not a figure the exercise writes (${known})`
+					`reads param "${ref.param}", which exercise level ${level + 1} gives as ${JSON.stringify(id) ?? 'nothing'}, not a figure the exercise writes (${known})`
 				);
 			}
 			if (!named.includes(found)) named.push(found);
@@ -771,7 +773,7 @@ function shapeProblem(check: Check, template: Record_): string | null {
 		if (level !== null) {
 			return at(
 				'policy.verdict',
-				`"${String(policy.verdict)}" judges against params.thresholds, which exercise level ${level} does not give`
+				`"${String(policy.verdict)}" judges against params.thresholds, which exercise level ${level + 1} does not give`
 			);
 		}
 	}
@@ -822,7 +824,7 @@ function accompanimentProblem(check: Check, accompaniment: unknown): string | nu
 		if (problem !== null) {
 			return at(
 				'accompaniment',
-				`reads param "${accompaniment.param}", which at exercise level ${level} ${problem}`
+				`reads param "${accompaniment.param}", which at exercise level ${level + 1} ${problem}`
 			);
 		}
 	}

@@ -246,12 +246,12 @@ function* levelsOf(
 	for (let level = 0; level < count; level++) {
 		const base = resolvedParamsOf(definition, { exerciseLevel: level, itemLevel: null });
 		if (steps === null) {
-			yield { where: `exercise level ${level}`, params: base };
+			yield { where: `exercise level ${level + 1}`, params: base };
 			continue;
 		}
 		for (const [i, step] of steps.entries()) {
 			yield {
-				where: `exercise level ${level}, item level ${i}`,
+				where: `exercise level ${level + 1}, item level ${i + 1}`,
 				params: Object.keys(step).length === 0 ? base : overrideParams(base, step)
 			};
 		}

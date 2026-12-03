@@ -45,7 +45,7 @@ describe('validateExercise', () => {
 			'locate-note-string: params.ladder is empty'
 		);
 		expect(validateExercise(withParams({ ladder: [{ params: { leadBeats: -2 } }] }))).toMatch(
-			/^locate-note-string: params\.ladder level 0: the lead .*-2/
+			/^locate-note-string: params\.ladder\[0\]: the lead .*-2/
 		);
 		expect(validateExercise(withParams({ windows: { perfectMs: -1 } }))).toMatch(
 			/^locate-note-string: params\.windows\.perfectMs /
@@ -92,7 +92,7 @@ describe('validateExercise', () => {
 			/^locate-note-string: params\.learning\.retestGaps /
 		);
 		expect(validateExercise(withParams({ ladder: [{ params: { leadBeats: 1.0001 } }] }))).toMatch(
-			/^locate-note-string: params\.ladder level 0: the lead .*1\.0001/
+			/^locate-note-string: params\.ladder\[0\]: the lead .*1\.0001/
 		);
 		expect(validateExercise(withParams({ windows: { anchorChordFromBeats: 1.0001 } }))).toMatch(
 			/^locate-note-string: params\.windows\.anchorChordFromBeats /
@@ -122,13 +122,13 @@ describe('validateExercise', () => {
 			{ params: { leadBeats: 2, 'windows.perfectMs.at': 60 } }
 		];
 		expect(validateExercise(withParams({ ladder }))).toMatch(
-			/^locate-note-string: params\.ladder level 1: .*windows\.perfectMs\.at/
+			/^locate-note-string: params\.ladder\[1\]: .*windows\.perfectMs\.at/
 		);
 	});
 
 	it('refuses an item level whose leadBeats is not a beat count', () => {
 		expect(validateExercise(withParams({ ladder: [{ params: { leadBeats: '4' } }] }))).toMatch(
-			/^locate-note-string: params\.ladder level 0: the lead /
+			/^locate-note-string: params\.ladder\[0\]: the lead /
 		);
 	});
 
@@ -522,7 +522,7 @@ describe('validateExercise on listed items', () => {
 		});
 		expect(validateExercise(beyond)).toMatch(
 			new RegExp(
-				`^${ARPEGGIO_EXERCISE.id}: items\\[0\\] .* at exercise level 0: round\\.expectations\\[0\\]\\.content\\.pattern asks note 4`
+				`^${ARPEGGIO_EXERCISE.id}: items\\[0\\] .* at exercise level 1: round\\.expectations\\[0\\]\\.content\\.pattern asks note 4`
 			)
 		);
 	});
@@ -699,7 +699,7 @@ describe('validateExercise limits', () => {
 			levels
 		};
 		expect(validateExercise(exercise)).toBe(
-			'rhythm-offbeats: no figure fits the round at exercise level 2'
+			'rhythm-offbeats: no figure fits the round at exercise level 3'
 		);
 		expect(validateExercise({ ...exercise, levels: plainLevels(3) })).toBeNull();
 	});

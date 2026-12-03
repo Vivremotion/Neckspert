@@ -25,6 +25,14 @@ describe('retiredProblem', () => {
 		);
 	});
 
+	it('names the level of a ladder of params.ladders that writes aided, the same way', () => {
+		expect(
+			retiredProblem({ params: { ladders: { locate: ladder({ aided: true }) } } })
+		).toBe(
+			'params.ladders.locate[1].params.aided is no longer read: write what the level shows in the level, e.g. "presentation.detail" or "presentation.picture"'
+		);
+	});
+
 	it('refuses an aided presentation, and says where its line or picture goes', () => {
 		expect(retiredProblem({ presentation: { primary: '{note}', aided: { line: '{fret}' } } })).toBe(
 			'presentation.aided is no longer read: write "presentation.detail" or "presentation.picture" in the params of the level that shows it'

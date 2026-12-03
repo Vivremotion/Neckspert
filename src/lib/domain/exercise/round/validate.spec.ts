@@ -111,7 +111,7 @@ describe('roundProblem', () => {
 			params: { ...LOCATE_NECK.params, ladder }
 		};
 		expect(roundProblem(noLead)).toMatch(
-			/round\.prompt\.lead .*"leadBeats".*params\.ladder level 1, 3 gives? no lead/
+			/round\.prompt\.lead .*"leadBeats".*params\.ladder\[1\], params\.ladder\[3\] give no lead/
 		);
 		const noLadder: ExerciseDefinition = { ...LOCATE_NECK, params: {} };
 		expect(roundProblem(noLadder)).toMatch(/round\.prompt\.lead .*"leadBeats".*no ladder/);
@@ -281,14 +281,14 @@ describe('roundProblem', () => {
 		}));
 		const unjudged = { ...cycled, params: { ...cycled.params, thresholds: undefined } };
 		expect(roundProblem(unjudged)).toBe(
-			'round.policy.verdict "cycle" judges against params.thresholds, which exercise level 0 does not give'
+			'round.policy.verdict "cycle" judges against params.thresholds, which exercise level 1 does not give'
 		);
 		// Given by the exercise, or by every level that overrides them.
 		const thresholds = { regularity: 40, holdOffset: 60, holdDrift: 25, precision: 60 };
 		expect(roundProblem({ ...cycled, params: { ...cycled.params, thresholds } })).toBeNull();
 		const leveled = { ...unjudged, levels: [{ params: { thresholds } }, { params: {} }] };
 		expect(roundProblem(leveled)).toBe(
-			'round.policy.verdict "cycle" judges against params.thresholds, which exercise level 1 does not give'
+			'round.policy.verdict "cycle" judges against params.thresholds, which exercise level 2 does not give'
 		);
 	});
 
@@ -434,7 +434,7 @@ describe('roundProblem', () => {
 				levels: [{ params: {} }, { params: { figure: 'sixteenths' } }]
 			};
 			expect(roundProblem(level)).toMatch(
-				/^round\.expectations\[0\]\.figure reads param "figure", which exercise level 1 gives as "sixteenths"/
+				/^round\.expectations\[0\]\.figure reads param "figure", which exercise level 2 gives as "sixteenths"/
 			);
 			expect(roundProblem(withEntry(ARPEGGIO, { figure: { item: 'figure' } }))).toMatch(
 				/^round\.expectations\[0\]\.figure .*"figure" which reads figure, not placed-voicing/
@@ -643,11 +643,11 @@ describe('roundProblem, a content written as a selection', () => {
 			}
 		};
 		expect(problem(once, { family: 'note-places', where: [{ at: { param: 'a.b' } }] })).toBe(
-			'round.expectations[0].content.where[0] reads param "a.b", which exercise level 0, item level 1 does not write'
+			'round.expectations[0].content.where[0] reads param "a.b", which exercise level 1, item level 2 does not write'
 		);
 		const text = { ...LOCATE_NECK, params: { ...LOCATE_NECK.params, a: { b: 'six' } } };
 		expect(problem(text, { family: 'note-places', where: [{ at: { param: 'a.b' } }] })).toMatch(
-			/^round\.expectations\[0\]\.content\.where\[0\] reads param "a\.b", which exercise level 0, item level 0 gives as "six", not a number$/
+			/^round\.expectations\[0\]\.content\.where\[0\] reads param "a\.b", which exercise level 1, item level 1 gives as "six", not a number$/
 		);
 	});
 

@@ -28,13 +28,8 @@ function playedOf(
 		const played = roundFigureOf(
 			exercise,
 			{
-				exerciseId: exercise.id,
-				skill: attempt.skill,
-				exerciseLevel: attempt.data.level,
 				item: attempt.data.item,
-				// The figure reads no phase; an exercise session serves its rounds free.
-				phase: 'free',
-				temperature: attempt.temperature,
+				exerciseLevel: attempt.data.level,
 				leadBeats: null
 			},
 			meter
