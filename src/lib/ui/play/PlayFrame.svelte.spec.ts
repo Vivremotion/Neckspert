@@ -420,8 +420,6 @@ describe('PlayFrame', () => {
 		}
 	});
 
-	});
-
 	it('keeps counting, big, until the change itself, after its round has opened', () => {
 		const controller = new StageController();
 		controller.view.status = 'awaiting';

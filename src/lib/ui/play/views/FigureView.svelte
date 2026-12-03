@@ -93,7 +93,8 @@
 	/** The figure goes by without the player: the accompaniment alone, or a figure heard. */
 	const phaseText = $derived(
 		m.phase === 'listen-in' || m.phase === 'listening' ? t.heard[m.phase] : null
-	);	const told = $derived(breathing ? toldCycle(m.settled) : null);
+	);
+	const told = $derived(breathing ? toldCycle(m.settled) : null);
 	const line = $derived(
 		told
 			? feedbackLine(told.report, i18n.locale, told.verdict, m.plainWords, {

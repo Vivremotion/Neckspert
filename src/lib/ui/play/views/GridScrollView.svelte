@@ -136,7 +136,8 @@
 				<Drawn picture={stage.picture} chordDiagram={stage.chordDiagram} />
 			</div>
 		{/if}
-	</div></div>
+	</div>
+</div>
 
 <style>
 	/* The chord over the chart; the frame paints the field. */
@@ -217,7 +218,8 @@
 	/* The chord scales to the centre's width (the prompt reads it in cqi); the next chord stands
 	   beside it, or under it when the row is too narrow for both. No container of its own: an
 	   inline-size container with no width of its own measures 0, and the chord with it. */
-	.current {		min-width: 0;
+	.current {
+		min-width: 0;
 	}
 
 	.next {

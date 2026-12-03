@@ -92,7 +92,8 @@
 			caption={null}
 			imprint={view.status === 'verdict'}
 		/>
-	</div></div>
+	</div>
+</div>
 
 <style>
 	/* The chord over the lane; the frame paints the ground. */

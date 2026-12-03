@@ -257,5 +257,4 @@
 	.status p {
 		margin: 0;
 	}
-
 </style>

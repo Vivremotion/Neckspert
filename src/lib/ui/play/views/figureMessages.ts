@@ -31,7 +31,8 @@ function barList(bars: readonly number[], more: boolean, and: string): string {
 const FR = {
 	level: (shown: number, of: number) => `niveau ${shown} sur ${of}`,
 	/** The tempo with the unit of its beat, as the info line writes it: « ♩ = 80 », « ♪ = 90 ». */
-	tempo: (unit: string, bpm: number) => `${unit} = ${bpm}`,	bar: (bar: number, of: number) => `mesure ${bar} / ${of}`,
+	tempo: (unit: string, bpm: number) => `${unit} = ${bpm}`,
+	bar: (bar: number, of: number) => `mesure ${bar} / ${of}`,
 	silence: 'silence',
 	/** The figure goes by without the player: the accompaniment alone, or a figure heard. */
 	heard: {
@@ -103,7 +104,8 @@ const FR = {
 
 const EN: typeof FR = {
 	level: (shown, of) => `level ${shown} of ${of}`,
-	tempo: (unit, bpm) => `${unit} = ${bpm}`,	bar: (bar, of) => `bar ${bar} / ${of}`,
+	tempo: (unit, bpm) => `${unit} = ${bpm}`,
+	bar: (bar, of) => `bar ${bar} / ${of}`,
 	silence: 'silence',
 	heard: {
 		'listen-in': 'Listen to the click',
