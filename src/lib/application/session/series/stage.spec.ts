@@ -18,7 +18,6 @@ const ITEM: PlannedItem = {
 	item: { figureId: 'eighths', level: 0 },
 	phase: 'learning',
 	temperature: 'hot',
-	aid: 'none',
 	leadBeats: null
 };
 
@@ -50,8 +49,8 @@ function modelOf(
 		runRounds: [],
 		endedSessions: 0,
 		played: null,
-			live: null,
-			coming: null
+		live: null,
+		coming: null
 	}) as Record<string, unknown>;
 }
 

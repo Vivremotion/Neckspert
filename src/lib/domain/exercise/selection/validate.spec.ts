@@ -63,7 +63,7 @@ describe('selectionProblemOf', () => {
 		expect(selectionProblemOf(CLIMB_PASSAGES, climbing({ param: 'direction' }))).toBeNull();
 		const sideways = { ...TRIADS_ZONE, params: { ...TRIADS_ZONE.params, way: 'sideways' } };
 		expect(selectionProblemOf(sideways, climbing({ param: 'way' }))).toBe(
-			'where[0].position.toward reads param "way", which exercise level 0, item level 0 gives as "sideways", not up or down'
+			'where[0].position.toward reads param "way", which exercise level 1, item level 1 gives as "sideways", not up or down'
 		);
 		expect(selectionProblemOf(TRIADS_ZONE, climbing({ param: 'nope' }))).toBe(
 			'where[0].position.toward reads param "nope", which no level of the exercise writes'

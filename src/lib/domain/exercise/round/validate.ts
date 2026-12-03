@@ -17,7 +17,6 @@ import { pacingOf } from '../pacing';
 import { ladderOf } from '../ladder';
 import type { ExerciseDefinition } from '../types';
 import { exerciseLevelsOf, exerciseParamsOf, resolvedParamsOf } from '../levels';
-import { levelRange } from '../../time/levels';
 import { selectionFieldProblem, type LevelSweep } from '../selection/validate';
 import { isSelectionTemplate } from '../selection/types';
 import { FIGURE_CONTENT } from './types';
@@ -123,7 +122,9 @@ function leadProblem(check: Check): string | null {
 	);
 	return without.length === 0
 		? null
-		: `reads param "leadBeats", which ${field} level ${without.join(', ')} gives no lead`;
+		: `reads param "leadBeats", which ${without
+				.map((at) => `${field}[${at}]`)
+				.join(', ')} ${without.length === 1 ? 'gives' : 'give'} no lead`;
 }
 
 /**
@@ -375,10 +376,9 @@ function sensorProblem(check: Check, field: string, sensor: unknown): string | n
 	return null;
 }
 
-/** The exercise levels, from the lowest. */
+/** The exercise levels' indexes, from the first. */
 function exerciseLevelIndexes(definition: ExerciseDefinition): number[] {
-	const { lowest, highest } = levelRange(exerciseLevelsOf(definition));
-	return Array.from({ length: highest - lowest + 1 }, (_, i) => lowest + i);
+	return exerciseLevelsOf(definition).map((_, i) => i);
 }
 
 /** The figures a figure entry may name, or why it names none the exercise can play. */
@@ -420,7 +420,7 @@ function namedFigures(
 			if (!found) {
 				return at(
 					field,
-					`reads param "${ref.param}", which exercise level ${level} gives as ${JSON.stringify(id) ?? 'nothing'}, not a figure the exercise writes (${known})`
+					`reads param "${ref.param}", which exercise level ${level + 1} gives as ${JSON.stringify(id) ?? 'nothing'}, not a figure the exercise writes (${known})`
 				);
 			}
 			if (!named.includes(found)) named.push(found);
@@ -773,7 +773,7 @@ function shapeProblem(check: Check, template: Record_): string | null {
 		if (level !== null) {
 			return at(
 				'policy.verdict',
-				`"${String(policy.verdict)}" judges against params.thresholds, which exercise level ${level} does not give`
+				`"${String(policy.verdict)}" judges against params.thresholds, which exercise level ${level + 1} does not give`
 			);
 		}
 	}
@@ -782,8 +782,8 @@ function shapeProblem(check: Check, template: Record_): string | null {
 
 /** The first exercise level whose resolved params give no thresholds; null when every one does. */
 function levelWithoutThresholds(definition: ExerciseDefinition): number | null {
-	const { lowest, highest } = levelRange(exerciseLevelsOf(definition));
-	for (let level = lowest; level <= highest; level++) {
+	const count = exerciseLevelsOf(definition).length;
+	for (let level = 0; level < count; level++) {
 		const { thresholds } = resolvedParamsOf(definition, { exerciseLevel: level, itemLevel: null });
 		if (typeof thresholds !== 'object' || thresholds === null) return level;
 	}
@@ -824,7 +824,7 @@ function accompanimentProblem(check: Check, accompaniment: unknown): string | nu
 		if (problem !== null) {
 			return at(
 				'accompaniment',
-				`reads param "${accompaniment.param}", which at exercise level ${level} ${problem}`
+				`reads param "${accompaniment.param}", which at exercise level ${level + 1} ${problem}`
 			);
 		}
 	}

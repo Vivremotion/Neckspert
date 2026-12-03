@@ -45,7 +45,7 @@
 	const misses = $derived(lane.verdict?.misses ?? []);
 </script>
 
-<div class="link-lane" data-aided={lane.aid ? '' : undefined}>
+<div class="link-lane" data-aided={lane.picture ? '' : undefined}>
 	<div class="centre">
 		<!-- The count's row is always there, at the height of a prompt line: the chord never moves
 		     when the counted bar comes or goes. -->
@@ -71,13 +71,13 @@
 				</Prompt>
 			</div>
 		{/if}
-		{#if lane.aid}
-			{@const Aid = PICTURE_VIEWS[lane.aid.kind]}
+		{#if lane.picture}
+			{@const Drawn = PICTURE_VIEWS[lane.picture.kind]}
 			<!-- The set's neck under the chord, the shape played and the next one in circles, in the
 			     room left above the lane: the neck's rows shrink to it. -->
 			<div class="under">
-				<div class="aid" data-testid="link-aid">
-					<Aid picture={lane.aid} chordDiagram={lane.chordDiagram} />
+				<div class="picture" data-testid="link-picture">
+					<Drawn picture={lane.picture} chordDiagram={lane.chordDiagram} />
 				</div>
 			</div>
 		{/if}
@@ -180,7 +180,7 @@
 		overflow: hidden;
 	}
 
-	.aid {
+	.picture {
 		--neck-room: 100cqb;
 		display: flex;
 		justify-content: center;
