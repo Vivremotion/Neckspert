@@ -198,13 +198,17 @@ describe('the offline evaluation over a mini corpus', () => {
 		threshold: number;
 		margin: number;
 		relation: string;
+		/** The replay pass the row came from ('default' or 'measured'); wide rows never land here. */
+		pass: string;
 	}
 
 	function readScores(outDir: string): CsvRow[] {
 		const lines = readFileSync(join(outDir, 'scores.csv'), 'utf8').trim().split('\n');
-		expect(lines[0]).toBe('takeId,eventIndex,condition,windowMs,threshold,margin,relation');
+		expect(lines[0]).toBe(
+			'takeId,eventIndex,condition,windowMs,threshold,margin,relation,pass'
+		);
 		return lines.slice(1).map((line) => {
-			const [takeId, eventIndex, condition, windowMs, threshold, margin, relation] =
+			const [takeId, eventIndex, condition, windowMs, threshold, margin, relation, pass] =
 				line.split(',');
 			return {
 				takeId,
@@ -213,7 +217,8 @@ describe('the offline evaluation over a mini corpus', () => {
 				windowMs: Number(windowMs),
 				threshold: Number(threshold),
 				margin: Number(margin),
-				relation
+				relation,
+				pass
 			};
 		});
 	}
@@ -230,6 +235,8 @@ describe('the offline evaluation over a mini corpus', () => {
 		const rows = readScores(defaultOut);
 		// 10 takes × 1 event × 5 windows × 14 thresholds × 5 margins.
 		expect(rows).toHaveLength(10 * 5 * 14 * 5);
+		// On the default profile every row comes from the default pass.
+		expect(rows.every((row) => row.pass === 'default')).toBe(true);
 		// An attack decided early stops producing readings, so two grid windows can share the
 		// same actual reading length; one row per grid window per grid pair still holds.
 		const perGridPair = new Map<string, number>();
@@ -280,5 +287,12 @@ describe('the offline evaluation over a mini corpus', () => {
 		expect(rows).toHaveLength(10 * 5 * 14 * 5 + 1 * 5 * 14 * 5);
 		const measuredRows = rows.filter((row) => row.takeId === 'mini-measured-take');
 		expect(measuredRows).toHaveLength(2 * 5 * 14 * 5);
+		// The pass column attributes each row: both passes on the measured-scope take, the
+		// default pass alone everywhere else.
+		expect(measuredRows.filter((row) => row.pass === 'default')).toHaveLength(5 * 14 * 5);
+		expect(measuredRows.filter((row) => row.pass === 'measured')).toHaveLength(5 * 14 * 5);
+		const otherRows = rows.filter((row) => row.takeId !== 'mini-measured-take');
+		expect(otherRows.length).toBeGreaterThan(0);
+		expect(otherRows.every((row) => row.pass === 'default')).toBe(true);
 	});
 });

@@ -334,6 +334,8 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 					);
 				}
 				// The CSV records the production-universe sweep: the operating point's universe.
+				// The pass column attributes each row (default / measured) so per-pass TAR and FAR
+				// can be recomputed from the raw evidence alone.
 				if (pass.universe === 'production') {
 					for (const outcome of eventOutcomes) {
 						csvRows.push(
@@ -344,7 +346,8 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 								outcome.windowMs,
 								outcome.threshold,
 								outcome.margin,
-								outcome.relation
+								outcome.relation,
+								pass.id
 							].join(',')
 						);
 					}
@@ -361,6 +364,9 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 	report.push(`- arguments : \`--click=${options.click} --profile=${options.profile}\``);
 	report.push('- point de fonctionnement : TAR maximal avec FAR ≤ 2 % dans chaque relation (règle du spike) ;');
 	report.push('  les événements hors du range du juge sont exclus de chaque dénominateur et comptés à part.');
+	report.push(
+		'- preuves complètes par lecture : `scores.csv` (une ligne par prise × événement × fenêtre × paire du gril, par passe, colonne `pass`) — généré par le harnais, non committé.'
+	);
 	report.push('');
 	report.push('## Profil mesuré');
 	report.push('');
@@ -449,7 +455,10 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 	writeFileSync(join(resolve(outDir), 'report.md'), report.join('\n'));
 	writeFileSync(
 		join(resolve(outDir), 'scores.csv'),
-		['takeId,eventIndex,condition,windowMs,threshold,margin,relation', ...csvRows].join('\n')
+		[
+			'takeId,eventIndex,condition,windowMs,threshold,margin,relation,pass',
+			...csvRows
+		].join('\n')
 	);
 
 	return {
