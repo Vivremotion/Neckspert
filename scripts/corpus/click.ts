@@ -1,11 +1,12 @@
 /**
  * Removal of the app's metronome click from a corpus take's signal, before judging.
  *
- * The corpus's mic takes hear the metronome on every beat; the spike showed that click
- * contamination materially changes spectra. The metronome replays one identical noise buffer on
- * each beat, so the click's shape is measured once — as the per-sample median across the count-in
- * clicks — and then removed per click, either by subtracting the aligned template or by gating the
- * click's range to zero.
+ * The metronome replays one identical noise buffer on each beat, so the click's shape is measured
+ * once — as the per-sample median across the count-in clicks — and then removed per click, either
+ * by subtracting the aligned template or by gating the click's range to zero, at the click times
+ * the caller passes. What the corpus actually validates is the count-in: no click-bearing take
+ * confirmed clicks on every played beat, so the harness schedules count-in clicks plus event
+ * beats only — a beat without a recorded event keeps its click if the mic ever sounded one.
  */
 
 /** How much of the template precedes the click's attack. */
