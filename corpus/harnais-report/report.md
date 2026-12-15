@@ -4,6 +4,7 @@
 - arguments : `--click=subtract --profile=both`
 - point de fonctionnement : TAR maximal avec FAR ≤ 2 % dans chaque relation (règle du spike) ;
   les événements hors du range du juge sont exclus de chaque dénominateur et comptés à part.
+- preuves complètes par lecture : `scores.csv` (une ligne par prise × événement × fenêtre × paire du gril, par passe, colonne `pass`) — généré par le harnais, non committé.
 
 ## Profil mesuré
 
