@@ -128,11 +128,12 @@
 			{/each}
 		</ol>
 
-		{#if stage.aid}
-			{@const Aid = PICTURE_VIEWS[stage.aid.kind]}
-			<!-- Its own row under the cells. No legend: the neck tells now from next by the tone of its notes. -->
-			<div class="aid" data-testid="grid-aid">
-				<Aid picture={stage.aid} chordDiagram={stage.chordDiagram} />
+		{#if stage.picture}
+			{@const Drawn = PICTURE_VIEWS[stage.picture.kind]}
+			<!-- Its own row under the cells, as the link's under its lane. No legend: the neck tells now
+			     from next by the tone of its notes. -->
+			<div class="picture" data-testid="grid-picture">
+				<Drawn picture={stage.picture} chordDiagram={stage.chordDiagram} />
 			</div>
 		{/if}
 	</div>
@@ -347,8 +348,8 @@
 		flex: none;
 	}
 
-	/* The aid's neck at the chart's width: a climb's first change spans the whole neck. */
-	.aid {
+	/* The picture's neck at the chart's width: a climb's first change spans the whole neck. */
+	.picture {
 		--neck-max: none;
 		min-width: 0;
 	}
