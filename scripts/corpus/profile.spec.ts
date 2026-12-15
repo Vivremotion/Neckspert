@@ -56,9 +56,9 @@ describe('measureProfile', () => {
 		expect(profile[0]).toBe(1);
 	});
 
-	it('returns the neutral 1/h profile when every segment is out of the judge range (midi 50)', () => {
+	it('returns the neutral 1/h profile when every segment is out of the judge range (midi 34)', () => {
 		const profile = measureProfile([
-			segmentOf(50, [1, 0.5, 0.25, 0.1, 0.05, 0.03, 0.02, 0.01, 0.01, 0.01])
+			segmentOf(34, [1, 0.5, 0.25, 0.1, 0.05, 0.03, 0.02, 0.01, 0.01, 0.01])
 		]);
 		expect(profile).toEqual(Array.from({ length: 10 }, (_, i) => 1 / (i + 1)));
 	});

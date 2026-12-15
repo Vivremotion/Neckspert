@@ -149,7 +149,7 @@ describe('outcomesOf', () => {
 	it('lets an out-of-judge-range event flow through as excluded outcomes', () => {
 		const outcomes = outcomesOf(
 			reports(),
-			eventOf([50, 59, 64]),
+			eventOf([34, 41, 46]),
 			CANDIDATES,
 			'take-1',
 			'di_plaque'

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { NOTE_HI, NOTE_LO } from '../../src/lib/infrastructure/audio/chords/constants.ts';
 import type { ChordCandidate } from '../../src/lib/application/ports/ChordVerifierPort.ts';
 import type { TakeEvent } from './loadTake';
 import { aggregate, classify, decideAt, inJudgeRange, operatingPoint, pointVerdict } from './score';
@@ -49,16 +50,16 @@ function outcomeOf(
 }
 
 describe('inJudgeRange', () => {
-	it('rejects a voicing whose lowest midi is under 52', () => {
-		expect(inJudgeRange(eventOf([50, 59, 64]))).toBe(false);
+	it('rejects a voicing whose lowest midi is under the production range', () => {
+		expect(inJudgeRange(eventOf([34, 41, 46]))).toBe(false);
 	});
 
 	it('accepts a voicing entirely inside the judge range, bounds inclusive', () => {
-		expect(inJudgeRange(eventOf([52, 59, 64]))).toBe(true);
-		expect(inJudgeRange(eventOf([52, 67, 84]))).toBe(true);
+		expect(inJudgeRange(eventOf([NOTE_LO, 43, 48]))).toBe(true);
+		expect(inJudgeRange(eventOf([52, 67, NOTE_HI]))).toBe(true);
 	});
 
-	it('rejects a voicing whose highest midi is over 84', () => {
+	it('rejects a voicing whose highest midi is over the production range', () => {
 		expect(inJudgeRange(eventOf([57, 64, 85]))).toBe(false);
 	});
 });
@@ -90,7 +91,8 @@ describe('classify', () => {
 	});
 
 	it('excludes an event whose voicing sits out of the judge range', () => {
-		expect(classify('0,1,2', eventOf([50, 59, 64]), CANDIDATES)).toBe('excluded');
+		expect(classify('0,1,2', eventOf([34, 41, 46]), CANDIDATES)).toBe('excluded');
+		expect(classify('0,1,2', eventOf([57, 64, 85]), CANDIDATES)).toBe('excluded');
 	});
 
 	it('throws on a decided id absent from the candidates', () => {

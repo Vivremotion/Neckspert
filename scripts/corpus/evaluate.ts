@@ -30,6 +30,7 @@
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { NOTE_HI, NOTE_LO } from '../../src/lib/infrastructure/audio/chords/constants.ts';
 import type { ChordReport } from '../../src/lib/application/ports/ChordVerifierPort.ts';
 import { DEFAULT_VARIANT } from '../../src/lib/infrastructure/audio/chords/variants.ts';
 import { clickTemplate, removeClicks } from './click.ts';
@@ -625,7 +626,7 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 		const excludedEvents = new Set(atPoint.filter((o) => o.relation === 'excluded').map(keyOf)).size;
 		const absent = noReading[pass.id]!;
 		report.push(
-			`- passe \`${pass.id}\` : ${judgedEvents} accords jugés au point de fonctionnement de la fenêtre finale, ${excludedEvents} exclus du dénominateur (hors du range 52–84 du juge)` +
+			`- passe \`${pass.id}\` : ${judgedEvents} accords jugés au point de fonctionnement de la fenêtre finale, ${excludedEvents} exclus du dénominateur (hors du range ${NOTE_LO}–${NOTE_HI} du juge)` +
 				(absent.length > 0
 					? `, ${absent.length} sans aucune lecture : ${absent.join(', ')}.`
 					: ', aucune lecture absente.')

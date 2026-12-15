@@ -1,13 +1,10 @@
+import { NOTE_HI, NOTE_LO } from '../../src/lib/infrastructure/audio/chords/constants.ts';
 import type { ChordCandidate } from '../../src/lib/application/ports/ChordVerifierPort.ts';
 import type { Relation } from './candidates.ts';
 import type { TakeEvent } from './loadTake.ts';
 
 /** How a scored event relates to what was played: the spike's relations, plus the out-of-range exclusion. */
 export type Verdict = Relation | 'excluded';
-
-/** The judge's audio range: a voicing with any note outside it cannot be judged (ports, section 1). */
-const JUDGE_MIN_MIDI = 52;
-const JUDGE_MAX_MIDI = 84;
 
 /** The candidate kinds of production and the wide pass, mapped to the relation they stand for. */
 const RELATION_OF_KIND: Readonly<Record<string, Relation>> = {
@@ -19,9 +16,9 @@ const RELATION_OF_KIND: Readonly<Record<string, Relation>> = {
 	other: 'other'
 };
 
-/** Whether every expected note sits where the judge can hear it. */
+/** Whether every expected note sits where the judge can hear it: the production comb range. */
 export function inJudgeRange(event: TakeEvent): boolean {
-	return event.voicing.midi.every((midi) => midi >= JUDGE_MIN_MIDI && midi <= JUDGE_MAX_MIDI);
+	return event.voicing.midi.every((midi) => midi >= NOTE_LO && midi <= NOTE_HI);
 }
 
 /**
