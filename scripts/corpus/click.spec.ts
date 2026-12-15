@@ -81,6 +81,21 @@ describe('the metronome click template', () => {
 		}
 		expect(clickTemplate(samples, SAMPLE_RATE, COUNT_IN)).toBeNull();
 	});
+
+	it('rejects a loud count-in of playing noise that contains no click', () => {
+		const duration = Math.round(DURATION_SEC * SAMPLE_RATE);
+		const samples = new Float32Array(duration);
+		let seed = 0x1b3c9f5;
+		for (let i = 0; i < duration; i++) {
+			seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+			samples[i] = ((seed / 0x3fffffff) * 2 - 1) * 0.6;
+		}
+		const template = clickTemplate(samples, SAMPLE_RATE, COUNT_IN);
+		expect(template).toBeNull();
+		const clickTimes = [...countInTimes(), 2.5, 3, 3.5, 4];
+		const cleaned = removeClicks(samples, SAMPLE_RATE, template, clickTimes, 'subtract');
+		expect(Array.from(cleaned)).toEqual(Array.from(samples));
+	});
 });
 
 describe('removeClicks', () => {
@@ -137,5 +152,41 @@ describe('removeClicks', () => {
 			expect(Array.from(cleaned)).toEqual(Array.from(samples));
 		}
 		expect(Array.from(samples)).toEqual(Array.from(pristine));
+	});
+
+	it('skips a subtract whose click window does not fit inside the signal', () => {
+		const { samples } = signalWithClicks();
+		const burst = clickBurst();
+		// A click at t = 0: its 10 ms pre-attack region lies before the signal's first sample.
+		for (let i = 0; i < burst.length; i++) samples[i] += burst[i];
+		const template = clickTemplate(samples, SAMPLE_RATE, COUNT_IN);
+		expect(template).not.toBeNull();
+		const cleaned = removeClicks(samples, SAMPLE_RATE, template, [0], 'subtract');
+		expect(Array.from(cleaned)).toEqual(Array.from(samples));
+	});
+
+	it('gates the in-bounds portion of a click that runs past the end of the signal', () => {
+		const { samples } = signalWithClicks();
+		const burst = clickBurst();
+		// A click at 4.45 s: its burst ends at 35920, inside the 36000-sample signal, but its
+		// removal window [4.44 s, 4.51 s) runs 60 samples past the end.
+		const burstStart = Math.round(4.45 * SAMPLE_RATE);
+		for (let i = 0; i < burst.length; i++) samples[burstStart + i] += burst[i];
+		let peak = 0;
+		for (let i = burstStart; i < burstStart + burst.length; i++) {
+			peak = Math.max(peak, Math.abs(samples[i]));
+		}
+		expect(peak).toBeGreaterThan(0.5);
+		const template = clickTemplate(samples, SAMPLE_RATE, COUNT_IN);
+		expect(template).not.toBeNull();
+		const cleaned = removeClicks(samples, SAMPLE_RATE, template, [4.45], 'gate');
+		// Every alignment that keeps the window inside the signal starts at or before the burst and
+		// reaches the end of the signal, so the whole in-bounds burst is zeroed whichever shift
+		// wins; nothing before the earliest possible window start (±20 ms of search) is touched.
+		const earliestStart = Math.round(4.45 * SAMPLE_RATE) - 80 - 160;
+		for (let i = burstStart; i < burstStart + burst.length; i++) {
+			expect(cleaned[i]).toBe(0);
+		}
+		for (let i = 0; i < earliestStart; i++) expect(cleaned[i]).toBe(samples[i]);
 	});
 });
