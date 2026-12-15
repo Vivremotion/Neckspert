@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
+import type { ChordReport } from '../../src/lib/application/ports';
+import { FIRST_READING_MS } from '../../src/lib/infrastructure/audio/chords/constants';
+import { DEFAULT_VARIANT } from '../../src/lib/infrastructure/audio/chords/variants';
+import { readWavFile, type TakeEvent } from './loadTake';
+import { productionCandidates, wideCandidates } from './candidates';
+import { OPENS_BEFORE_BEAT_S, replay } from './replay';
+
+/** The frozen fixtures live next to the production specs, one directory up. */
+function fixture(name: string): string {
+	return fileURLToPath(
+		new URL(`../../src/lib/infrastructure/audio/chords/fixtures/${name}`, import.meta.url)
+	);
+}
+
+/** The event a fixture's frozen index entry describes, at the time its wav puts the chord at. */
+function eventOf(
+	root: string,
+	quality: 'major' | 'minor',
+	rootString: string,
+	frets: number[],
+	midi: number[],
+	timeSec = 0.4
+): TakeEvent {
+	return {
+		index: 0,
+		kind: 'chord',
+		voicing: { chord: root, root, quality, rootString, frets, midi },
+		note: null,
+		previous: null,
+		ringing: '',
+		beat: 1,
+		timeSec,
+		ok: true
+	};
+}
+
+/** The expectation the harness poses for one event: its production candidates, open on the beat. */
+function expectationOf(event: TakeEvent) {
+	return {
+		opensAt: event.timeSec - OPENS_BEFORE_BEAT_S,
+		expected: [event.voicing.frets.join(',')],
+		candidates: productionCandidates(event, null),
+		style: 'unknown' as const
+	};
+}
+
+describe('the production judge replayed on frozen corpus fixtures', () => {
+	it('decides the expected candidate on a final reading of the plaqué D fixture', () => {
+		const wav = readWavFile(fixture('01-relier_D_plaque_di-2-3-2.wav'));
+		const event = eventOf('D', 'major', 'B', [2, 3, 2], [57, 62, 66]);
+		const expectation = expectationOf(event);
+		expect(expectation.candidates.find((candidate) => candidate.kind === 'expected')?.id).toBe(
+			'2,3,2'
+		);
+		const reports = replay(wav.samples, wav.sampleRate, [expectation], [DEFAULT_VARIANT]);
+		const finals = reports.filter((report: ChordReport) => report.final);
+		expect(finals.length).toBeGreaterThanOrEqual(1);
+		const last = finals[finals.length - 1];
+		expect(last.decided).toBe('2,3,2');
+		// An expected decision is final at the first reading (250 ms): the frozen verifier stops
+		// the window as soon as it holds the expected candidate (NnlsChordVerifier.spec.ts).
+		expect(last.windowMs).toBeGreaterThanOrEqual(FIRST_READING_MS);
+	});
+
+	it('decides the expected candidate on a final window of at least 500 ms when the chord needs longer', () => {
+		const wav = readWavFile(fixture('04-relier_A_arpege_di-2-2-0.wav'));
+		const event = eventOf('A', 'major', 'G', [2, 2, 0], [57, 61, 64]);
+		const reports = replay(wav.samples, wav.sampleRate, [expectationOf(event)], [DEFAULT_VARIANT]);
+		const finals = reports.filter((report: ChordReport) => report.final);
+		// The arpeggio's later attacks hold the whole chord: a final window of 500 ms and more
+		// still decides the expected candidate — the reading the threshold sweep weighs.
+		expect(finals.some((report) => report.windowMs >= 500 && report.decided === '2,2,0')).toBe(
+			true
+		);
+	});
+});
+
+describe('the candidate universes', () => {
+	it('offers the previous chord only in the wide universe, never in production', () => {
+		const event = eventOf('D', 'major', 'B', [2, 3, 2], [57, 62, 66]);
+		// A G chord (4-3-3) still ringing when the D is struck, as a relier round has.
+		const previous = eventOf('G', 'major', 'E', [4, 3, 3], [59, 62, 67]);
+
+		const production = productionCandidates(event, previous.voicing);
+		expect(production.map((candidate) => candidate.kind)).toEqual(
+			expect.arrayContaining(['expected', 'other-inversion'])
+		);
+		expect(production.map((candidate) => candidate.id)).not.toContain('4,3,3');
+		expect(production.map((candidate) => candidate.kind)).not.toContain('previous');
+
+		const wide = wideCandidates(event, previous.voicing);
+		const previousIds = wide
+			.filter((candidate) => candidate.kind === 'previous')
+			.map((candidate) => candidate.id);
+		expect(previousIds).toContain('4,3,3');
+		// The wide universe holds the production one and adds the spike's neighbours.
+		expect(wide.filter((candidate) => candidate.kind === 'other').length).toBeGreaterThan(0);
+		for (const candidate of production) {
+			expect(wide.some((wideOne) => wideOne.id === candidate.id)).toBe(true);
+		}
+	});
+});
