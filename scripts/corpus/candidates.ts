@@ -78,6 +78,33 @@ function meanFret(notes: readonly { fret: number }[]): number {
 }
 
 /**
+ * A candidate built straight from a recorded voicing, for the takes whose shape does not occur in
+ * the close-voicing universe (the banc takes: their `frets` are recorded as played, not as
+ * close-voicing positions, so no occurrence ever matches). The judge reads only the notes' midi
+ * — the id keeps the recorded frets, and the strings follow the voicing's family when known.
+ */
+function directCandidate(
+	voicing: TakeEvent['voicing'],
+	kind: string
+): ChordCandidate {
+	let strings: readonly number[] = [3, 2, 1];
+	try {
+		strings = familyOf(voicing.rootString).strings;
+	} catch {
+		// An unknown root string still yields a candidate: the midi is what the judge reads.
+	}
+	return {
+		id: voicing.frets.join(','),
+		kind,
+		notes: voicing.midi.map((midi, i) => ({
+			string: (strings[i] ?? i + 1) as StringNumber,
+			fret: voicing.frets[i] ?? 0,
+			midi
+		}))
+	};
+}
+
+/**
  * What the app would weigh an expected voicing against, transposed from `realChords.spec.ts`:
  * the expected occurrence, its other octaves and positions, the nearest occurrence of each other
  * inversion, and each quality one semitone away. A presenter never offers the chord still ringing
@@ -94,9 +121,11 @@ export function productionCandidates(
 			candidate.notes.map((note) => note.fret).join(',') === event.voicing.frets.join(',')
 	);
 	if (!occurrence) {
-		throw new Error(
-			`${event.voicing.chord} on ${String(event.voicing.rootString)}: no occurrence at ${event.voicing.frets.join(',')}`
-		);
+		// The played shape sits outside the close-voicing universe: build the expected candidate
+		// directly from the recorded voicing instead of giving up on the take.
+		const previousId = previousVoicing ? previousVoicing.frets.join(',') : null;
+		const direct = directCandidate(event.voicing, 'expected');
+		return direct.id === previousId ? [] : [direct];
 	}
 	const previous = previousVoicing ? previousVoicing.frets.join(',') : null;
 	return voicingCandidates(occurrence, inversions)

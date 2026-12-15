@@ -1,0 +1,504 @@
+/**
+ * The harness entry point: replays the production chord judge over a triad corpus and writes the
+ * recalibration report (`report.md`) and the raw sweep (`scores.csv`).
+ *
+ * Per take: its own segment is cut from its wav (shared wavs load once), the metronome click is
+ * removed (template measured on the count-in), and every `ok` chord event is replayed through the
+ * production attack detector and verifier. Passes, each a full replay of the take:
+ *
+ * - `default` — production candidate universe, the default 1/h variant. Always run.
+ * - `measured` — production universe, the variant carrying the profile measured on the lone roots
+ *   of the `ancrer` takes. Applies only to takes of that same chevalet-DI condition (input kind
+ *   `di` and the ancrer takes' guitar); every other take stays on 1/h (the spec's honesty
+ *   boundary), so no measured rows are produced for them.
+ * - `wide` — the spike's widened universe (previous chord + neighbouring triads), default
+ *   variant: the `previous`/`other` comparison relations are measured on it only, never in the
+ *   production pass, and the operating point is always set on the production universe.
+ *
+ * `scores.csv` records the production-universe sweep (one row per take × event × window ×
+ * threshold × margin pair, per profile pass that ran for the take). The threshold × margin sweep
+ * itself is a pure post-processing of the readings (`outcomesOf`), so each pass replays the take
+ * exactly once.
+ *
+ * Usage: `node --experimental-transform-types scripts/corpus/evaluate.ts <corpusDir> <outDir>
+ * [--click=subtract|gate] [--profile=measured|default|both]`
+ */
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { ChordReport } from '../../src/lib/application/ports/ChordVerifierPort.ts';
+import { DEFAULT_VARIANT } from '../../src/lib/infrastructure/audio/chords/variants.ts';
+import { clickTemplate, removeClicks } from './click.ts';
+import { productionCandidates, wideCandidates } from './candidates.ts';
+import { loadTake, readWavFile, segmentOf, type LoadedTake, type TakeEvent, type WavFile } from './loadTake.ts';
+import { measureProfile, measuredVariant, type NoteSegment } from './profile.ts';
+import { OPENS_BEFORE_BEAT_S, replay, type ReplayExpectation } from './replay.ts';
+import { aggregate, operatingPoint, type Outcome, type Verdict } from './score.ts';
+import { MARGINS, THRESHOLDS, WINDOWS_MS, outcomesOf } from './sweep.ts';
+
+export interface EvaluateOptions {
+	click: 'subtract' | 'gate';
+	profile: 'measured' | 'default' | 'both';
+}
+
+export interface EvaluateSummary {
+	takeCount: number;
+	/** Chord events judged (the `ok` ones of kind `chord`), over all takes. */
+	eventCount: number;
+	/** The measured profile h1..h10, or null when no ancrer root fed it. */
+	measuredProfile: number[] | null;
+	/** The guitars of the ancrer takes, pinning the condition the measured variant may apply to. */
+	measuredGuitars: readonly string[];
+	/** Take ids that produced no reading at all in a pass, per pass. */
+	noReading: Readonly<Record<string, readonly string[]>>;
+}
+
+/** One replay pass over every take: a candidate universe and the variant to judge with. */
+interface PassDef {
+	id: 'default' | 'measured' | 'wide';
+	universe: 'production' | 'wide';
+	/** Whether this pass carries the measured profile (only matching-condition takes run it). */
+	measured: boolean;
+}
+
+/** Sweep grid pairs per window: `outcomesOf` yields them in `WINDOWS_MS` order. */
+const GRID_PAIRS = THRESHOLDS.length * MARGINS.length;
+
+/** The spike's rule: TAR maximal subject to FAR ≤ 2 % in every relation. */
+const MAX_FAR = 0.02;
+
+/** The relations a false accept can fall into; each is held under `MAX_FAR` on its own. */
+const FAR_RELATIONS: readonly Verdict[] = ['inversion', 'octave', 'quality', 'previous', 'other'];
+
+/** How much of a lone root's sustain the profile measurement cuts after its attack. */
+const PROFILE_SEGMENT_S = 0.3;
+
+/** A click time this far inside the segment's edges has its full removal window in bounds. */
+const CLICK_MARGIN_S = 0.1;
+
+/** A take prepared for replay: its own segment, click-removed, and its judged events. */
+interface PreparedTake {
+	take: LoadedTake;
+	/** Absolute time (s) the take's segment starts at, in the wav's own timeline. */
+	cutStart: number;
+	/** The take's segment: gained like production, clicks removed. */
+	samples: Float32Array;
+	sampleRate: number;
+	condition: string;
+	/** The `ok` chord events, the only ones the judge is measured on. */
+	chordEvents: TakeEvent[];
+}
+
+/** The condition key: `input.kind × style × script`, plus the guitar when the corpus names one. */
+function conditionOf(take: LoadedTake): string {
+	const parts = [take.meta.input.kind, take.meta.style, take.meta.script];
+	if (take.meta.guitar !== '—') parts.push(take.meta.guitar);
+	return parts.join('/');
+}
+
+/** The style word the production engine expects, from the corpus's French style names. */
+function styleOf(style: string): ReplayExpectation['style'] {
+	if (style === 'plaque') return 'strummed';
+	if (style === 'arpege') return 'arpeggiated';
+	return 'unknown';
+}
+
+/**
+ * Cuts the take's span from its wav: `[firstBeat, firstBeat + durationSec]` when the corpus
+ * records a duration, else `[firstBeat − 2, last event + 3]`. The banc takes share one long
+ * recording whose `durationSec` is the file's whole length, so the span is capped at the last
+ * event plus 3 s — no reading can reach past a 2 s window after the last attack.
+ */
+function cutOf(take: LoadedTake): { cutStart: number; cutEnd: number } {
+	const events = take.events;
+	const lastEventSec = events.length > 0 ? events[events.length - 1].timeSec : take.meta.firstBeatSec;
+	const durationSec = (take.meta as { durationSec?: number }).durationSec;
+	const cutStart = durationSec ? take.meta.firstBeatSec : Math.max(0, take.meta.firstBeatSec - 2);
+	const durationEnd = durationSec ? take.meta.firstBeatSec + durationSec : lastEventSec + 3;
+	const cutEnd = Math.max(cutStart + 1, Math.min(durationEnd, lastEventSec + 3));
+	return { cutStart, cutEnd };
+}
+
+/**
+ * The corpus counts beats from the count-in's first click: beat 0 sits at `firstBeatSec` and the
+ * first played beat is `countInBeats`, at `firstBeatSec + countInBeats · beatSec` (the events'
+ * `timeSec` follow the same mapping). `clickTemplate` expects the played beat and subtracts, so
+ * the count-in clicks come out at the beats that precede it.
+ */
+function preparedTake(take: LoadedTake, wavs: Map<string, WavFile>, options: EvaluateOptions): PreparedTake {
+	const meta = take.meta;
+	const wavPath = resolve(meta.wav);
+	let wav = wavs.get(wavPath);
+	if (!wav) {
+		wav = readWavFile(wavPath);
+		wavs.set(wavPath, wav);
+	}
+	const sampleRate = wav.sampleRate;
+	const beatSec = 60 / meta.tempoBpm;
+	const { cutStart, cutEnd } = cutOf(take);
+	const raw = segmentOf(wav, cutStart, cutEnd);
+	// The built-in input gain, as production's WebAudioInput applies it before judging.
+	const builtInGain = (meta.input as { builtInGain?: number }).builtInGain ?? 1;
+	const gained =
+		builtInGain === 1
+			? raw
+			: raw.map((v) => Math.max(-1, Math.min(1, v * builtInGain)));
+	const firstPlayedSec = meta.firstBeatSec + meta.countInBeats * beatSec - cutStart;
+	const template = clickTemplate(gained, sampleRate, {
+		firstBeatSec: firstPlayedSec,
+		beats: meta.countInBeats,
+		bpm: meta.tempoBpm
+	});
+	const segmentSec = gained.length / sampleRate;
+	// Count-in clicks, then every played beat. A click time outside the segment's edges would
+	// have its removal window cut short — subtraction skips it, gate would zero the edge — so
+	// they are left out entirely.
+	const clickTimes = [
+		...Array.from({ length: meta.countInBeats }, (_, k) => firstPlayedSec - (k + 1) * beatSec),
+		...take.events.map((event) => event.timeSec - cutStart)
+	].filter((t) => t >= CLICK_MARGIN_S && t <= segmentSec - CLICK_MARGIN_S);
+	const samples = removeClicks(gained, sampleRate, template, clickTimes, options.click);
+	return {
+		take,
+		cutStart,
+		samples,
+		sampleRate,
+		condition: conditionOf(take),
+		chordEvents: take.events.filter((event) => event.ok && event.kind === 'chord')
+	};
+}
+
+/** The segments the measured profile is taken from: the ancrer roots' attacks plus 0.3 s. */
+function profileSegmentsOf(prepared: PreparedTake): NoteSegment[] {
+	if (prepared.take.meta.script !== 'ancrer') return [];
+	const segments: NoteSegment[] = [];
+	for (const event of prepared.take.events) {
+		if (event.kind !== 'root' || !event.ok || !event.note) continue;
+		const from = Math.max(0, Math.round((event.timeSec - prepared.cutStart) * prepared.sampleRate));
+		const to = Math.min(
+			prepared.samples.length,
+			Math.round((event.timeSec - prepared.cutStart + PROFILE_SEGMENT_S) * prepared.sampleRate)
+		);
+		if (to <= from) continue;
+		segments.push({ samples: prepared.samples.subarray(from, to), sampleRate: prepared.sampleRate, midi: event.note.midi });
+	}
+	return segments;
+}
+
+/** The chord event still ringing when this one is struck: the previous chord of the take. */
+function previousChordOf(events: readonly TakeEvent[], index: number): TakeEvent | null {
+	for (let i = index - 1; i >= 0; i--) {
+		if (events[i].kind === 'chord') return events[i];
+	}
+	return null;
+}
+
+/** A report belongs to the round whose window holds its attack time (the first round before it). */
+function groupByRound(
+	reports: readonly ChordReport[],
+	opensAts: readonly number[]
+): ChordReport[][] {
+	const groups: ChordReport[][] = opensAts.map(() => []);
+	for (const report of reports) {
+		let round = 0;
+		for (let i = 0; i < opensAts.length; i++) {
+			if (report.time >= opensAts[i]) round = i;
+		}
+		groups[round].push(report);
+	}
+	return groups;
+}
+
+/** Whether the spike's rule holds at the point: FAR ≤ 2 % in every relation among the judged. */
+function isFeasible(outcomes: readonly Outcome[], point: { threshold: number; margin: number }): boolean {
+	const judged = outcomes.filter(
+		(outcome) =>
+			outcome.relation !== 'excluded' &&
+			outcome.threshold === point.threshold &&
+			outcome.margin === point.margin
+	);
+	if (judged.length === 0) return false;
+	return FAR_RELATIONS.every(
+		(relation) => judged.filter((outcome) => outcome.relation === relation).length / judged.length <= MAX_FAR
+	);
+}
+
+/** Rows of one outcome set at their condition's own operating point, through `aggregate`. */
+function atOperatingPoint(outcomes: readonly Outcome[]): { table: string; points: string; infeasible: readonly string[] } {
+	const byCondition = new Map<string, Outcome[]>();
+	for (const outcome of outcomes) {
+		const group = byCondition.get(outcome.condition) ?? [];
+		group.push(outcome);
+		byCondition.set(outcome.condition, group);
+	}
+	const filtered: Outcome[] = [];
+	const pointRows: string[] = [];
+	const infeasible: string[] = [];
+	for (const condition of [...byCondition.keys()].sort()) {
+		const ofCondition = byCondition.get(condition)!;
+		const point = operatingPoint(ofCondition);
+		filtered.push(
+			...ofCondition.filter(
+				(outcome) => outcome.threshold === point.threshold && outcome.margin === point.margin
+			)
+		);
+		const feasible = isFeasible(ofCondition, point);
+		if (!feasible) infeasible.push(condition);
+		pointRows.push(
+			`| ${condition} | ${point.threshold} | ${point.margin} | ${feasible ? 'yes' : '**INFEASIBLE**'} |`
+		);
+	}
+	const points = [
+		'| condition | threshold | margin | FAR ≤ 2 % in every relation |',
+		'| --- | ---: | ---: | ---: |',
+		...pointRows
+	].join('\n');
+	return { table: aggregate(filtered), points, infeasible };
+}
+
+export function runEvaluate(corpusDir: string, outDir: string, options: EvaluateOptions): EvaluateSummary {
+	const jsonNames = readdirSync(resolve(corpusDir)).filter((name) => name.endsWith('.json')).sort();
+	if (jsonNames.length === 0) throw new Error(`No take JSON in ${corpusDir}`);
+	const takes = jsonNames.map((name) => loadTake(corpusDir, name));
+	const wavs = new Map<string, WavFile>();
+
+	// One preparation per take: cut, gain, click removal — shared by every pass and by the
+	// profile measurement.
+	const prepared = takes.map((take) => preparedTake(take, wavs, options));
+
+	// The measured profile comes only from the ancrer takes' lone roots; it may apply only to
+	// takes of that same chevalet-DI condition.
+	const profileSegments = prepared.flatMap(profileSegmentsOf);
+	const measuredProfile = profileSegments.length > 0 ? measureProfile(profileSegments) : null;
+	const measuredGuitars = [
+		...new Set(takes.filter((take) => take.meta.script === 'ancrer').map((take) => take.meta.guitar))
+	];
+	const measuredAppliesTo = (take: LoadedTake) =>
+		take.meta.input.kind === 'di' && measuredGuitars.includes(take.meta.guitar);
+
+	const profiles = options.profile === 'both' ? (['default', 'measured'] as const) : [options.profile];
+	const passes: PassDef[] = [];
+	if (profiles.includes('default')) {
+		passes.push({ id: 'default', universe: 'production', measured: false });
+	}
+	if (profiles.includes('measured')) {
+		passes.push({ id: 'measured', universe: 'production', measured: true });
+	}
+	passes.push({ id: 'wide', universe: 'wide', measured: false });
+
+	// outcomes[passId][windowIndex] — the window index follows WINDOWS_MS's order.
+	const outcomes = new Map<string, Outcome[][]>();
+	const csvRows: string[] = [];
+	const noReading: Record<string, string[]> = {};
+	let eventCount = 0;
+
+	for (const pass of passes) {
+		outcomes.set(pass.id, WINDOWS_MS.map(() => [] as Outcome[]));
+		noReading[pass.id] = [];
+	}
+	for (const one of prepared) {
+		const { take, samples, sampleRate, cutStart, condition } = one;
+		if (one.chordEvents.length === 0) continue;
+		const previousOfRound = one.chordEvents.map((_, i) => previousChordOf(one.chordEvents, i));
+		const opensAts = one.chordEvents.map((event) => Math.max(0, event.timeSec - cutStart - OPENS_BEFORE_BEAT_S));
+		const styles = styleOf(take.meta.style);
+		eventCount += one.chordEvents.length;
+
+		for (const pass of passes) {
+			if (pass.measured && !measuredAppliesTo(take)) continue;
+			const variant = pass.measured
+				? measuredVariant(measuredProfile!, DEFAULT_VARIANT.threshold, DEFAULT_VARIANT.margin)
+				: DEFAULT_VARIANT;
+			const expectations = one.chordEvents.map((event, i) => ({
+				opensAt: opensAts[i],
+				expected: [event.voicing.frets.join(',')],
+				candidates:
+					pass.universe === 'production'
+						? productionCandidates(event, previousOfRound[i]?.voicing ?? null)
+						: wideCandidates(event, previousOfRound[i]),
+				style: styles
+			}));
+			const reports = replay(samples, sampleRate, expectations, [variant]);
+			const rounds = groupByRound(reports, opensAts);
+			one.chordEvents.forEach((event, i) => {
+				const roundReports = rounds[i];
+				if (roundReports.length === 0) {
+					noReading[pass.id]!.push(`${take.meta.id}#${event.index}`);
+					return;
+				}
+				const candidates = expectations[i].candidates;
+				const eventOutcomes = outcomesOf(roundReports, event, candidates, take.meta.id, condition);
+				for (let w = 0; w < WINDOWS_MS.length; w++) {
+					outcomes.get(pass.id)![w].push(
+						...eventOutcomes.slice(w * GRID_PAIRS, (w + 1) * GRID_PAIRS)
+					);
+				}
+				// The CSV records the production-universe sweep: the operating point's universe.
+				if (pass.universe === 'production') {
+					for (const outcome of eventOutcomes) {
+						csvRows.push(
+							[
+								outcome.takeId,
+								outcome.eventIndex,
+								outcome.condition,
+								outcome.windowMs,
+								outcome.threshold,
+								outcome.margin,
+								outcome.relation
+							].join(',')
+						);
+					}
+				}
+			});
+		}
+	}
+
+	// ---- report ----
+	const report: string[] = [];
+	report.push('# Recalibration du juge d\'accords — harnais hors-ligne');
+	report.push('');
+	report.push(`- corpus : \`${resolve(corpusDir)}\` (${takes.length} prises, ${eventCount} accords jugés)`);
+	report.push(`- arguments : \`--click=${options.click} --profile=${options.profile}\``);
+	report.push('- point de fonctionnement : TAR maximal avec FAR ≤ 2 % dans chaque relation (règle du spike) ;');
+	report.push('  les événements hors du range du juge sont exclus de chaque dénominateur et comptés à part.');
+	report.push('');
+	report.push('## Profil mesuré');
+	report.push('');
+	if (measuredProfile) {
+		report.push(
+			`Mesuré sur ${profileSegments.length} notes seules des prises \`ancrer\` (condition chevalet DI, guitare ${measuredGuitars.join(', ')}), h1..h${measuredProfile.length} :`
+		);
+		report.push('');
+		report.push(`\`${measuredProfile.map((h) => h.toFixed(3)).join(', ')}\``);
+		report.push('');
+		report.push(
+			'La variante mesurée ne s\'applique qu\'aux prises de cette même condition ; toutes les autres restent au profil 1/h.'
+		);
+	} else {
+		report.push('Aucune note seule `ancrer` dans le corpus : pas de profil mesuré, la passe mesurée est absente.');
+	}
+	report.push('');
+	for (const pass of passes) {
+		const passOutcomes = outcomes.get(pass.id)!;
+		const description =
+			pass.id === 'wide'
+				? 'univers élargi du spike (accord précédent + triades voisines), variante 1/h — colonnes de comparaison seulement, hors `scores.csv`'
+				: pass.id === 'measured'
+					? 'univers de production, variante à profil mesuré — prises de la condition chevalet DI seulement'
+					: 'univers de production, variante 1/h';
+		report.push(`## Passe \`${pass.id}\` — ${description}`);
+		report.push('');
+		WINDOWS_MS.forEach((window, w) => {
+			const windowOutcomes = passOutcomes[w];
+			if (windowOutcomes.length === 0) return;
+			const label = window === 'final' ? 'fenêtre finale' : `${window} ms`;
+			const { table, points, infeasible } = atOperatingPoint(windowOutcomes);
+			report.push(`### ${label}`);
+			report.push('');
+			report.push(table);
+			report.push('');
+			report.push(points);
+			report.push('');
+			if (infeasible.length > 0) {
+				report.push(
+					`**INFEASIBLE** pour ${infeasible.join(', ')} : aucun point du gril ne tient FAR ≤ 2 % dans chaque relation ; le point rendu minimise la pire FAR.`
+				);
+				report.push('');
+			}
+		});
+		if (noReading[pass.id]!.length > 0) {
+			report.push(`Lectures absentes (aucune attaque détectée dans le tour) : ${noReading[pass.id]!.join(', ')}`);
+			report.push('');
+		}
+	}
+
+	// Summary: one line per pass × condition, at the final window's operating point.
+	report.push('## Résumé');
+	report.push('');
+	report.push('| passe | condition | accords | exclus | TAR (finale) | point |');
+	report.push('| --- | --- | ---: | ---: | ---: | --- |');
+	for (const pass of passes) {
+		const passOutcomes = outcomes.get(pass.id)!;
+		const finalOutcomes = passOutcomes[WINDOWS_MS.length - 1];
+		const byCondition = new Map<string, Outcome[]>();
+		for (const outcome of finalOutcomes) {
+			const group = byCondition.get(outcome.condition) ?? [];
+			group.push(outcome);
+			byCondition.set(outcome.condition, group);
+		}
+		for (const condition of [...byCondition.keys()].sort()) {
+			const ofCondition = byCondition.get(condition)!;
+			const point = operatingPoint(ofCondition);
+			const atPoint = ofCondition.filter(
+				(outcome) => outcome.threshold === point.threshold && outcome.margin === point.margin
+			);
+			const judged = atPoint.filter((outcome) => outcome.relation !== 'excluded');
+			const tar =
+				judged.length === 0
+					? '—'
+					: `${Math.round((judged.filter((o) => o.relation === 'expected').length / judged.length) * 1000) / 10}%`;
+			const events = new Set(atPoint.map((outcome) => `${outcome.takeId}#${outcome.eventIndex}`)).size;
+			report.push(
+				`| ${pass.id} | ${condition} | ${events} | ${atPoint.length - judged.length} | ${tar} | ${point.threshold}/${point.margin} |`
+			);
+		}
+	}
+	report.push('');
+
+	mkdirSync(resolve(outDir), { recursive: true });
+	writeFileSync(join(resolve(outDir), 'report.md'), report.join('\n'));
+	writeFileSync(
+		join(resolve(outDir), 'scores.csv'),
+		['takeId,eventIndex,condition,windowMs,threshold,margin,relation', ...csvRows].join('\n')
+	);
+
+	return {
+		takeCount: takes.length,
+		eventCount,
+		measuredProfile,
+		measuredGuitars,
+		noReading
+	};
+}
+
+/** Parses `<corpusDir> <outDir> [--click=…] [--profile=…]`; throws a usage line otherwise. */
+export function parseCli(argv: readonly string[]): {
+	corpusDir: string;
+	outDir: string;
+	options: EvaluateOptions;
+} {
+	const positional: string[] = [];
+	const options: EvaluateOptions = { click: 'subtract', profile: 'default' };
+	for (const arg of argv) {
+		if (arg.startsWith('--click=')) {
+			const value = arg.slice('--click='.length);
+			if (value !== 'subtract' && value !== 'gate') throw new Error(`Unknown --click mode: ${value}`);
+			options.click = value;
+		} else if (arg.startsWith('--profile=')) {
+			const value = arg.slice('--profile='.length);
+			if (value !== 'measured' && value !== 'default' && value !== 'both') {
+				throw new Error(`Unknown --profile: ${value}`);
+			}
+			options.profile = value;
+		} else {
+			positional.push(arg);
+		}
+	}
+	if (positional.length !== 2) {
+		throw new Error(
+			'Usage: node --experimental-transform-types scripts/corpus/evaluate.ts <corpusDir> <outDir> [--click=subtract|gate] [--profile=measured|default|both]'
+		);
+	}
+	return { corpusDir: positional[0], outDir: positional[1], options };
+}
+
+if (
+	process.argv[1] &&
+	import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+) {
+	const { corpusDir, outDir, options } = parseCli(process.argv.slice(2));
+	const summary = runEvaluate(corpusDir, outDir, options);
+	console.log(
+		`Evaluated ${summary.takeCount} takes (${summary.eventCount} chord events) -> ${resolve(outDir)}/report.md`
+	);
+}
