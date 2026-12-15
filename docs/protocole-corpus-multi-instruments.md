@@ -32,7 +32,8 @@ le reste de la matrice ne bouge pas.
 ## 3. Les règles d'enregistrement
 
 - **Prise et export par la page `/diagnostic`**, qui industrialise déjà l'enregistrement,
-  la détection à chaud et l'export au format corpus (`.json` + `.wav` + `.notes.csv`).
+  la détection à chaud et l'export au format corpus (json + wav ; et notes.csv si la page
+  les produit).
 - **Casque obligatoire aux prises micro** : l'application demande déjà le casque quand le
   clic saigne dans le micro (`Settings.clickBleed`). Ne jamais forcer ce garde-fou.
 - **Micro intégré** (ordinateur, téléphone) : au **gain réel de la machine**, tel que le
@@ -44,7 +45,8 @@ le reste de la matrice ne bouge pas.
 
 Nommage : **même convention que le corpus existant** —
 `<script>_<triade>_<style>_<entrée>_<date-heure>`, ex. `ancrer_A_plaque_di_20261007-143441`
-(+ `.json`, `.wav`, `.notes.csv`). La valeur `entrée` vient du tableau (`di`, `micro`…).
+(json, wav ; et notes.csv si la page les produit). La valeur `entrée` vient du tableau
+(`di`, `micro`…).
 
 | # | Instrument (nom lisible, champ `guitar` du JSON) | Entrée | Réglage de son | Statut |
 | --- | --- | --- | --- | --- |
@@ -52,9 +54,9 @@ Nommage : **même convention que le corpus existant** —
 | 2 | ‹ guitare électrique 1 — nom lisible › | di | ‹ position de micro ›, tonalité 10 | ☐ à faire |
 | 3 | ‹ guitare électrique 1 — nom lisible › | di | ‹ même micro ou autre ›, tonalité ‹ réduite, ex. 5 › | ☐ à faire |
 | 4 | ‹ guitare électrique 2 — nom lisible › | di | ‹ position de micro ›, tonalité 10 | ☐ à faire |
-| 5 | ‹ guitare électrique 2 — nom lisible › | micro | ‹ amplification ou prise son › | ☐ à faire |
+| 5 | ‹ guitare électrique 2 — nom lisible › | micro | ‹ amplification ou prise son › | ☐ si possible |
 | 6 | ‹ guitare folk — nom lisible › | di | ‹ capteur › | ☐ à faire |
-| 7 | ‹ guitare folk — nom lisible › | micro | ‹ micro de pièce › | ☐ à faire |
+| 7 | ‹ guitare folk — nom lisible › | micro | ‹ micro de pièce › | ☐ si possible |
 | 8 | ‹ guitare au choix › | micro | micro intégré de l'ordinateur, gain réel | ☐ à faire |
 | 9 | ‹ guitare au choix › | micro | micro intégré du téléphone, gain réel (si possible) | ☐ si possible |
 
@@ -70,7 +72,7 @@ Le harnais lit ces champs dans le JSON exporté par `/diagnostic` :
 - `input.kind` (`di`, `micro`…) et `input.sampleRate` — l'entrée et sa fréquence
   d'échantillonnage réelle ;
 - `guitar` — le nom lisible de la combinaison (§ 4) ; jamais vide ni « — » ;
-- `script` (`ancrer`, `relier`…) et `style` (`plaque`, `arpégé`…) — ils entrent dans le
+- `script` (`ancrer`, `relier`…) et `style` (`plaque`, `arpege`…) — ils entrent dans le
   nom de fichier et dans la condition mesurée ;
 - `events` — les événements, avec les accords attendus marqués `ok` ; le harnais ne juge
   que les événements `ok` de chaque prise.
