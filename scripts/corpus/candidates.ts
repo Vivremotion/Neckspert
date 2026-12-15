@@ -149,10 +149,14 @@ export function productionCandidates(
  * (kind 'previous') and every close major/minor triad sitting in the same region of the neck,
  * within ±3 frets of the played shape's mean fret (kind 'other'). The relations 'previous' and
  * 'other' are measured on this universe only, in a separate pass; the operating point is set on
- * the production universe.
+ * the production universe. The previous chord is the event's own recorded `previous` — the
+ * harness never recomputes it.
  */
-export function wideCandidates(event: TakeEvent, previous: TakeEvent | null): ChordCandidate[] {
-	const production = productionCandidates(event, previous?.voicing ?? null);
+export function wideCandidates(
+	event: TakeEvent,
+	previous: TakeEvent['voicing'] | null
+): ChordCandidate[] {
+	const production = productionCandidates(event, previous);
 	const candidates = [...production];
 	const seen = new Set(production.map((candidate) => candidate.id));
 	const push = (candidate: ChordCandidate) => {
@@ -161,7 +165,7 @@ export function wideCandidates(event: TakeEvent, previous: TakeEvent | null): Ch
 		candidates.push(candidate);
 	};
 	if (previous) {
-		for (const occurrence of occurrencesOf(previous.voicing)) {
+		for (const occurrence of occurrencesOf(previous)) {
 			push(toCandidate({ kind: 'previous', occurrence }));
 		}
 	}

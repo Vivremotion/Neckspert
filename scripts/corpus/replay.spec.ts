@@ -90,7 +90,7 @@ describe('the candidate universes', () => {
 		expect(production.map((candidate) => candidate.id)).not.toContain('4,3,3');
 		expect(production.map((candidate) => candidate.kind)).not.toContain('previous');
 
-		const wide = wideCandidates(event, previous);
+		const wide = wideCandidates(event, previous.voicing);
 		const previousIds = wide
 			.filter((candidate) => candidate.kind === 'previous')
 			.map((candidate) => candidate.id);

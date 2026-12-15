@@ -20,19 +20,23 @@ export interface TakeMeta {
 	wav: string;
 }
 
+/** A voicing as the corpus records it: chord name, quality, root string, frets and midi notes. */
+export interface TakeVoicing {
+	chord: string;
+	root: string;
+	quality: 'major' | 'minor';
+	rootString: string | number;
+	frets: number[];
+	midi: number[];
+}
+
 export interface TakeEvent {
 	index: number;
 	kind: 'root' | 'chord';
-	voicing: {
-		chord: string;
-		root: string;
-		quality: 'major' | 'minor';
-		rootString: string | number;
-		frets: number[];
-		midi: number[];
-	};
+	voicing: TakeVoicing;
 	note: { string: string; fret: number; midi: number } | null;
-	previous: number[] | null;
+	/** The chord still ringing when this one was struck, as the corpus recorded it (null if none). */
+	previous: TakeVoicing | null;
 	ringing: string;
 	beat: number;
 	timeSec: number;

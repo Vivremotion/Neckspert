@@ -185,14 +185,6 @@ function profileSegmentsOf(prepared: PreparedTake): NoteSegment[] {
 	return segments;
 }
 
-/** The chord event still ringing when this one is struck: the previous chord of the take. */
-function previousChordOf(events: readonly TakeEvent[], index: number): TakeEvent | null {
-	for (let i = index - 1; i >= 0; i--) {
-		if (events[i].kind === 'chord') return events[i];
-	}
-	return null;
-}
-
 /** A report belongs to the round whose window holds its attack time (the first round before it). */
 function groupByRound(
 	reports: readonly ChordReport[],
@@ -299,7 +291,6 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 	for (const one of prepared) {
 		const { take, samples, sampleRate, cutStart, condition } = one;
 		if (one.chordEvents.length === 0) continue;
-		const previousOfRound = one.chordEvents.map((_, i) => previousChordOf(one.chordEvents, i));
 		const opensAts = one.chordEvents.map((event) => Math.max(0, event.timeSec - cutStart - OPENS_BEFORE_BEAT_S));
 		const styles = styleOf(take.meta.style);
 		eventCount += one.chordEvents.length;
@@ -309,13 +300,13 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 			const variant = pass.measured
 				? measuredVariant(measuredProfile!, DEFAULT_VARIANT.threshold, DEFAULT_VARIANT.margin)
 				: DEFAULT_VARIANT;
-			const expectations = one.chordEvents.map((event, i) => ({
-				opensAt: opensAts[i],
+			const expectations = one.chordEvents.map((event) => ({
+				opensAt: Math.max(0, event.timeSec - cutStart - OPENS_BEFORE_BEAT_S),
 				expected: [event.voicing.frets.join(',')],
 				candidates:
 					pass.universe === 'production'
-						? productionCandidates(event, previousOfRound[i]?.voicing ?? null)
-						: wideCandidates(event, previousOfRound[i]),
+						? productionCandidates(event, event.previous)
+						: wideCandidates(event, event.previous),
 				style: styles
 			}));
 			const reports = replay(samples, sampleRate, expectations, [variant]);

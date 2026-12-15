@@ -75,3 +75,32 @@ describe('candidates of a banc voicing outside the close-voicing universe', () =
 		expect(candidates.length).toBeGreaterThan(1);
 	});
 });
+
+describe('the recorded previous voicing of an event', () => {
+	it('adds previous-chord candidates to the wide universe only when the event records one', () => {
+		// An ancrer-style chord: the corpus records `previous: null` even though a root is
+		// ringing — the wide universe must not grow phantom previous candidates from a
+		// recomputed chain of events.
+		const event = bancEvent();
+		expect(
+			wideCandidates(event, null).filter((candidate) => candidate.kind === 'previous')
+		).toHaveLength(0);
+		// A recorded previous voicing is offered as such, in the wide universe only — at every
+		// close-voicing occurrence of it, never in the production universe.
+		const recorded = {
+			chord: 'G',
+			root: 'G',
+			quality: 'major' as const,
+			rootString: 'E',
+			frets: [4, 3, 3],
+			midi: [59, 62, 67]
+		};
+		const wide = wideCandidates(event, recorded);
+		expect(wide.filter((candidate) => candidate.kind === 'previous').map((c) => c.id)).toContain(
+			'4,3,3'
+		);
+		expect(productionCandidates(event, recorded).map((candidate) => candidate.id)).not.toContain(
+			'4,3,3'
+		);
+	});
+});

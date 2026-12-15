@@ -83,6 +83,28 @@ function takeJson(take: Record<string, unknown>, events: ReturnType<typeof chord
 	return JSON.stringify({ ...take, events }, null, '\t');
 }
 
+/** The root event an `ancrer` take records before each chord: the same shape, one note struck. */
+function rootEvent(index: number, timeSec: number, frets: number[], midi: number[]) {
+	return {
+		index,
+		kind: 'root' as const,
+		voicing: {
+			chord: 'A',
+			root: 'A',
+			quality: 'major' as const,
+			rootString: 'G',
+			frets,
+			midi
+		},
+		note: { string: 'G', fret: frets[0], midi: midi[0] },
+		previous: null,
+		ringing: 'none',
+		beat: index + 1,
+		timeSec,
+		ok: true
+	};
+}
+
 describe('the offline evaluation over a mini corpus', () => {
 	let corpusDir: string;
 	let defaultOut: string;
@@ -294,5 +316,87 @@ describe('the offline evaluation over a mini corpus', () => {
 		const otherRows = rows.filter((row) => row.takeId !== 'mini-measured-take');
 		expect(otherRows.length).toBeGreaterThan(0);
 		expect(otherRows.every((row) => row.pass === 'default')).toBe(true);
+	});
+});
+
+describe('the recorded previous of an event', () => {
+	it('keeps an ancrer chord whose recorded previous is null in its own production universe', () => {
+		// An ancrer-style take: root then chord, twice, the same A shape throughout. The corpus
+		// records `previous: null` on every ancrer chord (a following root is the same shape —
+		// nothing to exclude), so the harness must not invent one: recomputing it would strike
+		// the second chord's own shape out of its production universe.
+		const corpusDir = mkdtempSync(join(tmpdir(), 'neckspert-prev-corpus-'));
+		const outDir = mkdtempSync(join(tmpdir(), 'neckspert-prev-out-'));
+		const sampleRate = 16000;
+		const wavName = 'ancrer_prev_test.wav';
+		// Root (one note) then chord, twice, each struck where its event says.
+		const wav = new Float32Array(Math.round(4.8 * sampleRate));
+		const add = (midi: number[], atSec: number, durationS: number) => {
+			const signal = synthChordSignal(midi, sampleRate, { durationS });
+			const from = Math.round(atSec * sampleRate);
+			for (let i = 0; i < signal.length && from + i < wav.length; i++) wav[from + i] += signal[i];
+		};
+		add([57], 0.4, 1.0);
+		add([57, 61, 64], 1.2, 1.0);
+		add([57], 2.0, 1.0);
+		add([57, 61, 64], 2.8, 2.0);
+		writeWav(join(corpusDir, wavName), wav, sampleRate);
+		const shape = { frets: [2, 2, 0], midi: [57, 61, 64] };
+		const events = [
+			rootEvent(0, 0.4, shape.frets, shape.midi),
+			{
+				...rootEvent(1, 1.2, shape.frets, shape.midi),
+				kind: 'chord' as const,
+				note: null,
+				ringing: 'root',
+				previous: null
+			},
+			rootEvent(2, 2.0, shape.frets, shape.midi),
+			{
+				...rootEvent(3, 2.8, shape.frets, shape.midi),
+				kind: 'chord' as const,
+				note: null,
+				ringing: 'root',
+				previous: null
+			}
+		];
+		writeFileSync(
+			join(corpusDir, 'ancrer_prev_test.json'),
+			JSON.stringify(
+				{
+					format: 'neckspert-triads-corpus',
+					version: 1,
+					id: 'ancrer-prev-test',
+					script: 'ancrer',
+					style: 'plaque',
+					input: { kind: 'di', deviceLabel: 'test', sampleRate, builtInGain: 1 },
+					guitar: 'test-prev',
+					tempoBpm: 150,
+					countInBeats: 0,
+					latencyMs: null,
+					firstBeatSec: 0,
+					wav: wavName,
+					events
+				},
+				null,
+				'\t'
+			)
+		);
+		runEvaluate(corpusDir, outDir, { click: 'subtract', profile: 'default' });
+		const rows = readFileSync(join(outDir, 'scores.csv'), 'utf8')
+			.trim()
+			.split('\n')
+			.slice(1)
+			.map((line) => line.split(','));
+		for (const chordIndex of [1, 3]) {
+			const ofChord = rows.filter(
+				([takeId, eventIndex]) => takeId === 'ancrer-prev-test' && Number(eventIndex) === chordIndex
+			);
+			expect(ofChord.length, `chord event ${chordIndex} was read at all`).toBeGreaterThan(0);
+			expect(
+				ofChord.some((row) => row[6] === 'expected'),
+				`chord event ${chordIndex} keeps its own shape among the candidates`
+			).toBe(true);
+		}
 	});
 });
