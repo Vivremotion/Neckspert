@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChordCandidate } from '../../src/lib/application/ports/ChordVerifierPort.ts';
 import type { TakeEvent } from './loadTake';
-import { aggregate, classify, decideAt, inJudgeRange, operatingPoint } from './score';
+import { aggregate, classify, decideAt, inJudgeRange, operatingPoint, pointVerdict } from './score';
 import type { Outcome, Verdict } from './score';
 
 /** A minimal take event carrying only what scoring reads: the expected voicing's midi notes. */
@@ -43,7 +43,8 @@ function outcomeOf(
 		takeId: 'take-1',
 		eventIndex: 0,
 		threshold: point.threshold,
-		margin: point.margin
+		margin: point.margin,
+		expectedBest: false
 	};
 }
 
@@ -160,6 +161,18 @@ describe('operatingPoint', () => {
 			outcomeOf('excluded', { threshold: 0.6, margin: 0 })
 		];
 		expect(operatingPoint(outcomes)).toEqual({ threshold: 0.6, margin: 0 });
+	});
+});
+
+describe('pointVerdict', () => {
+	it('reads as a recommendation only when the point is feasible and decides above chance', () => {
+		expect(pointVerdict(0.5, true)).toBe('yes');
+		expect(pointVerdict(0.05, true)).toBe('yes');
+		// A point whose TAR is 0 % or near-0 must not read as one: labelled explicitly.
+		expect(pointVerdict(0.049, true)).toBe('**rien ne décide**');
+		expect(pointVerdict(0, true)).toBe('**rien ne décide**');
+		// An infeasible point already says so, whatever its TAR.
+		expect(pointVerdict(0, false)).toBe('**INFEASIBLE**');
 	});
 });
 

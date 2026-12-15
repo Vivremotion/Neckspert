@@ -41,7 +41,9 @@ function readingOf(reports: readonly ChordReport[], window: number | 'final'): C
  * not depend on the decision rule, so this is pure post-processing. Each window contributes one
  * outcome per grid pair, decided by `decideAt` on the reading's first variant's scores (the
  * harness runs a single variant) and classified by `classify` — out-of-range events flow through
- * and come out excluded.
+ * and come out excluded. Each outcome also carries whether the expected chord held the best
+ * score of its reading (production tie-break included), the « sait et se tait » signature the
+ * report's conclusions read when the target is missed.
  */
 export function outcomesOf(
 	reports: readonly ChordReport[],
@@ -53,10 +55,17 @@ export function outcomesOf(
 	const expected = candidates
 		.filter((candidate) => candidate.kind === 'expected')
 		.map((candidate) => candidate.id);
+	const isExpected = new Set(expected);
 	const outcomes: Outcome[] = [];
 	for (const window of WINDOWS_MS) {
 		const reading = readingOf(reports, window);
 		const scores = reading.variants[0]?.scores ?? {};
+		// The production ranking: by score, ties to the expected candidate.
+		const ranked = Object.entries(scores).sort(
+			([aId, aScore], [bId, bScore]) =>
+				bScore - aScore || Number(isExpected.has(bId)) - Number(isExpected.has(aId))
+		);
+		const expectedBest = ranked.length > 0 && isExpected.has(ranked[0][0]);
 		for (const threshold of THRESHOLDS) {
 			for (const margin of MARGINS) {
 				const decided = decideAt(scores, expected, { threshold, margin });
@@ -67,7 +76,8 @@ export function outcomesOf(
 					takeId,
 					eventIndex: event.index,
 					threshold,
-					margin
+					margin,
+					expectedBest
 				});
 			}
 		}

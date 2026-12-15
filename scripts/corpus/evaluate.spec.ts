@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { synthChordSignal } from '../../src/lib/infrastructure/audio/chords/testing/synthChord';
 import { operatingPoint, type Outcome } from './score';
 import { readWavFile } from './loadTake';
-import { runEvaluate } from './evaluate';
+import { conclusionsOf, runEvaluate } from './evaluate';
 
 /** The frozen fixture index, transposed into take JSONs of the corpus format. */
 interface Fixture {
@@ -274,7 +274,11 @@ describe('the offline evaluation over a mini corpus', () => {
 
 	it('reaches TAR 100 % on the plaque conditions at window 1000 ms, at their operating point', () => {
 		const rows = readScores(defaultOut);
-		const outcomes: Outcome[] = rows.map((row) => ({ ...row, relation: row.relation as Outcome['relation'] }));
+		const outcomes: Outcome[] = rows.map((row) => ({
+			...row,
+			relation: row.relation as Outcome['relation'],
+			expectedBest: false
+		}));
 		const plaqueConditions = [...new Set(rows.map((row) => row.condition))].filter((condition) =>
 			condition.includes('/plaque/')
 		);
@@ -502,6 +506,196 @@ describe('the measured profile keyed per guitar', () => {
 			const ofTake = rows.filter(([takeId]) => takeId === guitar);
 			expect(new Set(ofTake.map((row) => row[7])).size, `${guitar} passes`).toBe(measuredPasses);
 		}
+	});
+});
+
+describe('the generated conclusions', () => {
+	/** One judged outcome at a high point (threshold 0.9, margin 0.1: nothing crosses it). */
+	function outcomeOf(
+		relation: Outcome['relation'],
+		condition: string,
+		expectedBest = false
+	): Outcome {
+		return {
+			condition,
+			relation,
+			windowMs: 250,
+			takeId: 'take-1',
+			eventIndex: 0,
+			threshold: 0.9,
+			margin: 0.1,
+			expectedBest
+		};
+	}
+
+	it('says what caps a condition whose judge knows and stays silent', () => {
+		// Four non-decisions, three of them with the expected chord holding the best score under
+		// the threshold: the corpus's « sait et se tait » phenomenon, said from the data.
+		const lines = conclusionsOf([
+			outcomeOf('none', 'cond-a', true),
+			outcomeOf('none', 'cond-a', true),
+			outcomeOf('none', 'cond-a', true),
+			outcomeOf('none', 'cond-a', false),
+			outcomeOf('excluded', 'cond-a')
+		]);
+		const joined = lines.join('\n');
+		expect(joined).toContain('cible manquée');
+		expect(joined).toContain('sait et se tait');
+		expect(joined).toContain('75%');
+		expect(joined).not.toContain('cible atteinte');
+	});
+
+	it('says when the expected chord never leads, not just that the threshold silenced it', () => {
+		const lines = conclusionsOf([outcomeOf('none', 'cond-b'), outcomeOf('none', 'cond-b')]);
+		expect(lines.join('\n')).toContain(`n'a jamais le meilleur score`);
+		expect(lines.join('\n')).not.toContain('sait et se tait');
+	});
+
+	it('reads a TAR-0 point as deciding nothing, and a reached target as reached', () => {
+		const lines = conclusionsOf([
+			outcomeOf('none', 'cond-c'),
+			outcomeOf('expected', 'cond-d'),
+			outcomeOf('expected', 'cond-d')
+		]);
+		const joined = lines.join('\n');
+		expect(joined).toContain('cond-c');
+		expect(joined).toContain('rien ne décide');
+		expect(joined).toContain('cible atteinte');
+	});
+
+	it('flags a condition whose guitar field is empty as a metadata artifact', () => {
+		const lines = conclusionsOf([outcomeOf('expected', 'di/plaque/relier/')]);
+		expect(lines.join('\n')).toContain('artefact de métadonnées');
+		expect(lines.join('\n')).toContain('pas une condition sonore');
+	});
+
+	it('names the relations whose FAR exceeds the target', () => {
+		const lines = conclusionsOf([
+			outcomeOf('quality', 'cond-e'),
+			outcomeOf('quality', 'cond-e'),
+			outcomeOf('other', 'cond-e'),
+			outcomeOf('none', 'cond-e')
+		]);
+		expect(lines.join('\n')).toContain('FAR au-dessus de la cible');
+		expect(lines.join('\n')).toContain('quality');
+	});
+});
+
+describe("the report's honesty sections", () => {
+	let outDir: string;
+
+	beforeAll(() => {
+		// A four-take corpus exercising every honesty duty: a recognized chord take and a frozen
+		// one that never decides (same condition — the target fails), a banc-style take whose
+		// voicing sits outside the close-voicing universe (single-candidate production universe),
+		// and an empty guitar field on the di takes.
+		const corpusDir = mkdtempSync(join(tmpdir(), 'neckspert-honesty-corpus-'));
+		outDir = mkdtempSync(join(tmpdir(), 'neckspert-honesty-out-'));
+		const frozen = JSON.parse(
+			readFileSync(join(FIXTURES_DIR, 'index.json'), 'utf8')
+		).find((fixture: Fixture) => fixture.file.startsWith('12-')) as Fixture;
+		for (const fixture of [RECOGNIZED.find((one) => one.file.startsWith('01-'))!, frozen]) {
+			copyFileSync(join(FIXTURES_DIR, fixture.file), join(corpusDir, fixture.file));
+			writeFileSync(
+				join(corpusDir, `${fixture.file}.json`),
+				takeJson(
+					{
+						format: 'neckspert-triads-corpus',
+						version: 1,
+						id: `honesty-${fixture.file.split('-')[0]}`,
+						script: 'relier',
+						style: fixture.style,
+						input: {
+							kind: fixture.input,
+							deviceLabel: 'test',
+							sampleRate: readWavFile(join(FIXTURES_DIR, fixture.file)).sampleRate,
+							builtInGain: fixture.builtInGain
+						},
+						guitar: '',
+						tempoBpm: 150,
+						countInBeats: 0,
+						latencyMs: null,
+						firstBeatSec: 0,
+						wav: fixture.file
+					},
+					[chordEvent(fixture)]
+				)
+			);
+		}
+		// A banc-style take: numeric root string, recorded frets (as played, off the close-voicing
+		// positions) outside the close-voicing universe — the direct fallback builds a
+		// single-candidate production universe.
+		const sampleRate = 16000;
+		const bancWav = 'banc_honesty.wav';
+		writeWav(
+			join(corpusDir, bancWav),
+			synthChordSignal([57, 61, 64], sampleRate, { durationS: 1.5 }),
+			sampleRate
+		);
+		writeFileSync(
+			join(corpusDir, 'banc_honesty.json'),
+			JSON.stringify(
+				{
+					format: 'neckspert-triads-corpus',
+					version: 1,
+					id: 'honesty-banc',
+					script: 'banc',
+					style: 'plaque',
+					input: { kind: 'di', deviceLabel: 'test', sampleRate, builtInGain: 1 },
+					guitar: 'banc-guitar',
+					tempoBpm: 150,
+					countInBeats: 0,
+					latencyMs: null,
+					firstBeatSec: 0,
+					wav: bancWav,
+					events: [
+						{
+							index: 0,
+							kind: 'chord',
+							voicing: {
+								chord: 'A',
+								root: 'A',
+								quality: 'major',
+								rootString: 5,
+								frets: [12, 11, 9],
+								midi: [57, 61, 64]
+							},
+							note: null,
+							previous: null,
+							ringing: 'none',
+							beat: 1,
+							timeSec: 0.4,
+							ok: true
+						}
+					]
+				},
+				null,
+				'\t'
+			)
+		);
+		runEvaluate(corpusDir, outDir, { click: 'subtract', profile: 'default' });
+	});
+
+	it('concludes per condition on the target, from the data', () => {
+		const report = readFileSync(join(outDir, 'report.md'), 'utf8');
+		expect(report).toContain('## Conclusions');
+		expect(report).toContain('TAR ≥ 95 %');
+		expect(report).toContain('FAR ≤ 2 %');
+		expect(report).toContain('cible manquée');
+		expect(report).toContain(`n'a jamais le meilleur score`);
+	});
+
+	it('footnotes the structurally zero banc FAR and labels the empty-guitar artifact', () => {
+		const report = readFileSync(join(outDir, 'report.md'), 'utf8');
+		expect(report).toContain('candidat unique');
+		expect(report).toContain('di/plaque/banc');
+		expect(report).toContain('artefact de métadonnées');
+	});
+
+	it('accounts for the excluded events and the readings that never came', () => {
+		const report = readFileSync(join(outDir, 'report.md'), 'utf8');
+		expect(report).toContain('## Comptage');
+		expect(report).toMatch(/3 accords jugés/);
 	});
 });
 

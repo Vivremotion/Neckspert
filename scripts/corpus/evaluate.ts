@@ -37,7 +37,7 @@ import { productionCandidates, wideCandidates } from './candidates.ts';
 import { loadTake, readWavFile, segmentOf, type LoadedTake, type TakeEvent, type WavFile } from './loadTake.ts';
 import { measureProfile, measuredVariant, type NoteSegment } from './profile.ts';
 import { OPENS_BEFORE_BEAT_S, replay, type ReplayExpectation } from './replay.ts';
-import { aggregate, operatingPoint, type Outcome, type Verdict } from './score.ts';
+import { aggregate, operatingPoint, pointVerdict, percent, type Outcome, type Verdict } from './score.ts';
 import { MARGINS, THRESHOLDS, WINDOWS_MS, outcomesOf } from './sweep.ts';
 
 export interface EvaluateOptions {
@@ -238,8 +238,14 @@ function atOperatingPoint(outcomes: readonly Outcome[]): { table: string; points
 		);
 		const feasible = isFeasible(ofCondition, point);
 		if (!feasible) infeasible.push(condition);
+		const judged = filtered.filter(
+			(outcome) =>
+				outcome.condition === condition &&
+				outcome.relation !== 'excluded'
+		);
+		const tar = judged.length === 0 ? 0 : judged.filter((o) => o.relation === 'expected').length / judged.length;
 		pointRows.push(
-			`| ${condition} | ${point.threshold} | ${point.margin} | ${feasible ? 'yes' : '**INFEASIBLE**'} |`
+			`| ${condition} | ${point.threshold} | ${point.margin} | ${pointVerdict(tar, feasible)} |`
 		);
 	}
 	const points = [
@@ -248,6 +254,73 @@ function atOperatingPoint(outcomes: readonly Outcome[]): { table: string; points
 		...pointRows
 	].join('\n');
 	return { table: aggregate(filtered), points, infeasible };
+}
+
+/**
+ * The report's conclusions, generated from one pass's outcomes at the final window: per
+ * condition, whether the spike's target holds at its operating point (TAR ≥ 95 %, FAR ≤ 2 %
+ * per relation), and what caps it when it does not. The cap is read from the data, not
+ * assumed: the share of non-decisions where the expected chord held the best score under the
+ * threshold is the corpus's « sait et se tait » phenomenon; when it never leads, the text says
+ * so instead. A point that decides nothing above chance is labelled as such, never a bare
+ * recommendation, and a condition whose guitar field is empty is flagged as a metadata
+ * artifact, not a sound condition.
+ */
+export function conclusionsOf(outcomes: readonly Outcome[]): string[] {
+	const byCondition = new Map<string, Outcome[]>();
+	for (const outcome of outcomes) {
+		const group = byCondition.get(outcome.condition) ?? [];
+		group.push(outcome);
+		byCondition.set(outcome.condition, group);
+	}
+	const lines: string[] = [];
+	for (const condition of [...byCondition.keys()].sort()) {
+		const ofCondition = byCondition.get(condition)!;
+		const point = operatingPoint(ofCondition);
+		const atPoint = ofCondition.filter(
+			(outcome) => outcome.threshold === point.threshold && outcome.margin === point.margin
+		);
+		const judged = atPoint.filter((outcome) => outcome.relation !== 'excluded');
+		const farOf = (relation: Verdict) =>
+			judged.length === 0
+				? 0
+				: judged.filter((outcome) => outcome.relation === relation).length / judged.length;
+		const tar =
+			judged.length === 0 ? 0 : farOf('expected');
+		const worstFar = Math.max(...FAR_RELATIONS.map(farOf));
+		const feasible = isFeasible(ofCondition, point);
+		const reached = tar >= 0.95 && FAR_RELATIONS.every((relation) => farOf(relation) <= MAX_FAR);
+		const verdict = pointVerdict(tar, feasible);
+		lines.push(
+			`- **${condition}** — cible ${reached ? 'atteinte' : 'manquée'} : TAR ${percent(tar)} (cible ≥ 95 %), pire FAR ${percent(worstFar)} (cible ≤ 2 % par relation), point ${point.threshold}/${point.margin}${verdict === 'yes' ? '' : ` — ${verdict}`}.`
+		);
+		if (!reached) {
+			const nonDecisions = judged.filter((outcome) => outcome.relation === 'none');
+			if (nonDecisions.length > 0) {
+				const knew =
+					nonDecisions.filter((outcome) => outcome.expectedBest).length / nonDecisions.length;
+				if (knew > 0) {
+					lines.push(
+						`  « sait et se tait » : sur les ${nonDecisions.length} non-décisions du point, l'accord attendu a le meilleur score sous le seuil dans ${percent(knew)} des cas — le profil plafonne, pas le candidat.`
+					);
+				} else {
+					lines.push(
+						`  Sur les ${nonDecisions.length} non-décisions du point, l'accord attendu n'a jamais le meilleur score : ce qui plafonne est un autre candidat, pas le seuil seul.`
+					);
+				}
+			}
+			const over = FAR_RELATIONS.filter((relation) => farOf(relation) > MAX_FAR);
+			if (over.length > 0) {
+				lines.push(`  FAR au-dessus de la cible : ${over.join(', ')}.`);
+			}
+		}
+		if (condition.endsWith('/')) {
+			lines.push(
+				"  Condition d'artefact de métadonnées (champ guitare vide) : en attente d'investigation, pas une condition sonore."
+			);
+		}
+	}
+	return lines;
 }
 
 export function runEvaluate(corpusDir: string, outDir: string, options: EvaluateOptions): EvaluateSummary {
@@ -292,6 +365,8 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 	const outcomes = new Map<string, Outcome[][]>();
 	const csvRows: string[] = [];
 	const noReading: Record<string, string[]> = {};
+	/** Chord events per condition whose production universe is a single direct-fallback candidate. */
+	const directFallback = new Map<string, number>();
 	let eventCount = 0;
 
 	for (const pass of passes) {
@@ -313,6 +388,21 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 		const allOpensAts = take.events.map((event) =>
 			Math.max(0, event.timeSec - cutStart - OPENS_BEFORE_BEAT_S)
 		);
+		// The candidate universes of the judged events, built once per take (pass-independent) —
+		// and the direct-fallback events counted, whose single-candidate universe makes the FAR
+		// structurally zero and the margin axis a no-op.
+		const productionUniverses = new Map(
+			one.chordEvents.map((event) => [event, productionCandidates(event, event.previous)])
+		);
+		for (const event of one.chordEvents) {
+			const universe = productionUniverses.get(event)!;
+			if (universe.length === 1 && universe[0].kind === 'expected') {
+				directFallback.set(condition, (directFallback.get(condition) ?? 0) + 1);
+			}
+		}
+		const wideUniverses = passes.some((entry) => entry.universe === 'wide')
+			? new Map(one.chordEvents.map((event) => [event, wideCandidates(event, event.previous)]))
+			: null;
 
 		for (const pass of passes) {
 			if (pass.measured && !measuredAppliesTo(take)) continue;
@@ -333,8 +423,8 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 					expected: [event.voicing.frets.join(',')],
 					candidates:
 						pass.universe === 'production'
-							? productionCandidates(event, event.previous)
-							: wideCandidates(event, event.previous),
+							? productionUniverses.get(event)!
+							: wideUniverses!.get(event)!,
 					style: styles
 				};
 			});
@@ -444,6 +534,36 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 		}
 	}
 
+	// ---- conclusions: the spec's honesty duties, generated from the data ----
+	report.push('## Conclusions');
+	report.push('');
+	report.push(
+		'Cible par condition (fenêtre finale, au point de fonctionnement) : TAR ≥ 95 % et FAR ≤ 2 % par relation. Si la cible n\'est pas atteinte, ce qui plafonne est lu dans les données : la part des non-décisions où l\'accord attendu garde le meilleur score sous le seuil est le « sait et se tait » du corpus.'
+	);
+	report.push('');
+	for (const pass of passes.filter((entry) => entry.universe === 'production')) {
+		report.push(`### Passe \`${pass.id}\``);
+		report.push('');
+		const lines = conclusionsOf(outcomes.get(pass.id)![WINDOWS_MS.length - 1]);
+		if (lines.length === 0) {
+			report.push('Aucune condition jugée dans cette passe.');
+			report.push('');
+			continue;
+		}
+		report.push(...lines);
+		report.push('');
+	}
+	if (directFallback.size > 0) {
+		const listed = [...directFallback.entries()]
+			.sort(([a], [b]) => a.localeCompare(b))
+			.map(([condition, count]) => `${condition} (${count} événements)`)
+			.join(', ');
+		report.push(
+			`FAR structurellement nul pour les événements à repli direct — univers de production à candidat unique, l'axe de la marge y est sans objet, seul le TAR est informatif : ${listed}.`
+		);
+		report.push('');
+	}
+
 	// Summary: one line per pass × condition, at the final window's operating point.
 	report.push('## Résumé');
 	report.push('');
@@ -467,15 +587,50 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 			const judged = atPoint.filter((outcome) => outcome.relation !== 'excluded');
 			const tar =
 				judged.length === 0
-					? '—'
-					: `${Math.round((judged.filter((o) => o.relation === 'expected').length / judged.length) * 1000) / 10}%`;
+					? 0
+					: judged.filter((o) => o.relation === 'expected').length / judged.length;
+			const verdict = pointVerdict(tar, isFeasible(ofCondition, point));
 			const events = new Set(atPoint.map((outcome) => `${outcome.takeId}#${outcome.eventIndex}`)).size;
 			report.push(
-				`| ${pass.id} | ${condition} | ${events} | ${atPoint.length - judged.length} | ${tar} | ${point.threshold}/${point.margin} |`
+				`| ${pass.id} | ${condition} | ${events} | ${atPoint.length - judged.length} | ${tar === 0 ? '—' : percent(tar)} | ${point.threshold}/${point.margin}${verdict === 'yes' ? '' : ` — ${verdict}`} |`
 			);
 		}
 	}
 	report.push('');
+
+	// Accounting: the excluded events and the readings that never came, per pass.
+	report.push('## Comptage des exclus et des lectures absentes');
+	report.push('');
+	report.push(
+		`- ${eventCount} accords jugés au total (événements \`ok\` de kind \`chord\` ; les tours sont délimités à chaque événement enregistré).`
+	);
+	for (const pass of passes) {
+		const finalOutcomes = outcomes.get(pass.id)![WINDOWS_MS.length - 1];
+		const pointOf = new Map<string, { threshold: number; margin: number }>();
+		const byCondition = new Map<string, Outcome[]>();
+		for (const outcome of finalOutcomes) {
+			const group = byCondition.get(outcome.condition) ?? [];
+			group.push(outcome);
+			byCondition.set(outcome.condition, group);
+		}
+		for (const [condition, group] of byCondition) {
+			pointOf.set(condition, operatingPoint(group));
+		}
+		const atPoint = finalOutcomes.filter((outcome) => {
+			const point = pointOf.get(outcome.condition)!;
+			return outcome.threshold === point.threshold && outcome.margin === point.margin;
+		});
+		const keyOf = (outcome: Outcome) => `${outcome.takeId}#${outcome.eventIndex}`;
+		const judgedEvents = new Set(atPoint.filter((o) => o.relation !== 'excluded').map(keyOf)).size;
+		const excludedEvents = new Set(atPoint.filter((o) => o.relation === 'excluded').map(keyOf)).size;
+		const absent = noReading[pass.id]!;
+		report.push(
+			`- passe \`${pass.id}\` : ${judgedEvents} accords jugés au point de fonctionnement de la fenêtre finale, ${excludedEvents} exclus du dénominateur (hors du range 52–84 du juge)` +
+				(absent.length > 0
+					? `, ${absent.length} sans aucune lecture : ${absent.join(', ')}.`
+					: ', aucune lecture absente.')
+		);
+	}
 
 	mkdirSync(resolve(outDir), { recursive: true });
 	writeFileSync(join(resolve(outDir), 'report.md'), report.join('\n'));

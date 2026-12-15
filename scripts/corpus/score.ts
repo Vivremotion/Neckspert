@@ -85,6 +85,12 @@ export interface Outcome {
 	/** The sweep point this outcome was decided at; `operatingPoint` selects among them. */
 	threshold: number;
 	margin: number;
+	/**
+	 * Whether the expected chord held the best score of the reading the outcome was decided on
+	 * (production tie-break included): the corpus's « sait et se tait » signature behind a
+	 * non-decision, read from the scores, not assumed.
+	 */
+	expectedBest: boolean;
 }
 
 /** The spike's rule: TAR maximal subject to FAR ≤ 2 % in every relation. */
@@ -155,9 +161,22 @@ export function operatingPoint(outcomes: readonly Outcome[]): {
 }
 
 /** A share as a percentage, one decimal at most (`1` → `100%`, `1/3` → `33.3%`). */
-function percent(share: number): string {
+export function percent(share: number): string {
 	const value = Math.round(share * 1000) / 10;
 	return `${Number.isInteger(value) ? value : value.toFixed(1)}%`;
+}
+
+/**
+ * Below this TAR an operating point decides nothing above chance: it must not read as a
+ * recommendation, whatever its FAR.
+ */
+export const NOTHING_DECIDES_TAR = 0.05;
+
+/** The verdict cell of an operating point: a recommendation, an explicit non-decision, or INFEASIBLE. */
+export function pointVerdict(tar: number, feasible: boolean): string {
+	if (!feasible) return '**INFEASIBLE**';
+	if (tar < NOTHING_DECIDES_TAR) return '**rien ne décide**';
+	return 'yes';
 }
 
 /**
