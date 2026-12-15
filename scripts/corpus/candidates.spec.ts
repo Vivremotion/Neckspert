@@ -57,4 +57,21 @@ describe('candidates of a banc voicing outside the close-voicing universe', () =
 		expect(candidates.some((candidate) => candidate.kind === 'expected')).toBe(true);
 		expect(candidates.filter((candidate) => candidate.kind === 'other').length).toBeGreaterThan(0);
 	});
+
+	it('resolves a low-E-family banc voicing (root string 6) through the occurrence search', () => {
+		const event = bancEvent();
+		event.voicing = {
+			chord: 'Gm',
+			root: 'G',
+			quality: 'minor',
+			rootString: 6,
+			frets: [3, 1, 0],
+			midi: [43, 46, 50]
+		};
+		const candidates = productionCandidates(event, null);
+		const expected = candidates.find((candidate) => candidate.kind === 'expected');
+		expect(expected?.id).toBe('3,1,0');
+		// The close-voicing universe still yields the other inversions and octaves around it.
+		expect(candidates.length).toBeGreaterThan(1);
+	});
 });

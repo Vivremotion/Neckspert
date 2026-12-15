@@ -24,11 +24,22 @@ const ROOT_STRING_OF_NAME: Record<string, StringNumber> = { G: 3, B: 2, E: 1 };
 
 /** closeTriadVoicings order: root on the lowest string, on the highest, on the middle one. */
 const GBE_INVERSION_OF: Partial<Record<StringNumber, number>> = { 3: 0, 1: 1, 2: 2 };
-/** Same, for the banc takes, whose triads sit on the A-string family. */
-const ADG_INVERSION_OF: Partial<Record<StringNumber, number>> = { 5: 0, 3: 1, 4: 2 };
+
+/**
+ * Same, for the banc takes. Their numeric `rootString` names the string the chord's root sits on,
+ * and the triad spans that string and its two neighbours — G-B-E for roots on 1–2, D-G-B for
+ * 3–4, low-E-A-D for 5–6 (read off the recorded midi, which matches string + fret exactly).
+ */
+const NUMERIC_FAMILY_OF: Partial<Record<number, { strings: StringSet; inversionIndex: number }>> = {
+	1: { strings: [3, 2, 1], inversionIndex: 1 },
+	2: { strings: [3, 2, 1], inversionIndex: 2 },
+	3: { strings: [4, 3, 2], inversionIndex: 2 },
+	4: { strings: [4, 3, 2], inversionIndex: 0 },
+	5: { strings: [6, 5, 4], inversionIndex: 2 },
+	6: { strings: [6, 5, 4], inversionIndex: 0 }
+};
 
 const GBE_STRINGS: StringSet = [3, 2, 1];
-const ADG_STRINGS: StringSet = [5, 4, 3];
 
 /** Unrelated chords are tested when they sit in the same region of the neck (spike, ±3 frets). */
 const NEARBY_FRETS = 3;
@@ -42,15 +53,15 @@ interface StringFamily {
 /**
  * The string family of an event's voicing. A string name (`ancrer`/`relier`) is used as-is, the
  * way `realChords.spec.ts` reads its fixtures; a number (`banc`) is the root string, as a
- * StringNumber, on the A-string family the banc takes play on.
+ * StringNumber, on its adjacent-string family the banc takes play on.
  */
 function familyOf(rootString: string | number): StringFamily {
 	if (typeof rootString === 'number') {
-		const inversionIndex = ADG_INVERSION_OF[rootString as StringNumber];
-		if (inversionIndex === undefined) {
-			throw new RangeError(`No A-string-family root string: ${rootString}`);
+		const family = NUMERIC_FAMILY_OF[rootString];
+		if (family === undefined) {
+			throw new RangeError(`No banc root string: ${rootString}`);
 		}
-		return { strings: ADG_STRINGS, inversionIndex };
+		return family;
 	}
 	const string = ROOT_STRING_OF_NAME[rootString];
 	if (string === undefined) throw new RangeError(`Unknown root string: ${rootString}`);
