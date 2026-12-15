@@ -403,6 +403,108 @@ describe('round delimiting at every event', () => {
 	});
 });
 
+describe('the measured profile keyed per guitar', () => {
+	it('measures one profile per ancrer guitar and applies each to its own guitar only', () => {
+		// The protocol mandates « un profil par réglage de son »: two ancrer takes on different
+		// guitars measure two different profiles, and each applies only to the chord takes of
+		// its own guitar — a take whose guitar has no ancrer roots stays on 1/h.
+		const corpusDir = mkdtempSync(join(tmpdir(), 'neckspert-guitars-corpus-'));
+		const outDir = mkdtempSync(join(tmpdir(), 'neckspert-guitars-out-'));
+		const sampleRate = 16000;
+		for (const [guitar, midi] of [
+			['pin-a', 57],
+			['pin-b', 83]
+		] as const) {
+			const wavName = `ancrer_${guitar}.wav`;
+			writeWav(join(corpusDir, wavName), synthChordSignal([midi], sampleRate, { durationS: 1.5 }), sampleRate);
+			writeFileSync(
+				join(corpusDir, `ancrer_${guitar}.json`),
+				JSON.stringify(
+					{
+						format: 'neckspert-triads-corpus',
+						version: 1,
+						id: `ancrer-${guitar}`,
+						script: 'ancrer',
+						style: 'plaque',
+						input: { kind: 'di', deviceLabel: 'test', sampleRate, builtInGain: 1 },
+						guitar,
+						tempoBpm: 150,
+						countInBeats: 0,
+						latencyMs: null,
+						firstBeatSec: 0,
+						wav: wavName,
+						events: [
+							{
+								index: 0,
+								kind: 'root',
+								voicing: { chord: 'A', root: 'A', quality: 'major', rootString: 'G', frets: [2, 2, 0], midi: [57, 61, 64] },
+								note: { string: 'G', fret: 2, midi },
+								previous: null,
+								ringing: 'none',
+								beat: 1,
+								timeSec: 0.3,
+								ok: true
+							}
+						]
+					},
+					null,
+					'\t'
+				)
+			);
+		}
+		// Chord takes of each measured guitar, plus one whose guitar has no ancrer roots.
+		const fixture = RECOGNIZED.find((one) => one.file.startsWith('04-'))!;
+		copyFileSync(join(FIXTURES_DIR, fixture.file), join(corpusDir, fixture.file));
+		for (const guitar of ['pin-a', 'pin-b', 'pin-c']) {
+			writeFileSync(
+				join(corpusDir, `chord_${guitar}.json`),
+				takeJson(
+					{
+						format: 'neckspert-triads-corpus',
+						version: 1,
+						id: `chord-${guitar}`,
+						script: 'relier',
+						style: fixture.style,
+						input: { kind: 'di', deviceLabel: 'test', sampleRate, builtInGain: fixture.builtInGain },
+						guitar,
+						tempoBpm: 150,
+						countInBeats: 0,
+						latencyMs: null,
+						firstBeatSec: 0,
+						wav: fixture.file
+					},
+					[chordEvent(fixture)]
+				)
+			);
+		}
+		const summary = runEvaluate(corpusDir, outDir, { click: 'subtract', profile: 'both' });
+		// Two measured profiles, one per guitar, and they differ.
+		const profiles = Object.entries(summary.measuredProfiles);
+		expect(profiles.map(([guitar]) => guitar).sort()).toEqual(['pin-a', 'pin-b']);
+		expect(profiles[0][1]).not.toEqual(profiles[1][1]);
+		// The report shows one profile per guitar.
+		const report = readFileSync(join(outDir, 'report.md'), 'utf8');
+		expect(report).toContain('pin-a');
+		expect(report).toContain('pin-b');
+		expect(report).toMatch(/pin-a[\s\S]*h1\.\.h10[\s\S]*pin-b/);
+		// Each measured profile applies only to its own guitar's takes: the pin-a and pin-b
+		// chord takes run both passes, the pin-c chord take runs the default pass alone.
+		const rows = readFileSync(join(outDir, 'scores.csv'), 'utf8')
+			.trim()
+			.split('\n')
+			.slice(1)
+			.map((line) => line.split(','));
+		for (const [guitar, measuredPasses] of [
+			['chord-pin-a', 2],
+			['chord-pin-b', 2],
+			['chord-pin-c', 1]
+		] as const) {
+			const ofTake = rows.filter(([takeId]) => takeId === guitar);
+			expect(new Set(ofTake.map((row) => row[7])).size, `${guitar} passes`).toBe(measuredPasses);
+		}
+	});
+});
+
 describe('the recorded previous of an event', () => {
 	it('keeps an ancrer chord whose recorded previous is null in its own production universe', () => {
 		// An ancrer-style take: root then chord, twice, the same A shape throughout. The corpus

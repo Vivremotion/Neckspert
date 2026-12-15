@@ -11,9 +11,10 @@
  *
  * - `default` — production candidate universe, the default 1/h variant. Always run.
  * - `measured` — production universe, the variant carrying the profile measured on the lone roots
- *   of the `ancrer` takes. Applies only to takes of that same chevalet-DI condition (input kind
- *   `di` and the ancrer takes' guitar); every other take stays on 1/h (the spec's honesty
- *   boundary), so no measured rows are produced for them.
+ *   of the `ancrer` takes, keyed per guitar (« un profil par réglage de son »). Each profile
+ *   applies only to takes of that same guitar in the chevalet-DI condition (input kind `di`);
+ *   every other take stays on 1/h (the spec's honesty boundary), so no measured rows are
+ *   produced for them.
  * - `wide` — the spike's widened universe (previous chord + neighbouring triads), default
  *   variant: the `previous`/`other` comparison relations are measured on it only, never in the
  *   production pass, and the operating point is always set on the production universe.
@@ -48,10 +49,8 @@ export interface EvaluateSummary {
 	takeCount: number;
 	/** Chord events judged (the `ok` ones of kind `chord`), over all takes. */
 	eventCount: number;
-	/** The measured profile h1..h10, or null when no ancrer root fed it. */
-	measuredProfile: number[] | null;
-	/** The guitars of the ancrer takes, pinning the condition the measured variant may apply to. */
-	measuredGuitars: readonly string[];
+	/** The measured profile h1..h10 per guitar of the ancrer takes (« un profil par réglage de son »). */
+	measuredProfiles: Readonly<Record<string, readonly number[]>>;
 	/** Take ids that produced no reading at all in a pass, per pass. */
 	noReading: Readonly<Record<string, readonly string[]>>;
 }
@@ -261,15 +260,23 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 	// profile measurement.
 	const prepared = takes.map((take) => preparedTake(take, wavs, options));
 
-	// The measured profile comes only from the ancrer takes' lone roots; it may apply only to
-	// takes of that same chevalet-DI condition.
-	const profileSegments = prepared.flatMap(profileSegmentsOf);
-	const measuredProfile = profileSegments.length > 0 ? measureProfile(profileSegments) : null;
-	const measuredGuitars = [
-		...new Set(takes.filter((take) => take.meta.script === 'ancrer').map((take) => take.meta.guitar))
-	];
+	// The measured profile comes only from the ancrer takes' lone roots, keyed per guitar —
+	// « un profil par réglage de son »: each profile may apply only to takes of that same
+	// guitar in the chevalet-DI condition.
+	const profileSegmentsByGuitar = new Map<string, NoteSegment[]>();
+	for (const one of prepared) {
+		const segments = profileSegmentsOf(one);
+		if (segments.length === 0) continue;
+		const group = profileSegmentsByGuitar.get(one.take.meta.guitar) ?? [];
+		group.push(...segments);
+		profileSegmentsByGuitar.set(one.take.meta.guitar, group);
+	}
+	const measuredProfiles = new Map<string, number[]>();
+	for (const [guitar, segments] of profileSegmentsByGuitar) {
+		measuredProfiles.set(guitar, measureProfile(segments));
+	}
 	const measuredAppliesTo = (take: LoadedTake) =>
-		take.meta.input.kind === 'di' && measuredGuitars.includes(take.meta.guitar);
+		take.meta.input.kind === 'di' && measuredProfiles.has(take.meta.guitar);
 
 	const profiles = options.profile === 'both' ? (['default', 'measured'] as const) : [options.profile];
 	const passes: PassDef[] = [];
@@ -310,7 +317,11 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 		for (const pass of passes) {
 			if (pass.measured && !measuredAppliesTo(take)) continue;
 			const variant = pass.measured
-				? measuredVariant(measuredProfile!, DEFAULT_VARIANT.threshold, DEFAULT_VARIANT.margin)
+				? measuredVariant(
+						measuredProfiles.get(take.meta.guitar)!,
+						DEFAULT_VARIANT.threshold,
+						DEFAULT_VARIANT.margin
+					)
 				: DEFAULT_VARIANT;
 			const expectations = take.events.map((event) => {
 				const opensAt = Math.max(0, event.timeSec - cutStart - OPENS_BEFORE_BEAT_S);
@@ -380,16 +391,21 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 	report.push('');
 	report.push('## Profil mesuré');
 	report.push('');
-	if (measuredProfile) {
+	if (measuredProfiles.size > 0) {
 		report.push(
-			`Mesuré sur ${profileSegments.length} notes seules des prises \`ancrer\` (condition chevalet DI, guitare ${measuredGuitars.join(', ')}), h1..h${measuredProfile.length} :`
+			'Un profil par réglage de son : mesuré sur les notes seules des prises `ancrer` de chaque guitare, et appliqué aux prises de la même guitare en chevalet DI seulement ; toutes les autres restent au profil 1/h.'
 		);
 		report.push('');
-		report.push(`\`${measuredProfile.map((h) => h.toFixed(3)).join(', ')}\``);
-		report.push('');
-		report.push(
-			'La variante mesurée ne s\'applique qu\'aux prises de cette même condition ; toutes les autres restent au profil 1/h.'
-		);
+		for (const guitar of [...measuredProfiles.keys()].sort()) {
+			const profile = measuredProfiles.get(guitar)!;
+			const segments = profileSegmentsByGuitar.get(guitar)!.length;
+			report.push(
+				`- guitare \`${guitar}\` — mesuré sur ${segments} notes seules, h1..h${profile.length} :`
+			);
+			report.push('');
+			report.push(`  \`${profile.map((h) => h.toFixed(3)).join(', ')}\``);
+			report.push('');
+		}
 	} else {
 		report.push('Aucune note seule `ancrer` dans le corpus : pas de profil mesuré, la passe mesurée est absente.');
 	}
@@ -474,8 +490,7 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 	return {
 		takeCount: takes.length,
 		eventCount,
-		measuredProfile,
-		measuredGuitars,
+		measuredProfiles: Object.fromEntries(measuredProfiles),
 		noReading
 	};
 }
