@@ -4,7 +4,10 @@
  *
  * Per take: its own segment is cut from its wav (shared wavs load once), the metronome click is
  * removed (template measured on the count-in), and every `ok` chord event is replayed through the
- * production attack detector and verifier. Passes, each a full replay of the take:
+ * production attack detector and verifier. Rounds are delimited at EVERY recorded event — a root
+ * or an unplayed event poses an empty-candidate expectation, so root-only audio never feeds
+ * readings into a still-open chord round; only the chord rounds are scored. Passes, each a full
+ * replay of the take:
  *
  * - `default` — production candidate universe, the default 1/h variant. Always run.
  * - `measured` — production universe, the variant carrying the profile measured on the lone roots
@@ -291,27 +294,43 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 	for (const one of prepared) {
 		const { take, samples, sampleRate, cutStart, condition } = one;
 		if (one.chordEvents.length === 0) continue;
-		const opensAts = one.chordEvents.map((event) => Math.max(0, event.timeSec - cutStart - OPENS_BEFORE_BEAT_S));
 		const styles = styleOf(take.meta.style);
 		eventCount += one.chordEvents.length;
+		// Rounds are delimited at EVERY event, not only the judged chords: a root struck while a
+		// chord's round is still open would otherwise close the chord's (already decided) window
+		// and open a new one still expecting the chord — root-only audio judged against chord
+		// candidates — whose readings then win the long-window selection of the chord round. An
+		// empty-candidate expectation poses that delimiter: NnlsChordVerifier scores nothing
+		// against no candidate (decided null), and the pose still closes the previous round and
+		// swallows the root's attacks into their own unscored round.
+		const allOpensAts = take.events.map((event) =>
+			Math.max(0, event.timeSec - cutStart - OPENS_BEFORE_BEAT_S)
+		);
 
 		for (const pass of passes) {
 			if (pass.measured && !measuredAppliesTo(take)) continue;
 			const variant = pass.measured
 				? measuredVariant(measuredProfile!, DEFAULT_VARIANT.threshold, DEFAULT_VARIANT.margin)
 				: DEFAULT_VARIANT;
-			const expectations = one.chordEvents.map((event) => ({
-				opensAt: Math.max(0, event.timeSec - cutStart - OPENS_BEFORE_BEAT_S),
-				expected: [event.voicing.frets.join(',')],
-				candidates:
-					pass.universe === 'production'
-						? productionCandidates(event, event.previous)
-						: wideCandidates(event, event.previous),
-				style: styles
-			}));
+			const expectations = take.events.map((event) => {
+				const opensAt = Math.max(0, event.timeSec - cutStart - OPENS_BEFORE_BEAT_S);
+				if (!event.ok || event.kind !== 'chord') {
+					return { opensAt, expected: [] as string[], candidates: [], style: 'unknown' as const };
+				}
+				return {
+					opensAt,
+					expected: [event.voicing.frets.join(',')],
+					candidates:
+						pass.universe === 'production'
+							? productionCandidates(event, event.previous)
+							: wideCandidates(event, event.previous),
+					style: styles
+				};
+			});
 			const reports = replay(samples, sampleRate, expectations, [variant]);
-			const rounds = groupByRound(reports, opensAts);
-			one.chordEvents.forEach((event, i) => {
+			const rounds = groupByRound(reports, allOpensAts);
+			take.events.forEach((event, i) => {
+				if (!event.ok || event.kind !== 'chord') return;
 				const roundReports = rounds[i];
 				if (roundReports.length === 0) {
 					noReading[pass.id]!.push(`${take.meta.id}#${event.index}`);

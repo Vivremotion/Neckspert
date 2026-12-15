@@ -319,6 +319,90 @@ describe('the offline evaluation over a mini corpus', () => {
 	});
 });
 
+describe('round delimiting at every event', () => {
+	it('stops a struck root from feeding readings into the still-open chord round', () => {
+		// An ancrer-style round: chord struck, then a lone root while the chord's round is still
+		// open. The verifier closes the chord's (already decided) window at the root attack and
+		// opens a new one still expecting the chord — root-only audio judged against chord
+		// candidates — and those readings used to win the long-window selection of the chord
+		// round. Delimiting the rounds at every event poses an empty expectation at the root,
+		// so the chord round keeps only its own readings.
+		const corpusDir = mkdtempSync(join(tmpdir(), 'neckspert-rounds-corpus-'));
+		const outDir = mkdtempSync(join(tmpdir(), 'neckspert-rounds-out-'));
+		const sampleRate = 16000;
+		const wavName = 'ancrer_rounds_test.wav';
+		const wav = new Float32Array(Math.round(4.6 * sampleRate));
+		const add = (midi: number[], atSec: number, durationS: number) => {
+			const signal = synthChordSignal(midi, sampleRate, { durationS });
+			const from = Math.round(atSec * sampleRate);
+			for (let i = 0; i < signal.length && from + i < wav.length; i++) wav[from + i] += signal[i];
+		};
+		// A root before the chord, the chord, then a lone root (B, foreign to the chord) struck
+		// 1.8 s after it, still ringing when the take ends.
+		add([57], 0.4, 1.0);
+		add([57, 61, 64], 1.2, 2.0);
+		add([59], 3.0, 1.5);
+		writeWav(join(corpusDir, wavName), wav, sampleRate);
+		const shape = { frets: [2, 2, 0], midi: [57, 61, 64] };
+		const events = [
+			rootEvent(0, 0.4, shape.frets, shape.midi),
+			{
+				...rootEvent(1, 1.2, shape.frets, shape.midi),
+				kind: 'chord' as const,
+				note: null,
+				ringing: 'root',
+				previous: null
+			},
+			{
+				...rootEvent(2, 3.0, shape.frets, shape.midi),
+				note: { string: 'B', fret: 0, midi: 59 }
+			}
+		];
+		writeFileSync(
+			join(corpusDir, 'ancrer_rounds_test.json'),
+			JSON.stringify(
+				{
+					format: 'neckspert-triads-corpus',
+					version: 1,
+					id: 'ancrer-rounds-test',
+					script: 'ancrer',
+					style: 'plaque',
+					input: { kind: 'di', deviceLabel: 'test', sampleRate, builtInGain: 1 },
+					guitar: 'test-rounds',
+					tempoBpm: 150,
+					countInBeats: 0,
+					latencyMs: null,
+					firstBeatSec: 0,
+					wav: wavName,
+					events
+				},
+				null,
+				'\t'
+			)
+		);
+		runEvaluate(corpusDir, outDir, { click: 'subtract', profile: 'default' });
+		const rows = readFileSync(join(outDir, 'scores.csv'), 'utf8')
+			.trim()
+			.split('\n')
+			.slice(1)
+			.map((line) => line.split(','))
+			.filter(([takeId, eventIndex]) => takeId === 'ancrer-rounds-test' && eventIndex === '1');
+		expect(rows.length, 'the chord event was swept').toBe(5 * 14 * 5);
+		// Every reading of the chord round comes from the chord's own window: the root's
+		// readings (windowMs of the root window and beyond) never replace them.
+		expect(
+			new Set(rows.map((row) => row[3])),
+			'only the chord window reads the chord round'
+		).toEqual(new Set(['250']));
+		// At an open point (threshold 0, margin 0) every reading decides the expected chord.
+		const open = rows.filter((row) => row[4] === '0' && row[5] === '0');
+		expect(open.length).toBe(5);
+		for (const row of open) {
+			expect(row[6], `window ${row[3]} ms decides the chord`).toBe('expected');
+		}
+	});
+});
+
 describe('the recorded previous of an event', () => {
 	it('keeps an ancrer chord whose recorded previous is null in its own production universe', () => {
 		// An ancrer-style take: root then chord, twice, the same A shape throughout. The corpus
