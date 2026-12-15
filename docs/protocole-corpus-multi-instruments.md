@@ -87,9 +87,15 @@ node --experimental-transform-types scripts/corpus/evaluate.ts <corpusDir> <outD
 
 Le critère d'acceptation est **par condition** (entrée × style × script × instrument) :
 **TAR ≥ 95 % et FAR ≤ 2 % par relation**. Jamais un total groupé : un total masquerait une
-condition en échec. Pour référence, la mesure de référence du corpus actuel atteint
-100 % TAR au point de fonctionnement 0,15/0,02 sur les prises chevalet-DI
-(`corpus/harnais-report/report.md`), là où le profil 1/h plafonne à 5,6–92 % selon la
-condition — ce sont ces chiffres que les nouvelles prises doivent battre. Toute condition
-en échec déclenche la règle de retour arrière (§ 2), puis une nouvelle mesure de cette
-seule condition.
+condition en échec. Pour référence, la mesure du corpus actuel atteint 100 % TAR au point de
+fonctionnement 0,15/0,02 sur les prises chevalet-DI à profil mesuré
+(`corpus/harnais-report/report.md`), mais **à la fenêtre finale seulement** — la lecture
+d'une prise entière, pas une décision en conditions de jeu. Aux fenêtres de décision
+(250 ms à 2 s), cette même passe plafonne à 26–47 % TAR (0–47 % toutes conditions
+chevalet-DI confondues), dans la même bande que le profil 1/h (22–50 %) : le profil mesuré
+ne bat pas durablement le 1/h et n'approche pas la cible. Le point de fonctionnement bouge
+matériellement avec le profil mesuré — c'est ce que la piste B (calibration) surveille pour
+décider de le faire croître — mais sur ces preuves il bouge sans délivrer dans les fenêtres
+de décision. Ce sont ces chiffres, fenêtre par fenêtre, que les nouvelles prises doivent
+battre. Toute condition en échec déclenche la règle de retour arrière (§ 2), puis une
+nouvelle mesure de cette seule condition.
