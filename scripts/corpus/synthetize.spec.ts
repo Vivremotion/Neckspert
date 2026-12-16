@@ -446,6 +446,24 @@ describe('superpose', () => {
 		// Both pool values were actually drawn: the placed levels span the distribution.
 		expect(Math.max(...levels) / Math.min(...levels)).toBeGreaterThan(2);
 	});
+
+	it('(k) ancrer : un événement root ne superpose que sa note seule, pas le voicing complet du fichier', () => {
+		// A real ancrer take records the root event's whole triad voicing, but the player struck
+		// only the lone note (event.note). The twin must sound the note alone — on the old code
+		// this threw (midi 61 has no matrix note), proving the voicing was being superposed.
+		const root = rootEvent(0, 1.0, 57, 'G');
+		root.voicing = { ...root.voicing, frets: [2, 2, 0], midi: [57, 61, 64] };
+		const sustained = [fakeNote(57, 3, { lenSec: 1.2, decaySec: Number.POSITIVE_INFINITY })];
+		const take = fakeTake('plaque', [root], 'ancrer_root_test');
+		const buffer = superpose(take, sustained, { seed: 7 });
+		const from = Math.round(1.0 * RATE) + Math.round(0.05 * RATE);
+		const to = from + Math.round(0.2 * RATE);
+		// The lone note (midi 57, 220 Hz) sounds…
+		expect(goertzelAmplitudeOf(buffer, RATE, FREQ_BY_MIDI[57], from, to)).toBeGreaterThan(0.2);
+		// …and the rest of the recorded voicing (61 = 261.6 Hz, 64 = 329.6 Hz) stays silent.
+		expect(goertzelAmplitudeOf(buffer, RATE, 261.63, from, to)).toBeLessThan(0.02);
+		expect(goertzelAmplitudeOf(buffer, RATE, FREQ_BY_MIDI[64], from, to)).toBeLessThan(0.02);
+	});
 });
 
 describe('synthetizeTake + writeTake', () => {

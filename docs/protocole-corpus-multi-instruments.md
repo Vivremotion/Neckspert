@@ -107,13 +107,13 @@ Le harnais lit ces champs dans le JSON exporté par `/dev/corpus` :
 Les prises passent le **harnais de la Piste A**, depuis la racine du dépôt :
 
 ```
-node --experimental-transform-types scripts/corpus/evaluate.ts <corpusDir> <outDir> --profile=both
+node --experimental-transform-types --import ./scripts/corpus/register-extensionless.mjs scripts/corpus/evaluate.ts <corpusDir> <outDir> --profile=both
 ```
 
 La synthèse se valide comme instrument de mesure par l'expérience jumelle : génère les jumelles
-de chaque prise réelle (`node --experimental-transform-types scripts/corpus/jumelles.ts <corpusDir>
+de chaque prise réelle (`node --experimental-transform-types --import ./scripts/corpus/register-extensionless.mjs scripts/corpus/jumelles.ts <corpusDir>
 <matrixDir> <outDir>`), rejoue le harnais sur corpus + jumelles, puis mesure l'écart réel vs
-jumelle depuis le `scores.csv` du harnais (`node --experimental-transform-types scripts/corpus/jumelles.ts
+jumelle depuis le `scores.csv` du harnais (`node --experimental-transform-types --import ./scripts/corpus/register-extensionless.mjs scripts/corpus/jumelles.ts
 --gap <scoresCsv>`), lu au point de fonctionnement de chaque condition et par passe, comme le TAR
 du harnais — écart < 2 points, la synthèse est un instrument de mesure ; 2–5, elle reste
 utilisable avec sa barre d'erreur ; > 5, diagnostic seulement.

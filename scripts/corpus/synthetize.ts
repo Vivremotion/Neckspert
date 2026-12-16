@@ -243,8 +243,11 @@ export function superpose(
 		if (!event.ok) continue;
 		const next = realTake.events[i + 1];
 		const limit = next ? next.timeSec - GUARD_MS / 1000 : Infinity;
-		for (let k = 0; k < event.voicing.midi.length; k++) {
-			const midi = event.voicing.midi[k];
+		// A `root` event sounds its lone note only: an `ancrer` take records the root's whole
+		// voicing in the file, but the player struck `event.note` alone.
+		const midis = event.kind === 'root' && event.note ? [event.note.midi] : event.voicing.midi;
+		for (let k = 0; k < midis.length; k++) {
+			const midi = midis[k];
 			const note = lookupNote(realTake, notes, midi, preferredStringOf(event, midi, k));
 			const jitter = (rand() * 2 - 1) * (JITTER_MS / 1000);
 			const gain = rmsPool[Math.floor(rand() * rmsPool.length)];
