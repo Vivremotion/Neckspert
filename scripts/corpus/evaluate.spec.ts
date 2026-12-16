@@ -303,6 +303,21 @@ describe('the offline evaluation over a mini corpus', () => {
 		}
 	});
 
+	it('adds the production first-final section, with the operating-point table and the causes', () => {
+		const report = readFileSync(join(defaultOut, 'report.md'), 'utf8');
+		expect(report).toContain('## Première décision finale (production)');
+		const section = report.slice(
+			report.indexOf('## Première décision finale (production)'),
+			report.indexOf('## Conclusions')
+		);
+		// One block per pass, each holding the aggregate at the operating point and the cause
+		// table (a « fausses stables » share is a wrong shape frozen by the three-readings rule).
+		expect(section).toContain('Passe `default`');
+		expect(section).toContain('Passe `wide`');
+		expect(section).toContain('fausses stables');
+		expect(section).toContain('dernière');
+	});
+
 	it('measures the profile from the ancrer roots and runs the measured pass on its condition only', () => {
 		const report = readFileSync(join(bothOut, 'report.md'), 'utf8');
 		expect(report).toMatch(/profil mesuré/i);

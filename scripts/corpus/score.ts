@@ -88,6 +88,13 @@ export interface Outcome {
 	 * non-decision, read from the scores, not assumed.
 	 */
 	expectedBest: boolean;
+	/**
+	 * Why the window finalized, on the first-final outcomes only (`firstFinalOutcomesOf`): the
+	 * decided candidate was expected, or the same wrong decision held STABLE_READINGS readings
+	 * in a row, or nothing was decided for NOTHING_FINAL_MS, or only the last-reading rule
+	 * fired. Optional: the fixed-window sweep's outcomes carry none.
+	 */
+	cause?: 'expected' | 'stable' | 'nothing' | 'last';
 }
 
 /** The spike's rule: TAR maximal subject to FAR ≤ 2 % in every relation. */
@@ -204,6 +211,44 @@ export function aggregate(outcomes: readonly Outcome[]): string {
 		const fars = relations.map((relation) => share(relation)).join(' | ');
 		const excluded = group.length - judged.length;
 		return `| ${condition} | ${judged.length} | ${tar} | ${fars} | ${excluded} |`;
+	});
+	return [header, rule, ...rows].join('\n');
+}
+
+/** The finalizing causes of the first-final outcomes, in the table's column order. */
+const CAUSES: readonly NonNullable<Outcome['cause']>[] = ['expected', 'stable', 'nothing', 'last'];
+
+/** The table's header for each cause: « fausses stables » names the stable rule's wrong freezes. */
+const CAUSE_HEADER: Readonly<Record<string, string>> = {
+	expected: 'attendues',
+	stable: 'fausses stables',
+	nothing: 'rien',
+	last: 'dernière'
+};
+
+/**
+ * The causes' shares per condition, over the first-final outcomes (the fixed-window sweep's
+ * outcomes carry no cause and come out as dashes): why each window finalized, at the operating
+ * point the caller hands in. A « fausses stables » share is the corpus's frozen-on-a-wrong-shape
+ * signature — the expected rule wins over the stable one, so a stable cause is always wrong.
+ */
+export function causeShares(outcomes: readonly Outcome[]): string {
+	const byCondition = new Map<string, Outcome[]>();
+	for (const outcome of outcomes) {
+		const group = byCondition.get(outcome.condition) ?? [];
+		group.push(outcome);
+		byCondition.set(outcome.condition, group);
+	}
+	const header = `| condition | ${CAUSES.map((cause) => CAUSE_HEADER[cause]).join(' | ')} |`;
+	const rule = `| ${['---', ...CAUSES.map(() => '---:')].join(' | ')} |`;
+	const rows = [...byCondition.keys()].sort().map((condition) => {
+		const caused = byCondition.get(condition)!.filter((outcome) => outcome.cause);
+		const cells = CAUSES.map((cause) =>
+			caused.length === 0
+				? '—'
+				: percent(caused.filter((outcome) => outcome.cause === cause).length / caused.length)
+		).join(' | ');
+		return `| ${condition} | ${cells} |`;
 	});
 	return [header, rule, ...rows].join('\n');
 }

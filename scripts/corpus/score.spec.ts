@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { NOTE_HI, NOTE_LO } from '../../src/lib/infrastructure/audio/chords/constants.ts';
 import type { ChordCandidate } from '../../src/lib/application/ports/ChordVerifierPort.ts';
 import type { TakeEvent } from './loadTake';
-import { aggregate, classify, decideAt, inJudgeRange, operatingPoint, pointVerdict } from './score';
+import {
+	aggregate,
+	causeShares,
+	classify,
+	decideAt,
+	inJudgeRange,
+	operatingPoint,
+	pointVerdict
+} from './score';
 import type { Outcome, Verdict } from './score';
 
 /** A minimal take event carrying only what scoring reads: the expected voicing's midi notes. */
@@ -203,5 +211,46 @@ describe('aggregate', () => {
 		const rowB = rows.find((row) => row.includes('cond-b'));
 		expect(rowB).toContain('33.3%');
 		expect(rowB).toContain('33.3%'); // TAR and the quality FAR, one third each
+	});
+});
+
+describe('causeShares', () => {
+	/** One first-final outcome of the given cause, in the given condition. */
+	function outcomeWithCause(cause: NonNullable<Outcome['cause']>, condition = 'cond-a'): Outcome {
+		return { ...outcomeOf('expected', { threshold: 0.4, margin: 0 }, condition), cause };
+	}
+
+	it('renders one row per condition with the share of each finalizing cause', () => {
+		// cond-a: ten first-final outcomes — 5 finalized on the expected chord, 2 on a wrong
+		// shape frozen by the stable rule, 2 on nothing, 1 on the last reading. cond-b: half
+		// expected, half nothing, never stable nor last.
+		const outcomes = [
+			...Array.from({ length: 5 }, () => outcomeWithCause('expected', 'cond-a')),
+			...Array.from({ length: 2 }, () => outcomeWithCause('stable', 'cond-a')),
+			...Array.from({ length: 2 }, () => outcomeWithCause('nothing', 'cond-a')),
+			outcomeWithCause('last', 'cond-a'),
+			outcomeWithCause('expected', 'cond-b'),
+			outcomeWithCause('nothing', 'cond-b')
+		];
+		const table = causeShares(outcomes);
+		const rows = table.split('\n').filter((line) => line.startsWith('|'));
+		// Header, separator, one row per condition.
+		expect(rows).toHaveLength(4);
+		const rowA = rows.find((row) => row.includes('cond-a'))!;
+		expect(rowA).toContain('50%'); // attendues
+		expect(rowA).toContain('20%'); // fausses stables
+		expect(rowA).toContain('20%'); // rien
+		expect(rowA).toContain('10%'); // dernière
+		const rowB = rows.find((row) => row.includes('cond-b'))!;
+		expect(rowB).toContain('50%');
+		expect(rowB).toContain('0%');
+	});
+
+	it('renders a dash for a condition whose outcomes carry no cause', () => {
+		// The fixed-window sweep's outcomes have no cause (the field is optional): no share
+		// can be read from them, and the table says so instead of dividing by zero.
+		const table = causeShares([outcomeOf('expected', { threshold: 0.4, margin: 0 }, 'cond-a')]);
+		const row = table.split('\n').find((line) => line.includes('cond-a'))!;
+		expect(row).toContain('—');
 	});
 });

@@ -1,10 +1,24 @@
 import { describe, expect, it } from 'vitest';
+import {
+	FIRST_READING_MS,
+	JUDGE_EVERY_MS,
+	LAST_READING_MS,
+	NOTHING_FINAL_MS,
+	STABLE_READINGS
+} from '../../src/lib/infrastructure/audio/chords/constants.ts';
 import type {
 	ChordCandidate,
 	ChordReport
 } from '../../src/lib/application/ports/ChordVerifierPort.ts';
 import type { TakeEvent } from './loadTake';
-import { MARGINS, THRESHOLDS, WINDOWS_MS, outcomesOf } from './sweep';
+import {
+	MARGINS,
+	THRESHOLDS,
+	WINDOWS_MS,
+	firstFinalOutcomesOf,
+	outcomesOf,
+	readingsOf
+} from './sweep';
 
 /** A minimal take event carrying only what scoring reads: the expected voicing's midi notes. */
 function eventOf(midi: number[], index = 0): TakeEvent {
@@ -32,7 +46,11 @@ function candidateOf(id: string, kind: string): ChordCandidate {
 	return { id, kind, notes: [] };
 }
 
-const CANDIDATES = [candidateOf('exp', 'expected'), candidateOf('other', 'other')];
+const CANDIDATES = [
+	candidateOf('exp', 'expected'),
+	candidateOf('other', 'other'),
+	candidateOf('other2', 'other')
+];
 const EVENT = eventOf([57, 60, 64]);
 
 /** The brief's fabricated scores: the expected candidate best at 0.32, the runner-up at 0.10. */
@@ -156,5 +174,146 @@ describe('outcomesOf', () => {
 		);
 		expect(outcomes).toHaveLength(THRESHOLDS.length * MARGINS.length * WINDOWS_MS.length);
 		expect(outcomes.every((outcome) => outcome.relation === 'excluded')).toBe(true);
+	});
+});
+
+/**
+ * The production reading grid (`NnlsChordVerifier`'s scheduler): the first reading at
+ * FIRST_READING_MS, then every multiple of JUDGE_EVERY_MS up to LAST_READING_MS — 250, 300,
+ * 400 … 2000. A reading at 350 never occurs (250 steps to 300, 300 to 400).
+ */
+const GRID: readonly number[] = [
+	250, 300, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800,
+	1900, 2000
+];
+
+/** The outcome decided at the given sweep point of a first-final sweep. */
+function firstFinalAt(
+	outcomes: ReturnType<typeof firstFinalOutcomesOf>,
+	threshold: number,
+	margin: number
+): ReturnType<typeof firstFinalOutcomesOf>[number] {
+	const found = outcomes.find(
+		(outcome) => outcome.threshold === threshold && outcome.margin === margin
+	);
+	expect(found, `no first-final outcome at threshold ${threshold}, margin ${margin}`).toBeDefined();
+	return found!;
+}
+
+describe('readingsOf', () => {
+	it('keeps every reading of the production grid, in order — a 350 ms reading never exists', () => {
+		const reports = GRID.map((ms) => reportOf(ms, false, { exp: 0.3, other: 0.1 }));
+		const readings = readingsOf(reports);
+		expect(readings.map((reading) => reading.windowMs)).toEqual([...GRID]);
+		expect(readings[0].scores).toEqual({ exp: 0.3, other: 0.1 });
+		// The grid pinned against the constants the production scheduler derives it from.
+		expect(GRID[0]).toBe(FIRST_READING_MS);
+		expect(GRID.at(-1)).toBe(LAST_READING_MS);
+		expect(GRID).not.toContain(350);
+		for (let i = 2; i < GRID.length; i++) {
+			expect(GRID[i] - GRID[i - 1]).toBe(JUDGE_EVERY_MS);
+		}
+	});
+});
+
+describe('firstFinalOutcomesOf', () => {
+	it('replays production finality: decided expected at 250 ms is final, cause expected', () => {
+		// The expected chord decided at the very first reading: production finalizes at once.
+		const readings = readingsOf(GRID.map((ms) => reportOf(ms, false, { exp: 0.32, other: 0.1 })));
+		const outcome = firstFinalOutcomesOf(readings, EVENT, CANDIDATES, 'take-1', 'di_plaque');
+		const at = firstFinalAt(outcome, 0.25, 0);
+		expect(at.windowMs).toBe(FIRST_READING_MS);
+		expect(at.cause).toBe('expected');
+		expect(at.relation).toBe('expected');
+		expect(at.expectedBest).toBe(true);
+	});
+
+	it('replays the stable rule: three consecutive equal rejections finalize at the third, cause stable', () => {
+		// 'other' decided at 250, 300 and 400 — the grid's third reading (STABLE_READINGS),
+		// not a 350 ms one that the grid never produces.
+		const readings = readingsOf(GRID.map((ms) => reportOf(ms, false, { exp: 0.1, other: 0.32 })));
+		const outcome = firstFinalOutcomesOf(readings, EVENT, CANDIDATES, 'take-1', 'di_plaque');
+		const at = firstFinalAt(outcome, 0.25, 0);
+		expect(at.windowMs).toBe(GRID[STABLE_READINGS - 1]);
+		expect(at.windowMs).toBe(400);
+		expect(at.cause).toBe('stable');
+		expect(at.relation).toBe('other');
+	});
+
+	it('counts only consecutive equal decisions toward the stable rule', () => {
+		// 'other' at 250 and 300, then nothing at 400, then 'other' again at 500, 600, 700:
+		// the null reading resets the count, so the third consecutive rejection lands at 700.
+		const scores = (other: number) => ({ exp: 0.05, other });
+		const reports = [
+			reportOf(250, false, scores(0.32)),
+			reportOf(300, false, scores(0.32)),
+			reportOf(400, false, {}),
+			reportOf(500, false, scores(0.32)),
+			reportOf(600, false, scores(0.32)),
+			reportOf(700, false, scores(0.32))
+		];
+		const outcome = firstFinalOutcomesOf(
+			readingsOf(reports),
+			EVENT,
+			CANDIDATES,
+			'take-1',
+			'di_plaque'
+		);
+		const at = firstFinalAt(outcome, 0.25, 0);
+		expect(at.windowMs).toBe(700);
+		expect(at.cause).toBe('stable');
+	});
+
+	it('replays the nothing rule: null decisions finalize at NOTHING_FINAL_MS, cause nothing', () => {
+		// Scores empty: every reading decides null. Nothing finalizes before NOTHING_FINAL_MS
+		// (the outcome's window pins it to exactly that reading of the grid), then it does.
+		const readings = readingsOf(GRID.map((ms) => reportOf(ms, false, {})));
+		const outcome = firstFinalOutcomesOf(readings, EVENT, CANDIDATES, 'take-1', 'di_plaque');
+		const at = firstFinalAt(outcome, 0.35, 0);
+		expect(at.windowMs).toBe(NOTHING_FINAL_MS);
+		expect(at.cause).toBe('nothing');
+		expect(at.relation).toBe('none');
+	});
+
+	it('replays the last rule: a window no rule ever finalized closes at LAST_READING_MS, cause last', () => {
+		// The judge keeps deciding, but never the expected chord and never the same wrong shape
+		// three readings in a row: no rule fires until the grid's last reading.
+		const alternate = (flip: boolean) =>
+			flip ? { other: 0.32, other2: 0.1, exp: 0.05 } : { other: 0.1, other2: 0.32, exp: 0.05 };
+		const readings = readingsOf(GRID.map((ms, i) => reportOf(ms, false, alternate(i % 2 === 0))));
+		const outcome = firstFinalOutcomesOf(readings, EVENT, CANDIDATES, 'take-1', 'di_plaque');
+		const at = firstFinalAt(outcome, 0.25, 0);
+		expect(at.windowMs).toBe(LAST_READING_MS);
+		expect(at.cause).toBe('last');
+	});
+
+	it('replays the last rule on a window cut short before NOTHING_FINAL_MS, cause last', () => {
+		// Production closes a window early when a new attack comes or the take ends: the
+		// readings stop, and the last one is final because no reading follows. Null decisions
+		// throughout, stream cut at 400 ms — before NOTHING_FINAL_MS.
+		const readings = readingsOf([250, 300, 400].map((ms) => reportOf(ms, false, {})));
+		const outcome = firstFinalOutcomesOf(readings, EVENT, CANDIDATES, 'take-1', 'di_plaque');
+		const at = firstFinalAt(outcome, 0.35, 0);
+		expect(at.windowMs).toBe(400);
+		expect(at.cause).toBe('last');
+		expect(at.relation).toBe('none');
+	});
+
+	it('yields one outcome per grid pair, each at the window that finalized it', () => {
+		const readings = readingsOf(GRID.map((ms) => reportOf(ms, false, { exp: 0.32, other: 0.1 })));
+		const outcomes = firstFinalOutcomesOf(readings, EVENT, CANDIDATES, 'take-1', 'di_plaque');
+		expect(outcomes).toHaveLength(THRESHOLDS.length * MARGINS.length);
+		const pairs = new Set(outcomes.map((outcome) => `${outcome.threshold}|${outcome.margin}`));
+		expect(pairs.size).toBe(THRESHOLDS.length * MARGINS.length);
+		const windows = new Set(readings.map((reading) => reading.windowMs));
+		expect(outcomes.every((outcome) => windows.has(outcome.windowMs))).toBe(true);
+		expect(
+			outcomes.every(
+				(outcome) =>
+					outcome.condition === 'di_plaque' &&
+					outcome.takeId === 'take-1' &&
+					outcome.eventIndex === 0
+			)
+		).toBe(true);
 	});
 });

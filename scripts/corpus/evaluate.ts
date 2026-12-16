@@ -38,8 +38,23 @@ import { productionCandidates, wideCandidates } from './candidates.ts';
 import { loadTake, readWavFile, segmentOf, type LoadedTake, type TakeEvent, type WavFile } from './loadTake.ts';
 import { measureProfile, measuredVariant, type NoteSegment } from './profile.ts';
 import { OPENS_BEFORE_BEAT_S, replay, type ReplayExpectation } from './replay.ts';
-import { aggregate, operatingPoint, pointVerdict, percent, type Outcome, type Verdict } from './score.ts';
-import { MARGINS, THRESHOLDS, WINDOWS_MS, outcomesOf } from './sweep.ts';
+import {
+	aggregate,
+	causeShares,
+	operatingPoint,
+	pointVerdict,
+	percent,
+	type Outcome,
+	type Verdict
+} from './score.ts';
+import {
+	MARGINS,
+	THRESHOLDS,
+	WINDOWS_MS,
+	firstFinalOutcomesOf,
+	outcomesOf,
+	readingsOf
+} from './sweep.ts';
 
 export interface EvaluateOptions {
 	click: 'subtract' | 'gate';
@@ -218,8 +233,16 @@ function isFeasible(outcomes: readonly Outcome[], point: { threshold: number; ma
 	);
 }
 
-/** Rows of one outcome set at their condition's own operating point, through `aggregate`. */
-function atOperatingPoint(outcomes: readonly Outcome[]): { table: string; points: string; infeasible: readonly string[] } {
+/**
+ * Rows of one outcome set at their condition's own operating point, through `aggregate`. Also
+ * returns the outcomes kept at those points (`atPoint`), for the cause table to read.
+ */
+function atOperatingPoint(outcomes: readonly Outcome[]): {
+	table: string;
+	points: string;
+	infeasible: readonly string[];
+	atPoint: Outcome[];
+} {
 	const byCondition = new Map<string, Outcome[]>();
 	for (const outcome of outcomes) {
 		const group = byCondition.get(outcome.condition) ?? [];
@@ -254,7 +277,7 @@ function atOperatingPoint(outcomes: readonly Outcome[]): { table: string; points
 		'| --- | ---: | ---: | ---: |',
 		...pointRows
 	].join('\n');
-	return { table: aggregate(filtered), points, infeasible };
+	return { table: aggregate(filtered), points, infeasible, atPoint: filtered };
 }
 
 /**
@@ -364,6 +387,8 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 
 	// outcomes[passId][windowIndex] — the window index follows WINDOWS_MS's order.
 	const outcomes = new Map<string, Outcome[][]>();
+	// firstFinal[passId] — the production first-final decision's outcomes, one per grid pair.
+	const firstFinal = new Map<string, Outcome[]>();
 	const csvRows: string[] = [];
 	const noReading: Record<string, string[]> = {};
 	/** Chord events per condition whose production universe is a single direct-fallback candidate. */
@@ -372,6 +397,7 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 
 	for (const pass of passes) {
 		outcomes.set(pass.id, WINDOWS_MS.map(() => [] as Outcome[]));
+		firstFinal.set(pass.id, []);
 		noReading[pass.id] = [];
 	}
 	for (const one of prepared) {
@@ -445,6 +471,19 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 						...eventOutcomes.slice(w * GRID_PAIRS, (w + 1) * GRID_PAIRS)
 					);
 				}
+				// The production first-final decision, replayed per grid pair on the round's own
+				// readings: the metric the track's targets and derivations measure against.
+				firstFinal
+					.get(pass.id)!
+					.push(
+						...firstFinalOutcomesOf(
+							readingsOf(roundReports),
+							event,
+							candidates,
+							take.meta.id,
+							condition
+						)
+					);
 				// The CSV records the production-universe sweep: the operating point's universe.
 				// The pass column attributes each row (default / measured) so per-pass TAR and FAR
 				// can be recomputed from the raw evidence alone.
@@ -533,6 +572,37 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 			report.push(`Lectures absentes (aucune attaque détectée dans le tour) : ${noReading[pass.id]!.join(', ')}`);
 			report.push('');
 		}
+	}
+
+	// ---- the production first-final decision: the metric the track's targets measure against ----
+	report.push('## Première décision finale (production)');
+	report.push('');
+	report.push(
+		'La production finalise une fenêtre dès qu\'aucune meilleure lecture ne peut venir : le candidat décidé est attendu, ou la même décision tient trois lectures de suite, ou rien n\'est décidé à 1000 ms, ou les lectures sont épuisées. Les tables ci-dessous agrègent les résultats première-finale au point de fonctionnement de chaque condition ; la table des causes dit pourquoi chaque fenêtre s\'est finalisée — « fausses stables » est la part des fenêtres figées par la règle des trois lectures sur un mauvais candidat.'
+	);
+	report.push('');
+	for (const pass of passes) {
+		report.push(`### Passe \`${pass.id}\``);
+		report.push('');
+		const firstFinalOutcomes = firstFinal.get(pass.id)!;
+		if (firstFinalOutcomes.length === 0) {
+			report.push('Aucun événement jugé dans cette passe.');
+			report.push('');
+			continue;
+		}
+		const { table, points, infeasible, atPoint } = atOperatingPoint(firstFinalOutcomes);
+		report.push(table);
+		report.push('');
+		report.push(points);
+		report.push('');
+		if (infeasible.length > 0) {
+			report.push(
+				`**INFEASIBLE** pour ${infeasible.join(', ')} : aucun point du gril ne tient FAR ≤ 2 % dans chaque relation ; le point rendu minimise la pire FAR.`
+			);
+			report.push('');
+		}
+		report.push(causeShares(atPoint));
+		report.push('');
 	}
 
 	// ---- conclusions: the spec's honesty duties, generated from the data ----
