@@ -249,6 +249,62 @@ describe('the coordinate ascent', () => {
 	});
 });
 
+describe('the cache horizon marker', () => {
+	/**
+	 * The same take as the cache's, with a longer wav: its last chord round stays open past the
+	 * probe's 1000 ms wall (the segment runs to the wav's end), so its window is cut by the
+	 * horizon there — the marker must say so, while the rounds the next event closes stay whole.
+	 */
+	function buildTailCorpus(): string {
+		const corpusDir = mkdtempSync(join(tmpdir(), 'neckspert-derive-tail-'));
+		const wav = new Float32Array(Math.round(4.3 * SAMPLE_RATE));
+		const add = (midi: number[], atSec: number, durationS: number) => {
+			const signal = synthChordSignal(midi, SAMPLE_RATE, { durationS });
+			const from = Math.round(atSec * SAMPLE_RATE);
+			for (let i = 0; i < signal.length && from + i < wav.length; i++) wav[from + i] += signal[i];
+		};
+		add([57], 0.4, 0.7);
+		add(SHAPE.midi, 1.2, 0.7);
+		add(SHAPE.midi, 2.0, 0.7);
+		add(SHAPE.midi, 2.8, 0.85);
+		writeWav(join(corpusDir, WAV_NAME), wav, SAMPLE_RATE);
+		writeFileSync(
+			join(corpusDir, JSON_NAME),
+			JSON.stringify(
+				{
+					format: 'neckspert-triads-corpus',
+					version: 1,
+					id: TAKE_ID,
+					script: 'relier',
+					style: 'plaque',
+					input: { kind: 'di', deviceLabel: 'test', sampleRate: SAMPLE_RATE, builtInGain: 1 },
+					guitar: 'test-derive',
+					tempoBpm: 150,
+					countInBeats: 0,
+					latencyMs: null,
+					firstBeatSec: 0,
+					wav: WAV_NAME,
+					events: [rootEvent(0, 0.4), chordEvent(1, 1.2), chordEvent(2, 2.0), chordEvent(3, 2.8)]
+				},
+				null,
+				'\t'
+			)
+		);
+		return corpusDir;
+	}
+
+	it('marks the windows the probe cut at the 1000 ms horizon', async () => {
+		const cache = await buildCache(buildTailCorpus(), { click: 'subtract', profile: 'default' });
+		expect(cache.map((entry) => entry.eventIndex)).toEqual([1, 2, 3]);
+		expect(cache.find((entry) => entry.eventIndex === 1)!.horizonCappedWindows).toBe(0);
+		expect(cache.find((entry) => entry.eventIndex === 2)!.horizonCappedWindows).toBe(0);
+		expect(
+			cache.find((entry) => entry.eventIndex === 3)!.horizonCappedWindows,
+			'the last round stays open past the horizon'
+		).toBeGreaterThan(0);
+	});
+});
+
 describe('the global operating point', () => {
 	/** One judged outcome, at a sweep point and window the test names. */
 	function outcome(

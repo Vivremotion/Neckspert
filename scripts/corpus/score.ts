@@ -98,10 +98,33 @@ export interface Outcome {
 }
 
 /** The spike's rule: TAR maximal subject to FAR ≤ 2 % in every relation. */
-const MAX_FAR = 0.02;
+export const MAX_FAR = 0.02;
 
 /** The relations a false accept can fall into; each is held under `MAX_FAR` on its own. */
 const FAR_RELATIONS: readonly Relation[] = ['inversion', 'octave', 'quality', 'previous', 'other'];
+
+/**
+ * The worst relation FAR of one sweep point over the whole set it is given (excluded outcomes
+ * out of every denominator) — the feasibility check the operating-point fallbacks and the
+ * derivation runner read. An empty judged set reads as the maximally infeasible 1.
+ */
+export function worstFarAt(
+	outcomes: readonly Outcome[],
+	point: { threshold: number; margin: number }
+): number {
+	const judged = outcomes.filter(
+		(outcome) =>
+			outcome.relation !== 'excluded' &&
+			outcome.threshold === point.threshold &&
+			outcome.margin === point.margin
+	);
+	if (judged.length === 0) return 1;
+	return Math.max(
+		...FAR_RELATIONS.map(
+			(relation) => judged.filter((outcome) => outcome.relation === relation).length / judged.length
+		)
+	);
+}
 
 interface PointScore {
 	threshold: number;
@@ -136,8 +159,7 @@ function scoreOf(
 }
 
 /** TAR and per-relation FAR of one sweep point over one condition's judged outcomes. */
-function conditionScore(
-	outcomes: readonly Outcome[],
+function conditionScore(	outcomes: readonly Outcome[],
 	condition: string,
 	point: { threshold: number; margin: number }
 ): { tar: number; worstFar: number; feasible: boolean } {

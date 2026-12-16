@@ -18,7 +18,9 @@
  * One boundary is inherent to judging through a cache: the probe's own walk ends at the `null`
  * rule (`decided === null` for 1000 ms or more), so a round that stays open past 1000 ms and a
  * variant still undecided there read the cache's horizon, not their own longer one. Every round
- * the corpus closes before 1000 ms — its events sit a beat apart — is unaffected.
+ * the corpus closes before 1000 ms — its events sit a beat apart — is unaffected, and
+ * `buildCache` marks the events that carry horizon-capped windows (`horizonCappedWindows`) so
+ * the reports state the exposure instead of trusting truncated sequences silently.
  */
 import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -46,7 +48,7 @@ import {
 import { measureProfile, type NoteSegment } from './profile.ts';
 import { OPENS_BEFORE_BEAT_S, replay, type ReplayExpectation } from './replay.ts';
 import type { Outcome } from './score.ts';
-import { firstFinalOutcomesOf, type Reading } from './sweep.ts';
+import { firstFinalOutcomesOf, outcomesOf, type Reading } from './sweep.ts';
 
 /** A click time this far inside the segment's edges has its full removal window in bounds. */
 const CLICK_MARGIN_S = 0.1;
@@ -264,6 +266,15 @@ export interface CachedEvent {
 	/** The event's production candidate universe, the one the readings were judged against. */
 	candidates: ChordCandidate[];
 	event: TakeEvent;
+	/**
+	 * How many of the event's windows were cut by the cache's horizon: their last cached reading
+	 * sits at ≥ `NOTHING_FINAL_MS`, emitted by the probe's `null` rule — a variant still undecided
+	 * there reads a truncated sequence (a fresh replay would keep reading, and could finalize
+	 * later). Windows a next attack or the end of the samples closed carry no marker; a window
+	 * whose last reading sits at 1000 ms because the samples end right there is marked anyway,
+	 * conservatively.
+	 */
+	horizonCappedWindows: number;
 }
 
 /**
@@ -312,6 +323,22 @@ export async function buildCache(
 			const round = roundsByEvent.get(event)!;
 			const readings = pooledReadings.filter((reading) => roundIndexOf(reading.attack, opensAts) === round);
 			if (readings.length === 0) continue;
+			// The horizon marker: a window whose last cached reading sits at ≥ NOTHING_FINAL_MS was
+			// cut by the probe's own `null` rule (the probe decides nothing, so a window only
+			// finalizes there) — anything still open past 1000 ms reads the horizon, never its own
+			// longer one. Counted per event, for the reports to state the exposure.
+			const byWindow = new Map<number, CachedReading[]>();
+			for (const reading of readings) {
+				const group = byWindow.get(reading.attack) ?? [];
+				group.push(reading);
+				byWindow.set(reading.attack, group);
+			}
+			let horizonCappedWindows = 0;
+			for (const windowReadings of byWindow.values()) {
+				if (windowReadings[windowReadings.length - 1].windowMs >= NOTHING_FINAL_MS) {
+					horizonCappedWindows++;
+				}
+			}
 			cache.push({
 				takeId: take.meta.id,
 				eventIndex: event.index,
@@ -319,7 +346,8 @@ export async function buildCache(
 				sampleRate: prepared.sampleRate,
 				readings,
 				candidates: productionCandidates(event, event.previous),
-				event
+				event,
+				horizonCappedWindows
 			});
 		}
 	}
@@ -327,52 +355,88 @@ export async function buildCache(
 }
 
 /**
+ * The reading sequence of one cached event under one variant: each window's readings are cut at
+ * the reading where the variant's own finalization rules fire (the verifier's, constants imported
+ * from `src/`) — what a fresh replay with that variant would emit for that window — then merged
+ * in emission order. Both `evalOutcomes` (the first-final metric) and `evalSweep` (the fixed
+ * grid) walk exactly this sequence.
+ */
+function cutReadingsOf(cached: CachedEvent, variant: JudgeVariant): Reading[] {
+	// The ids a round's expectation posed as expected, as the replay built them.
+	const expected = [cached.event.voicing.frets.join(',')];
+	const byWindow = new Map<number, CachedReading[]>();
+	for (const reading of cached.readings) {
+		const group = byWindow.get(reading.attack) ?? [];
+		group.push(reading);
+		byWindow.set(reading.attack, group);
+	}
+	const kept: { order: number; reading: Reading }[] = [];
+	for (const windowReadings of byWindow.values()) {
+		let previous: string | undefined;
+		let sameCount = 0;
+		for (let i = 0; i < windowReadings.length; i++) {
+			const reading = windowReadings[i];
+			const judged = judgeWindow(reading.pooled, cached.sampleRate, cached.candidates, variant);
+			sameCount = judged.decided !== null && judged.decided === previous ? sameCount + 1 : 1;
+			previous = judged.decided;
+			const finalized =
+				i === windowReadings.length - 1 ||
+				(judged.decided !== null && expected.includes(judged.decided)) ||
+				(judged.decided !== null && sameCount >= STABLE_READINGS) ||
+				(judged.decided === null && reading.windowMs >= NOTHING_FINAL_MS);
+			kept.push({
+				order: reading.order,
+				reading: { windowMs: reading.windowMs, scores: judged.scores }
+			});
+			if (finalized) break;
+		}
+	}
+	kept.sort((a, b) => a.order - b.order);
+	return kept.map((entry) => entry.reading);
+}
+
+/**
  * The first-final outcomes of one variant, judged from the cache: each round's windows are cut at
- * the reading where the variant's own finalization rules fire (the verifier's, constants
- * imported from `src/`) — what a fresh replay with that variant would emit — and the cut
- * sequences are walked by `firstFinalOutcomesOf` exactly as `evaluate.ts` walks a fresh replay's.
+ * the variant's own finalization (`cutReadingsOf`) and the cut sequences are walked by
+ * `firstFinalOutcomesOf` exactly as `evaluate.ts` walks a fresh replay's.
  */
 export function evalOutcomes(cache: readonly CachedEvent[], variant: JudgeVariant): Outcome[] {
 	const outcomes: Outcome[] = [];
 	for (const cached of cache) {
-		// The ids a round's expectation posed as expected, as the replay built them.
-		const expected = [cached.event.voicing.frets.join(',')];
-		const byWindow = new Map<number, CachedReading[]>();
-		for (const reading of cached.readings) {
-			const group = byWindow.get(reading.attack) ?? [];
-			group.push(reading);
-			byWindow.set(reading.attack, group);
-		}
-		const kept: { order: number; reading: Reading }[] = [];
-		for (const windowReadings of byWindow.values()) {
-			let previous: string | undefined;
-			let sameCount = 0;
-			for (let i = 0; i < windowReadings.length; i++) {
-				const reading = windowReadings[i];
-				const judged = judgeWindow(reading.pooled, cached.sampleRate, cached.candidates, variant);
-				sameCount = judged.decided !== null && judged.decided === previous ? sameCount + 1 : 1;
-				previous = judged.decided;
-				const finalized =
-					i === windowReadings.length - 1 ||
-					(judged.decided !== null && expected.includes(judged.decided)) ||
-					(judged.decided !== null && sameCount >= STABLE_READINGS) ||
-					(judged.decided === null && reading.windowMs >= NOTHING_FINAL_MS);
-				kept.push({
-					order: reading.order,
-					reading: { windowMs: reading.windowMs, scores: judged.scores }
-				});
-				if (finalized) break;
-			}
-		}
-		kept.sort((a, b) => a.order - b.order);
 		outcomes.push(
 			...firstFinalOutcomesOf(
-				kept.map((entry) => entry.reading),
+				cutReadingsOf(cached, variant),
 				cached.event,
 				cached.candidates,
 				cached.takeId,
 				cached.condition
 			)
+		);
+	}
+	return outcomes;
+}
+
+/**
+ * The fixed-window sweep of one variant (the grid 250/500/1000/2000 and the final window), judged
+ * from the cache: the same cut sequences as `evalOutcomes` — a fresh replay's exact report stream
+ * — walked by `outcomesOf` as `evaluate.ts` walks a fresh replay's, at the reading closest to
+ * each grid window. The `ChordReport` shape `outcomesOf` reads is rebuilt around the cut
+ * readings' scores; nothing else of a report is read.
+ */
+export function evalSweep(cache: readonly CachedEvent[], variant: JudgeVariant): Outcome[] {
+	const outcomes: Outcome[] = [];
+	for (const cached of cache) {
+		const reports = cutReadingsOf(cached, variant).map(
+			(reading): ChordReport => ({
+				time: 0,
+				windowMs: reading.windowMs,
+				decided: null,
+				final: false,
+				variants: [{ id: variant.id, decided: null, scores: reading.scores }]
+			})
+		);
+		outcomes.push(
+			...outcomesOf(reports, cached.event, cached.candidates, cached.takeId, cached.condition)
 		);
 	}
 	return outcomes;
