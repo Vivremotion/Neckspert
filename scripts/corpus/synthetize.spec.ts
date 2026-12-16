@@ -1,0 +1,347 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { loadTake, readWavFile, type LoadedTake, type TakeEvent } from './loadTake';
+import type { NoteSample } from './notes';
+import { superpose, synthetizeTake, writeTake } from './synthetize';
+
+/** The matrix notes are cut at the interface's own rate; the target takes run at 16 kHz too. */
+const RATE = 16_000;
+/** The resampling case: matrix notes recorded at 48 kHz, superposed into a 16 kHz take. */
+const HI_RATE = 48_000;
+/** midi 45 = A2 110 Hz … midi 76 = E5 659 Hz: pure sines, ≥ 110 Hz apart, so the probes
+ * can read each note's attack without hearing its neighbours. */
+const FREQ_BY_MIDI: Record<number, number> = {
+	45: 110.0,
+	52: 164.81,
+	57: 220.0,
+	64: 329.63,
+	69: 440.0,
+	76: 659.26
+};
+
+interface FakeNoteOptions {
+	rate?: number;
+	amplitude?: number;
+	lenSec?: number;
+	/** Decay time constant; left out, the notes decay fast (so correlation localizes the attack). */
+	decaySec?: number;
+}
+
+/** A matrix note as sliceNotes would cut it: 50 ms of quiet lead-in, then the attack. */
+function fakeNote(midi: number, string: number, options: FakeNoteOptions = {}): NoteSample {
+	const rate = options.rate ?? RATE;
+	const amplitude = options.amplitude ?? 0.4;
+	const lenSec = options.lenSec ?? 0.6;
+	const lead = Math.round(0.05 * rate);
+	const samples = new Float32Array(lead + Math.round(lenSec * rate));
+	const freq = FREQ_BY_MIDI[midi];
+	for (let i = lead; i < samples.length; i++) {
+		const t = (i - lead) / rate;
+		const decay = Math.exp(-t / (options.decaySec ?? 0.06));
+		samples[i] = amplitude * Math.sin(2 * Math.PI * freq * t) * decay;
+	}
+	// The rms of the 200 ms after the attack, as sliceNotes measures it — the velocity pool.
+	let sum = 0;
+	const rmsEnd = Math.min(samples.length, lead + Math.round(0.2 * rate));
+	for (let i = lead; i < rmsEnd; i++) sum += samples[i] * samples[i];
+	const rms = Math.sqrt(sum / (rmsEnd - lead));
+	return {
+		midi,
+		string: string as NoteSample['string'],
+		fret: 0,
+		startSec: 0.05,
+		samples,
+		sampleRate: rate,
+		rms
+	};
+}
+
+/** One note per midi, on its own string: the matrix the synthesis draws from. */
+const NOTE_BY_MIDI = new Map<number, NoteSample>(
+	[
+		[45, 6],
+		[52, 5],
+		[57, 4],
+		[64, 3],
+		[69, 2],
+		[76, 1]
+	].map(([midi, string]) => [midi, fakeNote(midi, string)])
+);
+const notes = [...NOTE_BY_MIDI.values()];
+
+function chordEvent(index: number, timeSec: number, midi: number[], ok = true): TakeEvent {
+	return {
+		index,
+		kind: 'chord',
+		voicing: { chord: 'A', root: 'A', quality: 'major', rootString: 'G', frets: [0, 0, 0], midi },
+		note: null,
+		previous: null,
+		ringing: 'none',
+		beat: 4 + index,
+		timeSec,
+		ok
+	};
+}
+
+function fakeTake(style: 'plaque' | 'arpege', events: TakeEvent[], id = 'relier_test'): LoadedTake {
+	return {
+		meta: {
+			id,
+			script: 'relier',
+			style,
+			guitar: '—',
+			input: { kind: 'di', deviceLabel: 'test', sampleRate: RATE },
+			tempoBpm: 120,
+			countInBeats: 4,
+			latencyMs: null,
+			firstBeatSec: 0.5,
+			wav: `${id}.wav`,
+			durationSec: 6
+		},
+		events
+	};
+}
+
+/**
+ * Finds where `note` was placed: the band power at the note's own frequency (Hann-windowed
+ * sliding DFT, 30 ms — the fake notes are pure sines ≥ 110 Hz apart, so no neighbour leaks)
+ * rises from silence to a plateau as the window slides over the attack, and the half-plateau
+ * crossing sits at the attack itself. Scanned ±80 ms around the expected time.
+ */
+function onsetOf(
+	buffer: Float32Array,
+	rate: number,
+	note: NoteSample,
+	expectedSec: number
+): number {
+	const freq = FREQ_BY_MIDI[note.midi];
+	const win = Math.round(0.03 * rate);
+	const center = Math.round(expectedSec * rate);
+	const span = Math.round(0.08 * rate);
+	const bandPower = (at: number): number => {
+		let real = 0;
+		let imag = 0;
+		for (let j = 0; j < win; j++) {
+			const i = at - (win >> 1) + j;
+			if (i < 0 || i >= buffer.length) return 0;
+			const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * j) / (win - 1));
+			const angle = (2 * Math.PI * freq * i) / rate;
+			real += buffer[i] * w * Math.cos(angle);
+			imag -= buffer[i] * w * Math.sin(angle);
+		}
+		return real * real + imag * imag;
+	};
+	let plateau = 0;
+	const powers: number[] = [];
+	for (let at = center - span; at <= center + span; at++) {
+		const power = bandPower(at);
+		powers.push(power);
+		plateau = Math.max(plateau, power);
+	}
+	for (let i = 0; i < powers.length; i++) {
+		if (powers[i] >= plateau / 2) return (center - span + i) / rate;
+	}
+	return (center - span) / rate;
+}
+
+function rmsOf(buffer: Float32Array, rate: number, fromSec: number, toSec: number): number {
+	const from = Math.round(fromSec * rate);
+	const to = Math.round(toSec * rate);
+	let sum = 0;
+	for (let i = from; i < to; i++) sum += buffer[i] * buffer[i];
+	return Math.sqrt(sum / (to - from));
+}
+
+function crossingFreqOf(
+	buffer: Float32Array,
+	fromIdx: number,
+	toIdx: number,
+	rate: number
+): number {
+	let crossings = 0;
+	for (let i = fromIdx + 1; i < toIdx; i++) {
+		if ((buffer[i - 1] < 0 && buffer[i] >= 0) || (buffer[i - 1] >= 0 && buffer[i] < 0)) crossings++;
+	}
+	return crossings / 2 / ((toIdx - fromIdx) / rate);
+}
+
+const dir = mkdtempSync(join(tmpdir(), 'synthetize-'));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+describe('superpose', () => {
+	it('(a) plaqué: every voicing note starts at timeSec ± 20 ms, within one 50 ms window', () => {
+		const take = fakeTake('plaque', [
+			chordEvent(0, 1.0, [45, 52, 57]),
+			chordEvent(1, 4.0, [64, 69, 76])
+		]);
+		const buffer = superpose(take, notes, { seed: 42 });
+		const onsets = [45, 52, 57].map((midi) => onsetOf(buffer, RATE, NOTE_BY_MIDI.get(midi)!, 1.0));
+		for (const onset of onsets) {
+			expect(Math.abs(onset - 1.0)).toBeLessThanOrEqual(0.02);
+		}
+		expect(Math.max(...onsets) - Math.min(...onsets)).toBeLessThanOrEqual(0.05);
+	});
+
+	it('(b) arpégé: note k starts at timeSec + k · secondsPerBeat ± 20 ms', () => {
+		const take = fakeTake('arpege', [
+			chordEvent(0, 1.0, [45, 52, 57]),
+			chordEvent(1, 4.5, [64, 69, 76])
+		]);
+		const buffer = superpose(take, notes, { seed: 42 });
+		// 120 bpm → secondsPerBeat 0.5 s: the voicing spreads over one bar.
+		[45, 52, 57].forEach((midi, k) => {
+			const onset = onsetOf(buffer, RATE, NOTE_BY_MIDI.get(midi)!, 1.0 + k * 0.5);
+			expect(Math.abs(onset - (1.0 + k * 0.5))).toBeLessThanOrEqual(0.02);
+		});
+	});
+
+	it('(c) jitter borné: no attack lands after the next event minus 250 ms', () => {
+		// The arpège's third note wants 2.0 s but the next event at 2.2 s caps every attack
+		// at 2.2 − 0.25 = 1.95 s — the guard must clamp the jitter, for every seed.
+		const take = fakeTake('arpege', [
+			chordEvent(0, 1.0, [45, 52, 57]),
+			chordEvent(1, 2.2, [64, 69, 76])
+		]);
+		for (let seed = 0; seed < 10; seed++) {
+			const buffer = superpose(take, notes, { seed });
+			const limit = 2.2 - 0.25;
+			[45, 52, 57].forEach((midi, k) => {
+				const onset = onsetOf(
+					buffer,
+					RATE,
+					NOTE_BY_MIDI.get(midi)!,
+					Math.min(1.0 + k * 0.5, limit)
+				);
+				// The probe reads the attack to ±2 ms; the clamp must hold within that.
+				expect(onset).toBeLessThanOrEqual(limit + 5e-3);
+			});
+		}
+	});
+
+	it('(d) déterminisme: same seed, same samples; different seed, different samples', () => {
+		const take = fakeTake('plaque', [
+			chordEvent(0, 1.0, [45, 52, 57]),
+			chordEvent(1, 3.0, [64, 69, 76])
+		]);
+		const first = superpose(take, notes, { seed: 7 });
+		const second = superpose(take, notes, { seed: 7 });
+		expect(second.length).toBe(first.length);
+		let identical = true;
+		for (let i = 0; i < first.length; i++) {
+			if (first[i] !== second[i]) {
+				identical = false;
+				break;
+			}
+		}
+		expect(identical).toBe(true);
+		// The seed derived from the take id is deterministic too.
+		const defaulted = superpose(take, notes);
+		expect(superpose(take, notes)).toEqual(defaulted);
+		const other = superpose(take, notes, { seed: 8 });
+		let differs = false;
+		for (let i = 0; i < first.length; i++) {
+			if (Math.abs(first[i] - other[i]) > 1e-9) {
+				differs = true;
+				break;
+			}
+		}
+		expect(differs).toBe(true);
+	});
+
+	it('(e) clip: strong notes add up, the written wav stays within [-1, 1]', () => {
+		const loud = [45, 52, 57].map((midi, i) =>
+			fakeNote(midi, i + 1, { amplitude: 1.0, decaySec: 0.5 })
+		);
+		const take = fakeTake('plaque', [chordEvent(0, 1.0, [45, 52, 57])], 'clip_test');
+		const raw = superpose(take, loud, { seed: 1 });
+		// The addition really happened: the raw buffer overshoots before the wav clamps it.
+		let rawPeak = 0;
+		for (const v of raw) rawPeak = Math.max(rawPeak, Math.abs(v));
+		expect(rawPeak).toBeGreaterThan(1.0);
+		const file = synthetizeTake(take, loud, { seed: 1 });
+		writeTake(dir, file, raw);
+		const wav = readWavFile(join(dir, 'clip_test_synth.wav'));
+		let peak = 0;
+		for (const v of wav.samples) {
+			expect(v).toBeGreaterThanOrEqual(-1);
+			expect(v).toBeLessThanOrEqual(1);
+			peak = Math.max(peak, Math.abs(v));
+		}
+		expect(peak).toBeGreaterThanOrEqual(0.999);
+	});
+
+	it('(f) étouffé: with mute, each note decays by ≥ 20 dB across the 300 ms after its attack', () => {
+		const sustained = [fakeNote(57, 5, { lenSec: 1.2, decaySec: Number.POSITIVE_INFINITY })];
+		const take = fakeTake('plaque', [chordEvent(0, 1.0, [57])]);
+		// Windows 300 ms apart straddle the same envelope shape, wherever the jitter put the
+		// attack (± 20 ms, both windows start ≥ 30 ms after it), so the ratio reads the envelope.
+		const muted = superpose(take, sustained, { seed: 3, mute: true });
+		const mutedDrop =
+			20 * Math.log10(rmsOf(muted, RATE, 1.05, 1.35) / rmsOf(muted, RATE, 1.35, 1.65));
+		expect(mutedDrop).toBeGreaterThanOrEqual(19.5);
+		const clean = superpose(take, sustained, { seed: 3 });
+		const cleanDrop =
+			20 * Math.log10(rmsOf(clean, RATE, 1.05, 1.35) / rmsOf(clean, RATE, 1.35, 1.65));
+		expect(cleanDrop).toBeLessThanOrEqual(1.0);
+	});
+
+	it('(g) rééchantillonnage: 48 kHz notes into a 16 kHz take sound at the right midi', () => {
+		const hiNotes = [fakeNote(57, 5, { rate: HI_RATE })];
+		const take = fakeTake('plaque', [chordEvent(0, 1.0, [57])], 'resample_test');
+		const file = synthetizeTake(take, hiNotes, { seed: 11 });
+		const buffer = superpose(take, hiNotes, { seed: 11 });
+		writeTake(dir, file, buffer);
+		const wav = readWavFile(join(dir, 'resample_test_synth.wav'));
+		expect(wav.sampleRate).toBe(RATE);
+		// The note rings at 220 Hz (midi 57), read off the zero crossings after its attack.
+		let attack = 0;
+		while (Math.abs(wav.samples[attack]) < 0.02) attack++;
+		const freq = crossingFreqOf(
+			wav.samples,
+			attack + Math.round(0.01 * RATE),
+			attack + Math.round(0.21 * RATE),
+			RATE
+		);
+		expect(Math.abs(freq - FREQ_BY_MIDI[57])).toBeLessThan(11);
+	});
+});
+
+describe('synthetizeTake + writeTake', () => {
+	it('(h) format: the written take loads back, style suffixed, events verbatim', () => {
+		const take = fakeTake(
+			'plaque',
+			[
+				chordEvent(0, 1.0, [45, 52, 57]),
+				chordEvent(1, 2.0, [64, 69, 76], false),
+				chordEvent(2, 3.0, [57])
+			],
+			'format_test'
+		);
+		const file = synthetizeTake(take, notes, { seed: 5 });
+		expect(file.id).toBe('format_test_synth');
+		expect(file.style).toBe('plaque-synth');
+		expect(file.events).toEqual(take.events);
+		expect(take.events[1].ok).toBe(false);
+		const buffer = superpose(take, notes, { seed: 5 });
+		writeTake(dir, file, buffer);
+		// The json is indented, and it is the json loadTake reads back.
+		const raw = readFileSync(join(dir, 'format_test_synth.json'), 'utf8');
+		expect(raw).toContain('\n\t"');
+		const loaded = loadTake(dir, 'format_test_synth.json');
+		expect(loaded.meta.id).toBe('format_test_synth');
+		expect(loaded.meta.style).toBe('plaque-synth');
+		expect(loaded.events).toEqual(take.events);
+		const wav = readWavFile(loaded.meta.wav);
+		expect(wav.sampleRate).toBe(RATE);
+		expect(wav.samples.length).toBe(buffer.length);
+	});
+
+	it('throws naming the midi and the take when a voicing note is missing from the matrix', () => {
+		const take = fakeTake('plaque', [chordEvent(0, 1.0, [45, 52, 57])], 'missing_test');
+		const partial = notes.filter((note) => note.midi !== 57);
+		expect(() => superpose(take, partial, { seed: 1 })).toThrow(/57/);
+		expect(() => superpose(take, partial, { seed: 1 })).toThrow(/missing_test/);
+	});
+});
