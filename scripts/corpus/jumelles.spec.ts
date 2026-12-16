@@ -199,13 +199,27 @@ describe('the --gap report', () => {
 			'jumeau_x,0,di/plaque,final,0.5,0.1,unison,default',
 			'jumeau_x,0,di/plaque,final,0.5,0.1,none,default',
 			'jumeau_x_synth,0,di/plaque,final,0.5,0.1,none,default',
-			'jumeau_x_synth,0,di/plaque,final,0.5,0.1,none,default'
+			'jumeau_x_synth,0,di/plaque,final,0.5,0.1,none,default',
+			// Two more windows: numeric windows keep the harness's own order (500 before 1000,
+			// which a lexical string sort would flip).
+			'jumeau_x,0,di/plaque,500,0.5,0.1,unison,default',
+			'jumeau_x,0,di/plaque,500,0.5,0.1,none,default',
+			'jumeau_x_synth,0,di/plaque,500,0.5,0.1,none,default',
+			'jumeau_x_synth,0,di/plaque,500,0.5,0.1,none,default',
+			'jumeau_x,0,di/plaque,1000,0.5,0.1,unison,default',
+			'jumeau_x,0,di/plaque,1000,0.5,0.1,none,default',
+			'jumeau_x_synth,0,di/plaque,1000,0.5,0.1,none,default',
+			'jumeau_x_synth,0,di/plaque,1000,0.5,0.1,none,default'
 		].join('\n');
 
 		const table = gapTable(csv);
 
 		expect(table).toContain('| condition |');
 		expect(table).toMatch(/di\/plaque.*final.*unison.*50%.*0%.*50.*diagnostic seulement/);
+		expect(table.indexOf('| di/plaque | 500 |')).toBeGreaterThan(-1);
+		expect(table.indexOf('| di/plaque | 500 |')).toBeLessThan(
+			table.indexOf('| di/plaque | 1000 |')
+		);
 	});
 
 	it('reads the subcommand arguments: --gap <scoresCsv>, else <corpusDir> <matrixDir> <outDir>', () => {

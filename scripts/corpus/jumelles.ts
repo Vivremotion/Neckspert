@@ -180,7 +180,13 @@ export function gapTable(scoresCsv: string): string {
 
 	const rows: string[] = [];
 	for (const condition of [...counts.keys()].sort()) {
-		for (const [windowMs, byKey] of [...counts.get(condition)!.entries()].sort()) {
+		// Windows keep the harness's own order: numerically, `final` last.
+		const windowOrder = (windowMs: string): number =>
+			Number.isFinite(Number(windowMs)) ? Number(windowMs) : Number.POSITIVE_INFINITY;
+		const windows = [...counts.get(condition)!.entries()].sort(
+			([a], [b]) => windowOrder(a) - windowOrder(b)
+		);
+		for (const [windowMs, byKey] of windows) {
 			const relations = new Set<string>();
 			const totals = new Map<'real' | 'synth', number>();
 			for (const bySide of byKey.values()) {
