@@ -121,10 +121,25 @@ function csvFields(line: string): string[] {
 }
 
 /**
+ * The condition the two sides of a pair share: the harness's condition embeds the style
+ * (`kind/style/script[/guitar]`), and a twin's style is suffixed `-synth` — so the real side
+ * reads `di/plaque/relier/…` where its twin reads `di/plaque-synth/relier/…`. The pair key
+ * carries the condition with that suffix stripped from the style segment only, exactly the
+ * segment `conditionOf` (evaluate.ts) writes.
+ */
+function pairedCondition(condition: string): string {
+	const parts = condition.split('/');
+	if (parts.length < 2) return condition;
+	parts[1] = parts[1].replace(/-synth$/, '');
+	return parts.join('/');
+}
+
+/**
  * The twin gap table, from the harness's `scores.csv`: per condition, window and relation, the
- * rate the judge decided that relation on the real takes vs their twins (keys paired by
- * removing the `_synth` suffix), the gap in percentage points, and the spec's verdict. Keys
- * without their twin counterpart stay out of the table.
+ * rate the judge decided that relation on the real takes vs their twins (keys paired by removing
+ * the `_synth` suffix, and by the condition with the twin's `-synth` style suffix stripped), the
+ * gap in percentage points, and the spec's verdict. Keys without their twin counterpart stay
+ * out of the table.
  */
 export function gapTable(scoresCsv: string): string {
 	const lines = scoresCsv.split('\n').filter((line) => line.trim() !== '');
@@ -139,7 +154,8 @@ export function gapTable(scoresCsv: string): string {
 	}
 
 	// Two passes: first the paired keys (a base id seen on both the real and the `_synth` side,
-	// whatever the row order), then the relation counts of the paired keys only.
+	// under the shared condition), whatever the row order, then the relation counts of the
+	// paired keys only.
 	type PairId = string; // `condition\u0000windowMs\u0000key`
 	const pairs = new Set<PairId>();
 	const seen = new Map<PairId, Set<'real' | 'synth'>>();
@@ -148,7 +164,8 @@ export function gapTable(scoresCsv: string): string {
 		const takeId = fields[0];
 		const synth = takeId.endsWith('_synth');
 		const side: 'real' | 'synth' = synth ? 'synth' : 'real';
-		const pairId: PairId = `${fields[2]}\u0000${fields[3]}\u0000${synth ? takeId.slice(0, -'_synth'.length) : takeId}`;
+		const condition = pairedCondition(fields[2]);
+		const pairId: PairId = `${condition}\u0000${fields[3]}\u0000${synth ? takeId.slice(0, -'_synth'.length) : takeId}`;
 		const pairSides = seen.get(pairId) ?? new Set<'real' | 'synth'>();
 		pairSides.add(side);
 		seen.set(pairId, pairSides);
@@ -164,7 +181,7 @@ export function gapTable(scoresCsv: string): string {
 		const synth = takeId.endsWith('_synth');
 		const side: 'real' | 'synth' = synth ? 'synth' : 'real';
 		const key = synth ? takeId.slice(0, -'_synth'.length) : takeId;
-		const condition = fields[2];
+		const condition = pairedCondition(fields[2]);
 		const windowMs = fields[3];
 		if (!pairs.has(`${condition}\u0000${windowMs}\u0000${key}`)) continue;
 		const byWindow = counts.get(condition) ?? new Map();

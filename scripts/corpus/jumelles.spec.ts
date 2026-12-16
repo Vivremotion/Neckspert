@@ -193,33 +193,62 @@ describe('runJumelles', () => {
 describe('the --gap report', () => {
 	it('prints the TAR per relation and condition, real vs synth, with the gap and verdict', () => {
 		// Two fake rows per key (same take, paired by removing the `_synth` suffix): the real
-		// side decides `unison` once out of 2, the synth never — a 50-point gap.
+		// side decides `unison` once out of 2, the synth never — a 50-point gap. The two sides
+		// carry the conditions evaluate.ts actually writes: the twin's style segment is
+		// suffixed `-synth`, the rest of the condition is shared.
 		const csv = [
 			'takeId,eventIndex,condition,windowMs,threshold,margin,relation,pass',
-			'jumeau_x,0,di/plaque,final,0.5,0.1,unison,default',
-			'jumeau_x,0,di/plaque,final,0.5,0.1,none,default',
-			'jumeau_x_synth,0,di/plaque,final,0.5,0.1,none,default',
-			'jumeau_x_synth,0,di/plaque,final,0.5,0.1,none,default',
+			'jumeau_x,0,di/plaque/relier/Test,final,0.5,0.1,unison,default',
+			'jumeau_x,0,di/plaque/relier/Test,final,0.5,0.1,none,default',
+			'jumeau_x_synth,0,di/plaque-synth/relier/Test,final,0.5,0.1,none,default',
+			'jumeau_x_synth,0,di/plaque-synth/relier/Test,final,0.5,0.1,none,default',
 			// Two more windows: numeric windows keep the harness's own order (500 before 1000,
 			// which a lexical string sort would flip).
-			'jumeau_x,0,di/plaque,500,0.5,0.1,unison,default',
-			'jumeau_x,0,di/plaque,500,0.5,0.1,none,default',
-			'jumeau_x_synth,0,di/plaque,500,0.5,0.1,none,default',
-			'jumeau_x_synth,0,di/plaque,500,0.5,0.1,none,default',
-			'jumeau_x,0,di/plaque,1000,0.5,0.1,unison,default',
-			'jumeau_x,0,di/plaque,1000,0.5,0.1,none,default',
-			'jumeau_x_synth,0,di/plaque,1000,0.5,0.1,none,default',
-			'jumeau_x_synth,0,di/plaque,1000,0.5,0.1,none,default'
+			'jumeau_x,0,di/plaque/relier/Test,500,0.5,0.1,unison,default',
+			'jumeau_x,0,di/plaque/relier/Test,500,0.5,0.1,none,default',
+			'jumeau_x_synth,0,di/plaque-synth/relier/Test,500,0.5,0.1,none,default',
+			'jumeau_x_synth,0,di/plaque-synth/relier/Test,500,0.5,0.1,none,default',
+			'jumeau_x,0,di/plaque/relier/Test,1000,0.5,0.1,unison,default',
+			'jumeau_x,0,di/plaque/relier/Test,1000,0.5,0.1,none,default',
+			'jumeau_x_synth,0,di/plaque-synth/relier/Test,1000,0.5,0.1,none,default',
+			'jumeau_x_synth,0,di/plaque-synth/relier/Test,1000,0.5,0.1,none,default'
 		].join('\n');
 
 		const table = gapTable(csv);
 
 		expect(table).toContain('| condition |');
-		expect(table).toMatch(/di\/plaque.*final.*unison.*50%.*0%.*50.*diagnostic seulement/);
-		expect(table.indexOf('| di/plaque | 500 |')).toBeGreaterThan(-1);
-		expect(table.indexOf('| di/plaque | 500 |')).toBeLessThan(
-			table.indexOf('| di/plaque | 1000 |')
+		expect(table).toMatch(
+			/di\/plaque\/relier\/Test.*final.*unison.*50%.*0%.*50.*diagnostic seulement/
 		);
+		expect(table.indexOf('| di/plaque/relier/Test | 500 |')).toBeGreaterThan(-1);
+		expect(table.indexOf('| di/plaque/relier/Test | 500 |')).toBeLessThan(
+			table.indexOf('| di/plaque/relier/Test | 1000 |')
+		);
+	});
+
+	it('pairs a real take and its twin whose conditions differ exactly as evaluate.ts writes them', () => {
+		// Regression: the pair key used to carry the raw condition, and a twin's condition
+		// embeds the `-synth` style — the table then threw on the very file its own producer
+		// writes. Both sides here differ ONLY the way `conditionOf` (evaluate.ts) makes them.
+		const csv = [
+			'takeId,eventIndex,condition,windowMs,threshold,margin,relation,pass',
+			'prise,0,di/arpege/ancrer/Strat,final,0.5,0.1,expected,default',
+			'prise_synth,0,di/arpege-synth/ancrer/Strat,final,0.5,0.1,expected,default'
+		].join('\n');
+
+		const table = gapTable(csv);
+
+		expect(table).toContain('| di/arpege/ancrer/Strat | final | expected | 100% (1/1) |');
+		expect(table).toContain('0 | instrument de mesure |');
+	});
+
+	it('leaves unpaired keys out of the table even under the shared condition', () => {
+		const csv = [
+			'takeId,eventIndex,condition,windowMs,threshold,margin,relation,pass',
+			'seule,0,di/plaque/relier/Test,final,0.5,0.1,expected,default'
+		].join('\n');
+
+		expect(() => gapTable(csv)).toThrow(/No paired real\/synth keys/);
 	});
 
 	it('reads the subcommand arguments: --gap <scoresCsv>, else <corpusDir> <matrixDir> <outDir>', () => {
