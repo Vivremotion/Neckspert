@@ -1,6 +1,10 @@
 import type { ChordCandidate, ChordReport } from '../../src/lib/application/ports';
 import { WebAudioAttackDetector } from '../../src/lib/infrastructure/audio/attacks';
-import { NnlsChordVerifier, type PooledReading } from '../../src/lib/infrastructure/audio/chords/NnlsChordVerifier';
+import {
+	NnlsChordVerifier,
+	type Pooling,
+	type PooledReading
+} from '../../src/lib/infrastructure/audio/chords/NnlsChordVerifier';
 import { FakeFrameSource } from '../../src/lib/infrastructure/audio/chords/testing/frames';
 import type { JudgeVariant } from '../../src/lib/infrastructure/audio/chords/variants';
 
@@ -15,6 +19,10 @@ export interface ReplayOptions {
 	 * any variant; absent, nothing is handed over and the replay behaves exactly as before.
 	 */
 	onPooled?: (reading: PooledReading) => void;
+	/** How a window pools the spectra since its attack, as the verifier's `pooling` option. */
+	pooling?: Pooling;
+	/** The first reading's length in ms, as the verifier's `firstReadingMs` option. */
+	firstReadingMs?: number;
 }
 
 /** What one round of a take listens for, at the times of the production engine. */
@@ -47,6 +55,8 @@ export function replay(
 	const verifier = new NnlsChordVerifier(source, new WebAudioAttackDetector(source), {
 		variants,
 		active: variants[0]?.id,
+		pooling: options?.pooling,
+		firstReadingMs: options?.firstReadingMs,
 		onPooled: options?.onPooled
 	});
 	const reports: ChordReport[] = [];

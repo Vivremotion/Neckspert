@@ -10,6 +10,7 @@ import {
 	ARPEGGIO_NOTES_SPAN_MS,
 	ARPEGGIO_SPAN_MS,
 	ATTACK_NOTICE_S,
+	FLATNESS_GATE,
 	FIRST_READING_MS,
 	JUDGE_EVERY_MS,
 	LAST_READING_MS,
@@ -26,7 +27,7 @@ import {
 } from './constants';
 import { magnitudeSpectrum } from '../spectral/fft';
 import { judgeWindow, outOfRange } from './judge';
-import { binHz, hannWindow, maxPool } from './spectrum';
+import { binHz, hannWindow, maxPool, medianPool, spectralFlatness } from './spectrum';
 import { DEFAULT_VARIANT, type JudgeVariant } from './variants';
 
 /** Spectrum of a window, as written to the diagnostic journal. */
@@ -53,6 +54,9 @@ export interface PooledReading {
 /** Significant digits kept for each journaled magnitude. */
 const KEPT_DIGITS = 4;
 
+/** How a window pools the spectra since its attack into the spectrum it is judged on. */
+export type Pooling = 'max' | 'median' | 'flatness' | 'per-frame';
+
 /** A spectrum of the round, over the samples from `start` to `end` (audio s). */
 interface TimedSpectrum {
 	start: number;
@@ -63,8 +67,13 @@ interface TimedSpectrum {
 /** One attack being listened to: the peak of each bin since it, and its readings so far. */
 interface OpenWindow {
 	attack: number;
-	/** The peak of each bin over the spectra since the attack that it has taken so far. */
+	/** The pool of the spectra since the attack, under the verifier's pooling policy. */
 	pooled: Float64Array | null;
+	/**
+	 * The spectra pooled so far, whole, when the policy needs them again (the median recomputes
+	 * the pool from them); empty under the policies that pool a frame as it comes.
+	 */
+	frames: Float64Array[];
 	/** Length of the next reading due, ms. */
 	nextMs: number;
 	/** The last reading's decision; undefined before the first one. */
@@ -85,6 +94,10 @@ interface OpenWindow {
 export class NnlsChordVerifier implements ChordVerifierPort {
 	private readonly variants: readonly JudgeVariant[];
 	private readonly active: string;
+	/** How a window pools the spectra since its attack into the spectrum it is judged on. */
+	private readonly pooling: Pooling;
+	/** Length in ms of a window's first reading, ahead of FIRST_READING_MS when set earlier. */
+	private readonly firstReadingMs: number;
 	private readonly diagnostics: DiagnosticSink | undefined;
 	private readonly onPooled?: (reading: PooledReading) => void;
 	private readonly listeners = new Set<(report: ChordReport) => void>();
@@ -107,12 +120,26 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 		options: {
 			variants?: readonly JudgeVariant[];
 			active?: string;
+			/**
+			 * How a window pools the spectra since its attack: `'max'` keeps each bin's peak (the
+			 * default), `'median'` the per-bin median over the frames, `'flatness'` the max over
+			 * the frames flatter than FLATNESS_GATE. `'per-frame'` judges each frame on its own —
+			 * not implemented yet.
+			 */
+			pooling?: Pooling;
+			/** The first reading's length in ms, earlier than FIRST_READING_MS when set so. */
+			firstReadingMs?: number;
 			/** Gets each expectation and each report whole, with its spectrum, when enabled. */
 			diagnostics?: DiagnosticSink;
 			/** Gets each reading's peak-held spectrum, when the offline derivation replays once. */
 			onPooled?: (reading: PooledReading) => void;
 		} = {}
 	) {
+		this.pooling = options.pooling ?? 'max';
+		if (this.pooling === 'per-frame') {
+			throw new RangeError('pooling: per-frame is not implemented yet');
+		}
+		this.firstReadingMs = options.firstReadingMs ?? FIRST_READING_MS;
 		this.diagnostics = options.diagnostics;
 		this.onPooled = options.onPooled;
 		this.variants = options.variants ?? [DEFAULT_VARIANT];
@@ -182,7 +209,7 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 		const known = this.lastFrameEnd - ATTACK_NOTICE_S;
 		const settled = this.spectra.filter((spectrum) => spectrum.end <= known);
 		this.spectra = this.spectra.filter((spectrum) => spectrum.end > known);
-		for (const w of this.windows) pool(w, settled, known);
+		for (const w of this.windows) this.pool(w, settled, known);
 
 		const done = new Set<OpenWindow>();
 		for (const w of this.windows) {
@@ -205,7 +232,8 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 		const w: OpenWindow = {
 			attack,
 			pooled: null,
-			nextMs: FIRST_READING_MS,
+			frames: [],
+			nextMs: this.firstReadingMs,
 			decided: undefined,
 			sameCount: 0
 		};
@@ -220,7 +248,7 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 		const spanMs = strength >= STRUM_STRENGTH ? ARPEGGIO_SPAN_MS : ARPEGGIO_NOTES_SPAN_MS;
 		this.windows = this.windows.filter((w) => {
 			if ((attack - w.attack) * 1000 <= spanMs) return true;
-			pool(w, this.spectra, attack);
+			this.pool(w, this.spectra, attack);
 			this.report(w, Math.round((attack - w.attack) * 1000), true);
 			return false;
 		});
@@ -229,7 +257,7 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 	/** The windows still open report what they heard, then are forgotten. */
 	private flushWindows(): void {
 		for (const w of this.windows) {
-			pool(w, this.spectra, this.lastFrameEnd);
+			this.pool(w, this.spectra, this.lastFrameEnd);
 			this.report(w, Math.round((this.lastFrameEnd - w.attack) * 1000), true);
 		}
 		this.windows = [];
@@ -272,13 +300,28 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 		);
 		return { fromHz: from * width, binHz: width, magnitudes };
 	}
-}
 
-/** Takes into the window the spectra heard after its attack and ending by `until`. */
-function pool(w: OpenWindow, spectra: readonly TimedSpectrum[], until: number): void {
-	for (const spectrum of spectra) {
-		if (spectrum.start < w.attack || spectrum.end > until) continue;
-		if (!w.pooled) w.pooled = new Float64Array(spectrum.magnitudes);
-		else maxPool(w.pooled, spectrum.magnitudes);
+	/** Takes into the window the spectra heard after its attack and ending by `until`. */
+	private pool(w: OpenWindow, spectra: readonly TimedSpectrum[], until: number): void {
+		for (const spectrum of spectra) {
+			if (spectrum.start < w.attack || spectrum.end > until) continue;
+			if (this.pooling === 'median') {
+				// The pool is the per-bin median over the frames kept so far: a transient louder
+				// than the tenue in every bin is minority and drops out.
+				w.frames.push(spectrum.magnitudes);
+				w.pooled = medianPool(w.frames);
+				continue;
+			}
+			if (
+				this.pooling === 'flatness' &&
+				spectralFlatness(spectrum.magnitudes, this.rate) > FLATNESS_GATE
+			) {
+				// A frame flatter than the gate is broadband noise — a transient: left out, the
+				// max pools only the tenues.
+				continue;
+			}
+			if (!w.pooled) w.pooled = new Float64Array(spectrum.magnitudes);
+			else maxPool(w.pooled, spectrum.magnitudes);
+		}
 	}
 }

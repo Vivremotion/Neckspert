@@ -10,7 +10,7 @@ import {
 	SPECTRUM_KEEP_MAX_HZ,
 	SPECTRUM_KEEP_MIN_HZ
 } from './constants';
-import { NnlsChordVerifier } from './NnlsChordVerifier';
+import { NnlsChordVerifier, type PooledReading } from './NnlsChordVerifier';
 import { DEFAULT_VARIANT } from './variants';
 import { FakeFrameSource } from './testing/frames';
 import { dCandidates, synthChordSignal } from './testing/synthChord';
@@ -59,6 +59,40 @@ function setup(sampleRate = 48000, midis: number[] = D_232, options = {}) {
 	const reports: ChordReport[] = [];
 	verifier.onReport((report) => reports.push(report));
 	return { source, verifier, reports };
+}
+
+/** A chord, plus 20 ms of loud broadband noise just after its attack: the pick's transient. */
+function chordWithTransient(): Float32Array {
+	const sampleRate = 48000;
+	const signal = synthChordSignal(D_232, sampleRate, { durationS: 3.6, attackS: 1.0 });
+	let state = 99;
+	for (let i = Math.floor(1.05 * sampleRate); i < Math.floor(1.07 * sampleRate); i++) {
+		state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+		signal[i] += ((state / 2 ** 32) * 2 - 1) * 1.0;
+	}
+	return signal;
+}
+
+/**
+ * Reads the transient chord under `pooling`: one attack, told as the sensor does, and every
+ * reading's pooled spectrum. The expected candidate is a wrong one, so the readings go on past
+ * the transient and the last pooled spectrum holds the whole tenue.
+ */
+function pooledOf(pooling: 'max' | 'median' | 'flatness') {
+	const source = new FakeFrameSource(48000, chordWithTransient());
+	const attacks = new FakeAttackDetector();
+	const pooleds: PooledReading[] = [];
+	const verifier = new NnlsChordVerifier(source, attacks, {
+		pooling,
+		onPooled: (reading) => pooleds.push(reading)
+	});
+	const reports: ChordReport[] = [];
+	verifier.onReport((report) => reports.push(report));
+	verifier.expect(expectation(0.9, ['0,1,0']));
+	source.playUntil(1.0 + ATTACK_NOTICE_S);
+	attacks.emit({ time: 1.003, strength: 1 });
+	source.playUntil();
+	return { pooleds, reports };
 }
 
 describe('NnlsChordVerifier', () => {
@@ -288,6 +322,63 @@ describe('NnlsChordVerifier', () => {
 		expect(last?.variants.map((v) => v.id)).toEqual(['default', 'strict']);
 		expect(last?.variants[0].decided).toBe('2,3,2');
 		expect(last?.decided).toBeNull();
+	});
+
+	describe('pooling policies behind options', () => {
+		// Bins between the D3 (146.8 Hz) and A3 (220 Hz) partials: only noise and leakage there,
+		// so a broadband transient dominates them and a clean tenue leaves them tiny.
+		const NOISE_BINS = [31, 32];
+
+		it("pools by the per-bin median: the transient's minority frames drop out", () => {
+			const max = pooledOf('max');
+			const median = pooledOf('median');
+			const pooledMax = max.pooleds.at(-1)!.pooled;
+			const pooledMedian = median.pooleds.at(-1)!.pooled;
+			for (const bin of NOISE_BINS) {
+				expect(pooledMedian[bin]).toBeLessThan(pooledMax[bin] / 5);
+			}
+			// The tenue itself survives the median: the chord still reads, wrong shape and all.
+			expect(median.reports.at(-1)?.decided).toBe('2,3,2');
+		});
+
+		it('gates the frames flatter than FLATNESS_GATE out, then pools the max', () => {
+			const max = pooledOf('max');
+			const flatness = pooledOf('flatness');
+			const pooledMax = max.pooleds.at(-1)!.pooled;
+			const pooledFlat = flatness.pooleds.at(-1)!.pooled;
+			for (const bin of NOISE_BINS) {
+				expect(pooledFlat[bin]).toBeLessThan(pooledMax[bin] / 5);
+			}
+			expect(flatness.reports.at(-1)?.decided).toBe('2,3,2');
+		});
+
+		it('rejects a per-frame policy until the per-frame fit arrives', () => {
+			const source = new FakeFrameSource(48000, chordWithTransient());
+			expect(() => new NnlsChordVerifier(source, new FakeAttackDetector(), { pooling: 'per-frame' })).toThrow(
+				RangeError
+			);
+		});
+	});
+
+	it('reads the first reading earlier with firstReadingMs', () => {
+		const { source, verifier, reports } = setup(48000, D_232, { firstReadingMs: 150 });
+		verifier.expect(expectation(0.9));
+		source.playUntil();
+		// 150 ms itself cannot hold a pooled spectrum (a spectrum spans about 171 ms and settles
+		// ATTACK_NOTICE_S after its end): the window reads at the next grid step, 200 ms, ahead
+		// of the 250 ms default.
+		expect(reports[0]?.windowMs).toBe(200);
+		expect(reports[0]?.decided).toBe('2,3,2');
+	});
+
+	it('reads identically with the default options said and with none', () => {
+		const said = setup(48000, D_232, { pooling: 'max', firstReadingMs: 250 });
+		const silent = setup(48000, D_232);
+		said.verifier.expect(expectation(0.9, ['0,1,0']));
+		silent.verifier.expect(expectation(0.9, ['0,1,0']));
+		said.source.playUntil();
+		silent.source.playUntil();
+		expect(said.reports).toEqual(silent.reports);
 	});
 
 	describe('with a diagnostic journal', () => {

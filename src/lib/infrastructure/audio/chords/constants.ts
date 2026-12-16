@@ -43,6 +43,13 @@ export const ATTACK_NOTICE_S = 0.16;
 export const SPECTRUM_POINTS_MS: readonly number[] = [250, 500, 1000, 2000];
 
 /**
+ * The `flatness` pooling policy excludes a frame whose spectral flatness is above this: a
+ * transient's broadband noise is flat, a tenue's partials are peaky. Measured to separate the
+ * two; to calibrate.
+ */
+export const FLATNESS_GATE = 0.5;
+
+/**
  * MIDI notes a comb is built for: B1, the seventh string, to C6. Beyond them a candidate scores 0
  * (the verifier journals it, `chord.out-of-range`).
  */

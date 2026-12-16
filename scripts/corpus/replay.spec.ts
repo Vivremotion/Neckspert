@@ -6,6 +6,10 @@ import { DEFAULT_VARIANT } from '../../src/lib/infrastructure/audio/chords/varia
 import { readWavFile, type TakeEvent } from './loadTake';
 import { productionCandidates, wideCandidates } from './candidates';
 import { OPENS_BEFORE_BEAT_S, replay } from './replay';
+import {
+	dCandidates,
+	synthChordSignal
+} from '../../src/lib/infrastructure/audio/chords/testing/synthChord';
 
 /** The frozen fixtures live next to the production specs, one directory up. */
 function fixture(name: string): string {
@@ -74,6 +78,40 @@ describe('the production judge replayed on frozen corpus fixtures', () => {
 		expect(finals.some((report) => report.windowMs >= 500 && report.decided === '2,2,0')).toBe(
 			true
 		);
+	});
+});
+
+describe('the replay options reach the verifier', () => {
+	/** A synthetic plaqué D, the same chord the frozen fixture holds, so no fixture is touched. */
+	function syntheticD() {
+		const samples = synthChordSignal([57, 62, 66], 48000, { durationS: 3.6, attackS: 1.0 });
+		const expectation = {
+			opensAt: 0.9,
+			expected: ['2,3,2'] as readonly string[],
+			candidates: dCandidates(),
+			style: 'strummed' as const
+		};
+		return { samples, expectation };
+	}
+
+	it('plumbs firstReadingMs: the first reading comes at 200 ms instead of 250', () => {
+		const { samples, expectation } = syntheticD();
+		const reports = replay(samples, 48000, [expectation], [DEFAULT_VARIANT], {
+			firstReadingMs: 150
+		});
+		// 150 ms cannot hold a pooled spectrum yet (a spectrum spans about 171 ms and settles
+		// ATTACK_NOTICE_S after its end): the window reads at the next grid step, 200 ms.
+		expect(reports[0]?.windowMs).toBe(200);
+	});
+
+	it('plumbs pooling: the median policy still decides the expected candidate', () => {
+		const { samples, expectation } = syntheticD();
+		const reports = replay(samples, 48000, [expectation], [DEFAULT_VARIANT], {
+			pooling: 'median'
+		});
+		const finals = reports.filter((report: ChordReport) => report.final);
+		expect(finals.length).toBeGreaterThanOrEqual(1);
+		expect(finals[finals.length - 1].decided).toBe('2,3,2');
 	});
 });
 
