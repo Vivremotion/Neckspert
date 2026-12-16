@@ -131,6 +131,53 @@ function lookupNote(
 	return note;
 }
 
+/** Taps of the anti-aliasing low-pass applied before decimating a matrix note. */
+const AA_TAPS = 63;
+
+/** Per-note cache of low-passed samples by target rate: notes are reused across placements. */
+const lowPassCache = new WeakMap<NoteSample, Map<number, Float32Array>>();
+
+/**
+ * The note's samples ready to be decimated to `rate`: a windowed-sinc (Hamming) low-pass FIR
+ * cutting at 0.4 × rate, so nothing above the target Nyquist folds back into the judged band —
+ * a real take at `rate` went through its converter's anti-aliasing filter, the twin must too.
+ * Upsampling or same-rate needs no filter (nothing folds) and returns the samples untouched.
+ */
+function antiAliased(note: NoteSample, rate: number): Float32Array {
+	const srcRate = note.sampleRate;
+	if (srcRate <= rate) return note.samples;
+	let byRate = lowPassCache.get(note);
+	if (!byRate) {
+		byRate = new Map();
+		lowPassCache.set(note, byRate);
+	}
+	const cached = byRate.get(rate);
+	if (cached) return cached;
+	const fc = (0.4 * rate) / srcRate; // cycles per source sample, below the target Nyquist
+	const m = (AA_TAPS - 1) / 2;
+	const taps = new Float32Array(AA_TAPS);
+	let sum = 0;
+	for (let i = 0; i < AA_TAPS; i++) {
+		const x = i - m;
+		const sinc = x === 0 ? 2 * fc : Math.sin(2 * Math.PI * fc * x) / (Math.PI * x);
+		taps[i] = sinc * (0.54 - 0.46 * Math.cos((2 * Math.PI * i) / (AA_TAPS - 1)));
+		sum += taps[i];
+	}
+	for (let i = 0; i < AA_TAPS; i++) taps[i] /= sum;
+	const src = note.samples;
+	const out = new Float32Array(src.length);
+	for (let n = 0; n < src.length; n++) {
+		let acc = 0;
+		for (let k = 0; k < AA_TAPS; k++) {
+			const idx = n + k - m;
+			if (idx >= 0 && idx < src.length) acc += taps[k] * src[idx];
+		}
+		out[n] = acc;
+	}
+	byRate.set(rate, out);
+	return out;
+}
+
 /** Adds one matrix note into the buffer, its attack landing on `attackSec`, gained and clamped. */
 function addNote(
 	buffer: Float32Array,
@@ -141,7 +188,10 @@ function addNote(
 	mute: boolean
 ): void {
 	const srcRate = note.sampleRate;
-	const srcLen = note.samples.length;
+	// Decimating without an anti-aliasing low-pass would fold everything above the target
+	// Nyquist into the judged band; linear interpolation then covers the rate conversion.
+	const src = antiAliased(note, rate);
+	const srcLen = src.length;
 	const attackOffset = Math.round(LEAD_IN_S * rate);
 	const startIdx = Math.round(attackSec * rate) - attackOffset;
 	const outLen = Math.round((srcLen * rate) / srcRate);
@@ -153,12 +203,11 @@ function addNote(
 	for (let m = 0; m < outLen; m++) {
 		const dst = startIdx + m;
 		if (dst < 0 || dst >= buffer.length) continue;
-		// Linear interpolation covers a matrix recorded at another rate than the target take.
 		const p = (m * srcRate) / rate;
 		const i0 = Math.min(Math.floor(p), srcLen - 1);
 		const frac = p - i0;
-		const s0 = note.samples[i0];
-		let v = (s0 + (note.samples[Math.min(i0 + 1, srcLen - 1)] - s0) * frac) * velocity;
+		const s0 = src[i0];
+		let v = (s0 + (src[Math.min(i0 + 1, srcLen - 1)] - s0) * frac) * velocity;
 		if (mute) {
 			const sinceAttackSec = (m - attackOffset) / rate;
 			if (sinceAttackSec > 0) {

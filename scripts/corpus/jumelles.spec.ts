@@ -218,22 +218,22 @@ describe('runJumelles', () => {
 describe('the --gap report', () => {
 	it('prints the TAR per relation and condition, real vs synth, with the gap and verdict', () => {
 		// Two fake rows per key (same take, paired by removing the `_synth` suffix): the real
-		// side decides `unison` once out of 2, the synth never — a 50-point gap. The two sides
+		// side decides `other` once out of 2, the synth never — a 50-point gap. The two sides
 		// carry the conditions evaluate.ts actually writes: the twin's style segment is
 		// suffixed `-synth`, the rest of the condition is shared.
 		const csv = [
 			'takeId,eventIndex,condition,windowMs,threshold,margin,relation,pass',
-			'jumeau_x,0,di/plaque/relier/Test,final,0.5,0.1,unison,default',
+			'jumeau_x,0,di/plaque/relier/Test,final,0.5,0.1,other,default',
 			'jumeau_x,0,di/plaque/relier/Test,final,0.5,0.1,none,default',
 			'jumeau_x_synth,0,di/plaque-synth/relier/Test,final,0.5,0.1,none,default',
 			'jumeau_x_synth,0,di/plaque-synth/relier/Test,final,0.5,0.1,none,default',
 			// Two more windows: numeric windows keep the harness's own order (500 before 1000,
 			// which a lexical string sort would flip).
-			'jumeau_x,0,di/plaque/relier/Test,500,0.5,0.1,unison,default',
+			'jumeau_x,0,di/plaque/relier/Test,500,0.5,0.1,other,default',
 			'jumeau_x,0,di/plaque/relier/Test,500,0.5,0.1,none,default',
 			'jumeau_x_synth,0,di/plaque-synth/relier/Test,500,0.5,0.1,none,default',
 			'jumeau_x_synth,0,di/plaque-synth/relier/Test,500,0.5,0.1,none,default',
-			'jumeau_x,0,di/plaque/relier/Test,1000,0.5,0.1,unison,default',
+			'jumeau_x,0,di/plaque/relier/Test,1000,0.5,0.1,other,default',
 			'jumeau_x,0,di/plaque/relier/Test,1000,0.5,0.1,none,default',
 			'jumeau_x_synth,0,di/plaque-synth/relier/Test,1000,0.5,0.1,none,default',
 			'jumeau_x_synth,0,di/plaque-synth/relier/Test,1000,0.5,0.1,none,default'
@@ -241,9 +241,9 @@ describe('the --gap report', () => {
 
 		const table = gapTable(csv);
 
-		expect(table).toContain('| condition |');
+		expect(table).toContain('| condition | fenêtre | passe | relation |');
 		expect(table).toMatch(
-			/di\/plaque\/relier\/Test.*final.*unison.*50%.*0%.*50.*diagnostic seulement/
+			/\| di\/plaque\/relier\/Test \| final \| default \| other \| 50% \(1\/2\) \| 0% \(0\/2\) \| 50 \| diagnostic seulement \|/
 		);
 		expect(table.indexOf('| di/plaque/relier/Test | 500 |')).toBeGreaterThan(-1);
 		expect(table.indexOf('| di/plaque/relier/Test | 500 |')).toBeLessThan(
@@ -263,8 +263,65 @@ describe('the --gap report', () => {
 
 		const table = gapTable(csv);
 
-		expect(table).toContain('| di/arpege/ancrer/Strat | final | expected | 100% (1/1) |');
+		expect(table).toContain('| di/arpege/ancrer/Strat | final | default | expected | 100% (1/1) |');
 		expect(table).toContain('0 | instrument de mesure |');
+	});
+
+	it('reads the gap at the condition’s operating point, not averaged over the sweep grid', () => {
+		// Two grid points. At 0.5/0.1 the real side decides `expected` (TAR 100 %, feasible), at
+		// 0.9/0.3 it decides `none`. The operating point is 0.5/0.1, so the gap there is 100
+		// points — averaging both points would read 50 % vs 50 %, a 0-point gap.
+		const csv = [
+			'takeId,eventIndex,condition,windowMs,threshold,margin,relation,pass',
+			'prise,0,di/plaque/relier/Test,final,0.5,0.1,expected,default',
+			'prise,0,di/plaque/relier/Test,final,0.9,0.3,none,default',
+			'prise_synth,0,di/plaque-synth/relier/Test,final,0.5,0.1,none,default',
+			'prise_synth,0,di/plaque-synth/relier/Test,final,0.9,0.3,expected,default'
+		].join('\n');
+
+		const table = gapTable(csv);
+
+		expect(table).toMatch(/\| expected \| 100% \(1\/1\) \| 0% \(0\/1\) \| 100 \|/);
+		expect(table).not.toContain('50% (1/2)');
+	});
+
+	it('reports each profile pass separately instead of merging them', () => {
+		// Same pair in both passes: `default` decides expected on the real side only, `measured`
+		// decides it on both — two rows, one per pass, not one averaged row.
+		const csv = [
+			'takeId,eventIndex,condition,windowMs,threshold,margin,relation,pass',
+			'prise,0,di/plaque/relier/Test,final,0.5,0.1,expected,default',
+			'prise_synth,0,di/plaque-synth/relier/Test,final,0.5,0.1,none,default',
+			'prise,0,di/plaque/relier/Test,final,0.5,0.1,expected,measured',
+			'prise_synth,0,di/plaque-synth/relier/Test,final,0.5,0.1,expected,measured'
+		].join('\n');
+
+		const table = gapTable(csv);
+
+		expect(table).toMatch(
+			/\| di\/plaque\/relier\/Test \| final \| default \| expected \| 100% \(1\/1\) \| 0% \(0\/1\) \| 100 \|/
+		);
+		expect(table).toMatch(
+			/\| di\/plaque\/relier\/Test \| final \| measured \| expected \| 100% \(1\/1\) \| 100% \(1\/1\) \| 0 \| instrument de mesure \|/
+		);
+	});
+
+	it('keeps `excluded` rows out of every denominator, as the harness’s TAR does', () => {
+		// One judged row plus one `excluded` row per side: the rates read 100 % (1/1), not
+		// 50 % (1/2) — `excluded` is counted apart in the harness, and stays apart here.
+		const csv = [
+			'takeId,eventIndex,condition,windowMs,threshold,margin,relation,pass',
+			'prise,0,di/plaque/relier/Test,final,0.5,0.1,expected,default',
+			'prise,1,di/plaque/relier/Test,final,0.5,0.1,excluded,default',
+			'prise_synth,0,di/plaque-synth/relier/Test,final,0.5,0.1,expected,default',
+			'prise_synth,1,di/plaque-synth/relier/Test,final,0.5,0.1,excluded,default'
+		].join('\n');
+
+		const table = gapTable(csv);
+
+		expect(table).toContain('| expected | 100% (1/1) | 100% (1/1) | 0 | instrument de mesure |');
+		expect(table).not.toContain('50% (1/2)');
+		expect(table).not.toContain('| excluded |');
 	});
 
 	it('leaves unpaired keys out of the table even under the shared condition', () => {

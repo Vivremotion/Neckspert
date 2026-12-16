@@ -114,7 +114,8 @@ La synthèse se valide comme instrument de mesure par l'expérience jumelle : g�
 de chaque prise réelle (`node --experimental-transform-types scripts/corpus/jumelles.ts <corpusDir>
 <matrixDir> <outDir>`), rejoue le harnais sur corpus + jumelles, puis mesure l'écart réel vs
 jumelle depuis le `scores.csv` du harnais (`node --experimental-transform-types scripts/corpus/jumelles.ts
---gap <scoresCsv>`) — écart < 2 points, la synthèse est un instrument de mesure ; 2–5, elle reste
+--gap <scoresCsv>`), lu au point de fonctionnement de chaque condition et par passe, comme le TAR
+du harnais — écart < 2 points, la synthèse est un instrument de mesure ; 2–5, elle reste
 utilisable avec sa barre d'erreur ; > 5, diagnostic seulement.
 
 Le critère d'acceptation est **par condition** (entrée × style × script × instrument) :

@@ -3,7 +3,8 @@
  * synthétisée — mêmes voicings, mêmes événements attendus, même combinaison, accords
  * reconstruits par superposition depuis la matrice de notes seules de la même session
  * (`synthetize.ts`). L'expérience jumelle rejoue le harnais sur corpus + jumelles, puis
- * `--gap` mesure l'écart TAR/FAR entre prise et jumelle depuis le `scores.csv` du harnais :
+ * `--gap` mesure l'écart TAR/FAR entre prise et jumelle depuis le `scores.csv` du harnais,
+ * lu au point de fonctionnement de chaque condition et par passe (comme le TAR du harnais) :
  *
  *   | Écart jumeaux | Conclusion (spec 2026-12-16-corpus-synthetique) |
  *   | < 2 points    | la synthèse est validée comme instrument de mesure |
@@ -21,7 +22,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadTake, type LoadedTake } from './loadTake.ts';
 import { sliceNotes, type NoteSample } from './notes.ts';
-import { percent } from './score.ts';
+import { operatingPoint, percent, type Outcome } from './score.ts';
 import { superpose, synthetizeTake, writeTake } from './synthetize.ts';
 
 export interface JumellesSummary {
@@ -99,13 +100,6 @@ export function gapVerdict(gapPoints: number): string {
 	return 'diagnostic seulement';
 }
 
-/** One side's rate of one relation: the relation's rows over the side's rows of the group. */
-interface Side {
-	rate: number;
-	count: number;
-	total: number;
-}
-
 /** The columns `--gap` aggregates; verified against the file's own header line. */
 const CSV_COLUMNS = [
 	'takeId',
@@ -114,7 +108,8 @@ const CSV_COLUMNS = [
 	'windowMs',
 	'threshold',
 	'margin',
-	'relation'
+	'relation',
+	'pass'
 ] as const;
 
 /** The rows of one CSV line, split on commas (the corpus's fields never hold commas). */
@@ -136,12 +131,33 @@ function pairedCondition(condition: string): string {
 	return parts.join('/');
 }
 
+/** One parsed scores.csv row, with the pair's shared condition and base take id. */
+interface CsvRow {
+	condition: string;
+	windowMs: string;
+	threshold: number;
+	margin: number;
+	relation: string;
+	pass: string;
+	side: 'real' | 'synth';
+	/** The pair's base take id: the twin's `_synth` suffix stripped. */
+	key: string;
+}
+
+/** Pair id: condition + window + pass + base key — a pair counts only when both sides ran the same pass. */
+function pairIdOf(row: Pick<CsvRow, 'condition' | 'windowMs' | 'pass' | 'key'>): string {
+	return `${row.condition}\u0000${row.windowMs}\u0000${row.pass}\u0000${row.key}`;
+}
+
 /**
- * The twin gap table, from the harness's `scores.csv`: per condition, window and relation, the
- * rate the judge decided that relation on the real takes vs their twins (keys paired by removing
- * the `_synth` suffix, and by the condition with the twin's `-synth` style suffix stripped), the
- * gap in percentage points, and the spec's verdict. Keys without their twin counterpart stay
- * out of the table.
+ * The twin gap table, from the harness's `scores.csv`. The harness reads its own TAR/FAR at each
+ * condition's operating point (the spike's rule: TAR maximal with FAR ≤ 2 % in every relation,
+ * `excluded` events out of every denominator), per profile pass — so the gap is measured there
+ * too, not averaged over the whole sweep grid and both passes: per condition, window, pass and
+ * relation, the rate the judge decided that relation on the real takes vs their twins (keys
+ * paired by removing the `_synth` suffix, and by the condition with the twin's `-synth` style
+ * suffix stripped), the gap in percentage points, and the spec's verdict. Keys without their
+ * twin counterpart in the same pass stay out of the table.
  */
 export function gapTable(scoresCsv: string): string {
 	const lines = scoresCsv.split('\n').filter((line) => line.trim() !== '');
@@ -155,49 +171,79 @@ export function gapTable(scoresCsv: string): string {
 		}
 	}
 
-	// Two passes: first the paired keys (a base id seen on both the real and the `_synth` side,
-	// under the shared condition), whatever the row order, then the relation counts of the
-	// paired keys only.
-	type PairId = string; // `condition\u0000windowMs\u0000key`
-	const pairs = new Set<PairId>();
-	const seen = new Map<PairId, Set<'real' | 'synth'>>();
+	const rows: CsvRow[] = [];
 	for (const line of lines.slice(1)) {
 		const fields = csvFields(line);
 		const takeId = fields[0];
 		const synth = takeId.endsWith('_synth');
-		const side: 'real' | 'synth' = synth ? 'synth' : 'real';
-		const condition = pairedCondition(fields[2]);
-		const pairId: PairId = `${condition}\u0000${fields[3]}\u0000${synth ? takeId.slice(0, -'_synth'.length) : takeId}`;
-		const pairSides = seen.get(pairId) ?? new Set<'real' | 'synth'>();
-		pairSides.add(side);
-		seen.set(pairId, pairSides);
-		if (pairSides.size === 2) pairs.add(pairId);
+		rows.push({
+			condition: pairedCondition(fields[2]),
+			windowMs: fields[3],
+			threshold: Number(fields[4]),
+			margin: Number(fields[5]),
+			relation: fields[6],
+			pass: fields[7],
+			side: synth ? 'synth' : 'real',
+			key: synth ? takeId.slice(0, -'_synth'.length) : takeId
+		});
 	}
 
-	// counts[condition][window][key][relation] — `key` is the paired base id, side `real`/`synth`.
-	type Counts = Map<string, Map<string, Map<'real' | 'synth', Map<string, number>>>>;
+	// First pass: the pairs (a base id seen on both the real and the `_synth` side, in the same
+	// condition + window + pass), whatever the row order.
+	const seen = new Map<string, Set<'real' | 'synth'>>();
+	for (const row of rows) {
+		const pairId = pairIdOf(row);
+		const sides = seen.get(pairId) ?? new Set<'real' | 'synth'>();
+		sides.add(row.side);
+		seen.set(pairId, sides);
+	}
+	const pairs = new Set(
+		[...seen.entries()].filter(([, sides]) => sides.size === 2).map(([id]) => id)
+	);
+
+	// counts[condition][window][pass][key][side] = point (`threshold|margin`) -> relation -> count.
+	// Paired keys only. All real-side rows also go to `realOutcomes`, grouped by condition + window
+	// + pass, to pick the operating point exactly the way the harness does (score.ts).
+	type PointCounts = Map<string, Map<string, number>>; // `threshold|margin` -> relation -> count
+	type SideCounts = Map<'real' | 'synth', PointCounts>;
+	type KeyCounts = Map<string, SideCounts>; // pair key -> side -> point -> relation -> count
+	type Counts = Map<string, Map<string, Map<string, KeyCounts>>>; // condition -> window -> pass -> key
 	const counts: Counts = new Map();
-	for (const line of lines.slice(1)) {
-		const fields = csvFields(line);
-		const takeId = fields[0];
-		const synth = takeId.endsWith('_synth');
-		const side: 'real' | 'synth' = synth ? 'synth' : 'real';
-		const key = synth ? takeId.slice(0, -'_synth'.length) : takeId;
-		const condition = pairedCondition(fields[2]);
-		const windowMs = fields[3];
-		if (!pairs.has(`${condition}\u0000${windowMs}\u0000${key}`)) continue;
-		const byWindow = counts.get(condition) ?? new Map();
-		counts.set(condition, byWindow);
-		const byKey = byWindow.get(windowMs) ?? new Map();
-		byWindow.set(windowMs, byKey);
-		const bySide = byKey.get(key) ?? new Map();
-		byKey.set(key, bySide);
-		const byRelation = bySide.get(side) ?? new Map();
-		bySide.set(side, byRelation);
-		byRelation.set(fields[6], (byRelation.get(fields[6]) ?? 0) + 1);
+	const realOutcomes = new Map<string, Outcome[]>();
+	for (const row of rows) {
+		if (row.side === 'real') {
+			const groupKey = `${row.condition}\u0000${row.windowMs}\u0000${row.pass}`;
+			const list = realOutcomes.get(groupKey) ?? [];
+			list.push({
+				condition: row.condition,
+				relation: row.relation as Outcome['relation'],
+				windowMs: Number(row.windowMs) || 0,
+				takeId: row.key,
+				eventIndex: 0,
+				threshold: row.threshold,
+				margin: row.margin,
+				expectedBest: false
+			});
+			realOutcomes.set(groupKey, list);
+		}
+		if (!pairs.has(pairIdOf(row))) continue;
+		const byWindow = counts.get(row.condition) ?? new Map();
+		counts.set(row.condition, byWindow);
+		const byPass = byWindow.get(row.windowMs) ?? new Map();
+		byWindow.set(row.windowMs, byPass);
+		const byKey = byPass.get(row.pass) ?? new Map();
+		byPass.set(row.pass, byKey);
+		const bySide = byKey.get(row.key) ?? new Map();
+		byKey.set(row.key, bySide);
+		const points = bySide.get(row.side) ?? new Map();
+		bySide.set(row.side, points);
+		const pointKey = `${row.threshold}|${row.margin}`;
+		const byRelation = points.get(pointKey) ?? new Map();
+		points.set(pointKey, byRelation);
+		byRelation.set(row.relation, (byRelation.get(row.relation) ?? 0) + 1);
 	}
 
-	const rows: string[] = [];
+	const tableRows: string[] = [];
 	for (const condition of [...counts.keys()].sort()) {
 		// Windows keep the harness's own order: numerically, `final` last.
 		const windowOrder = (windowMs: string): number =>
@@ -205,52 +251,80 @@ export function gapTable(scoresCsv: string): string {
 		const windows = [...counts.get(condition)!.entries()].sort(
 			([a], [b]) => windowOrder(a) - windowOrder(b)
 		);
-		for (const [windowMs, byKey] of windows) {
-			const relations = new Set<string>();
-			const totals = new Map<'real' | 'synth', number>();
-			for (const bySide of byKey.values()) {
-				for (const [side, byRelation] of bySide) {
-					totals.set(
-						side,
-						(totals.get(side) ?? 0) + [...byRelation.values()].reduce((a, b) => a + b, 0)
-					);
-					for (const relation of byRelation.keys()) relations.add(relation);
-				}
-			}
-			for (const relation of [...relations].sort()) {
-				const sideOf = (side: 'real' | 'synth'): Side | null => {
-					const total = totals.get(side);
-					if (!total) return null;
-					let count = 0;
-					for (const byRelation of byKey.values()) {
-						count += byRelation.get(side)?.get(relation) ?? 0;
+		for (const [windowMs, byPass] of windows) {
+			// Passes keep the harness's order: default, measured, wide, then the rest alphabetically.
+			const PASS_ORDER = ['default', 'measured', 'wide'];
+			const passOrder = (pass: string): number => {
+				const index = PASS_ORDER.indexOf(pass);
+				return index >= 0 ? index : PASS_ORDER.length;
+			};
+			const passes = [...byPass.keys()].sort(
+				(a, b) => passOrder(a) - passOrder(b) || a.localeCompare(b)
+			);
+			for (const pass of passes) {
+				const byKey = byPass.get(pass)!;
+				const outcomes = realOutcomes.get(`${condition}\u0000${windowMs}\u0000${pass}`);
+				if (!outcomes || outcomes.length === 0) continue;
+				// The harness's own reading: the condition's operating point on its real takes.
+				const point = operatingPoint(outcomes);
+				const pointKey = `${point.threshold}|${point.margin}`;
+				// Rates at that point, paired keys only; `excluded` stays out of every denominator,
+				// exactly as in the harness's TAR/FAR (score.ts `scoreOf`).
+				const totals = new Map<'real' | 'synth', number>();
+				const relationCounts = new Map<'real' | 'synth', Map<string, number>>();
+				for (const bySide of byKey.values()) {
+					for (const [side, points] of bySide) {
+						const byRelation = points.get(pointKey);
+						if (!byRelation) continue;
+						let total = 0;
+						const ofSide = relationCounts.get(side) ?? new Map<string, number>();
+						relationCounts.set(side, ofSide);
+						for (const [relation, count] of byRelation) {
+							if (relation === 'excluded') continue;
+							total += count;
+							ofSide.set(relation, (ofSide.get(relation) ?? 0) + count);
+						}
+						totals.set(side, (totals.get(side) ?? 0) + total);
 					}
-					return { rate: count / total, count, total };
-				};
-				const real = sideOf('real');
-				const synth = sideOf('synth');
-				if (!real || !synth) continue;
-				const gapPoints = Math.round(Math.abs(real.rate - synth.rate) * 1000) / 10;
-				rows.push(
-					`| ${condition} | ${windowMs} | ${relation} | ${percent(real.rate)} (${real.count}/${real.total}) | ` +
-						`${percent(synth.rate)} (${synth.count}/${synth.total}) | ${gapPoints} | ${gapVerdict(gapPoints)} |`
-				);
+				}
+				const relations = new Set<string>([
+					...(relationCounts.get('real')?.keys() ?? []),
+					...(relationCounts.get('synth')?.keys() ?? [])
+				]);
+				for (const relation of [...relations].sort()) {
+					const sideOf = (side: 'real' | 'synth') => {
+						const total = totals.get(side);
+						if (!total) return null;
+						const count = relationCounts.get(side)?.get(relation) ?? 0;
+						return { rate: count / total, count, total };
+					};
+					const real = sideOf('real');
+					const synth = sideOf('synth');
+					if (!real || !synth) continue;
+					const gapPoints = Math.round(Math.abs(real.rate - synth.rate) * 1000) / 10;
+					tableRows.push(
+						`| ${condition} | ${windowMs} | ${pass} | ${relation} | ${percent(real.rate)} (${real.count}/${real.total}) | ` +
+							`${percent(synth.rate)} (${synth.count}/${synth.total}) | ${gapPoints} | ${gapVerdict(gapPoints)} |`
+					);
+				}
 			}
 		}
 	}
-	if (rows.length === 0) {
+	if (tableRows.length === 0) {
 		throw new Error('No paired real/synth keys in the scores CSV (no `*_synth` take rows?)');
 	}
 	return [
-		'# Écart jumeaux — réel vs synth (TAR par relation et condition)',
+		'# Écart jumeaux — réel vs synth (TAR par relation et condition, au point de fonctionnement)',
 		'',
 		'Le taux de chaque relation décidé par le juge, sur les prises réelles vs leurs jumelles',
-		"(`_synth`) ; l'écart en points porte le verdict de la spec : < 2 instrument de mesure,",
+		'(`_synth`), lu au point de fonctionnement de chaque condition (règle du spike : TAR maximal,',
+		'FAR ≤ 2 % par relation) et par passe, les événements `excluded` hors dénominateur comme dans',
+		"le TAR du harnais ; l'écart en points porte le verdict de la spec : < 2 instrument de mesure,",
 		"2–5 barre d'erreur à rapporter, > 5 diagnostic seulement.",
 		'',
-		'| condition | fenêtre | relation | réel | synth | écart (points) | verdict |',
-		'| --- | --- | --- | ---: | ---: | ---: | --- |',
-		...rows
+		'| condition | fenêtre | passe | relation | réel | synth | écart (points) | verdict |',
+		'| --- | --- | --- | --- | ---: | ---: | ---: | --- |',
+		...tableRows
 	].join('\n');
 }
 

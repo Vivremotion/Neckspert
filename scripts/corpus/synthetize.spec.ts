@@ -193,6 +193,26 @@ function crossingFreqOf(
 	return crossings / 2 / ((toIdx - fromIdx) / rate);
 }
 
+/** Amplitude of the `freq` component over buffer[from..to), by Goertzel. */
+function goertzelAmplitudeOf(
+	buffer: Float32Array,
+	rate: number,
+	freq: number,
+	from: number,
+	to: number
+): number {
+	const n = to - from;
+	const coeff = 2 * Math.cos((2 * Math.PI * freq) / rate);
+	let s1 = 0;
+	let s2 = 0;
+	for (let i = from; i < to; i++) {
+		const s0 = buffer[i] + coeff * s1 - s2;
+		s2 = s1;
+		s1 = s0;
+	}
+	return (2 / n) * Math.sqrt(s1 * s1 + s2 * s2 - coeff * s1 * s2);
+}
+
 const dir = mkdtempSync(join(tmpdir(), 'synthetize-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -331,6 +351,35 @@ describe('superpose', () => {
 			RATE
 		);
 		expect(Math.abs(freq - FREQ_BY_MIDI[57])).toBeLessThan(11);
+	});
+
+	it('(i) anti-repliement : une composante à 10 kHz d’une note matrice 48 kHz ne se replie pas à 6 kHz dans une prise 16 kHz', () => {
+		// A 48 kHz matrix note ringing at 10 kHz — above the 16 kHz take's 8 kHz Nyquist, so a bare
+		// linear decimation would fold it to 6 kHz, inside the band the judge reads. A real 16 kHz
+		// take went through its converter's anti-aliasing filter and carries nothing up there.
+		const lead = Math.round(0.05 * HI_RATE);
+		const samples = new Float32Array(lead + Math.round(1.2 * HI_RATE));
+		for (let i = lead; i < samples.length; i++) {
+			samples[i] = 0.4 * Math.sin(2 * Math.PI * 10_000 * ((i - lead) / HI_RATE));
+		}
+		const aliasNote: NoteSample = {
+			midi: 57,
+			string: 5 as NoteSample['string'],
+			fret: 0,
+			startSec: 0.05,
+			samples,
+			sampleRate: HI_RATE,
+			rms: 0.4 / Math.SQRT2
+		};
+		const take = fakeTake('plaque', [chordEvent(0, 1.0, [57])], 'alias_test');
+		const buffer = superpose(take, [aliasNote], { seed: 5 });
+		// The attack lands at 1.0 s ± 20 ms; read the 6 kHz fold over 0.2 s well after it.
+		const from = Math.round(1.0 * RATE) + Math.round(0.05 * RATE);
+		const to = from + Math.round(0.2 * RATE);
+		const alias = goertzelAmplitudeOf(buffer, RATE, 6000, from, to);
+		// Without the low-pass the fold would sit near 0.35 (the lerp response at 10 kHz); the
+		// anti-aliasing filter must put it at least 26 dB under the original 0.4 amplitude.
+		expect(alias).toBeLessThan(0.02);
 	});
 
 	it('(i) same-midi samples are picked by the voicing’s positional string, not by pool order', () => {
