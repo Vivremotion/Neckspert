@@ -136,12 +136,16 @@ describe('/dev/corpus page', () => {
 	});
 
 	it('offers the three scripts and refuses to record while the guitar is unnamed', async () => {
-		render(TestHarness, {
-			props: {
-				services: createFakeAppServices(),
-				createRecorder: () => new FakeRecorder() as never
+		render(
+			TestHarness,
+			// The factory is the page's recorder seam: the fake replaces the real CorpusRecorder.
+			{
+				props: {
+					services: createFakeAppServices(),
+					createRecorder: mountRecorder(new FakeRecorder())
+				}
 			}
-		});
+		);
 		await waitFor(() => expect(screen.getByLabelText('Script')).toBeTruthy());
 		const options = [...screen.getByLabelText('Script').querySelectorAll('option')].map(
 			(o) => o.value
@@ -178,6 +182,8 @@ describe('/dev/corpus page', () => {
 		await waitFor(() => expect(screen.getByText('corpus-test')).toBeTruthy());
 
 		await fireEvent.change(screen.getByLabelText('Script'), { target: { value: 'noter' } });
+		// `seule` is reserved for the noter matrix: no style select on this script.
+		expect(screen.queryByLabelText('Jeu')).toBeNull();
 		await fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
 		await waitFor(() => expect(screen.getByText('Annuler la prise')).toBeTruthy());
 		expect(fake.begun).toBe(true);
@@ -201,14 +207,16 @@ describe('/dev/corpus page', () => {
 
 		const json = files.find((f) => f.name.endsWith('.json'));
 		expect(json).toBeTruthy();
-		expect(json!.name).toMatch(/^noter_e_plaque_di_\d{8}-\d{6}\.json$/);
+		// v1 naming: `<takeKey>_<YYYYMMDD-HHMMSS>`, and the noter key carries `seule` —
+		// the style the matrix alone plays (`noter_<corde>_seule_<entrée>`).
+		expect(json!.name).toMatch(/^noter_e_seule_di_\d{8}-\d{6}\.json$/);
 		expect(files.some((f) => f.name === json!.name.replace(/\.json$/, '.wav'))).toBe(true);
 
 		const take = JSON.parse(json!.data as string) as Record<string, unknown>;
 		expect(take.format).toBe(CORPUS_FORMAT);
 		expect(take.version).toBe(CORPUS_VERSION);
 		expect(take.script).toBe('noter');
-		expect(take.style).toBe('plaque');
+		expect(take.style).toBe('seule');
 		expect(take.guitar).toBe('Strat');
 		expect(take.triad).toBe(null);
 		const events = take.events as { index: number; ok: boolean }[];

@@ -67,6 +67,8 @@
 
 	const TRIAD_SCRIPTS = SCRIPTS.filter((s) => s !== 'noter');
 	const STRINGS: readonly StringNumber[] = [1, 2, 3, 4, 5, 6];
+	/** The styles of the chord scripts; `seule` is reserved for the `noter` matrix. */
+	const CHORD_STYLES = STYLES.filter((st) => st !== 'seule');
 
 	interface DirectoryHandle {
 		name: string;
@@ -114,6 +116,8 @@
 	let stopTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const triad = $derived<Triad>(PROTOCOL_TRIADS[triadIndex]);
+	/** The style the take is filed under: the `noter` matrix always plays `seule`. */
+	const takeStyle = $derived<Style>(script === 'noter' ? 'seule' : style);
 	/** Free text, mandatory: never empty nor the « — » placeholder. */
 	const guitarValid = $derived(guitar.trim() !== '' && guitar.trim() !== '—');
 
@@ -266,7 +270,7 @@
 			const firstBeatSec = firstBeatTime - capture.startTime;
 			const recordedAt = new Date();
 			const subject = subjectOf(script);
-			const key = takeKey(script, subject, style, inputKind);
+			const key = takeKey(script, subject, takeStyle, inputKind);
 			const take: TakeFile = {
 				format: CORPUS_FORMAT,
 				version: CORPUS_VERSION,
@@ -274,7 +278,7 @@
 				key,
 				recordedAt: recordedAt.toISOString(),
 				script,
-				style,
+				style: takeStyle,
 				triad: script === 'noter' ? null : triadName(triad),
 				grid: null,
 				input: {
@@ -469,14 +473,18 @@
 					</select>
 				</label>
 			{/if}
-			<label class="row">
-				<span>Jeu</span>
-				<select bind:value={style}>
-					{#each STYLES as st (st)}
-						<option value={st}>{STYLE_LABEL[st]}</option>
-					{/each}
-				</select>
-			</label>
+			{#if script !== 'noter'}
+				<label class="row">
+					<span>Jeu</span>
+					<select bind:value={style}>
+						{#each CHORD_STYLES as st (st)}
+							<option value={st}>{STYLE_LABEL[st]}</option>
+						{/each}
+					</select>
+				</label>
+			{:else}
+				<p class="meta">Jeu : {STYLE_LABEL.seule} (réservé à la matrice de notes).</p>
+			{/if}
 			<button type="button" class="primary" onclick={record} disabled={!opened || !guitarValid}>
 				Enregistrer
 			</button>
@@ -495,7 +503,7 @@
 						<tr>
 							<th></th>
 							{#each TRIAD_SCRIPTS as s (s)}
-								<th colspan="3">{SCRIPT_LABEL[s]}</th>
+								<th colspan="2">{SCRIPT_LABEL[s]}</th>
 							{/each}
 						</tr>
 					</thead>
@@ -504,7 +512,7 @@
 							<tr>
 								<th>{triadName(t)}</th>
 								{#each TRIAD_SCRIPTS as s (s)}
-									{#each STYLES as st (st)}
+									{#each CHORD_STYLES as st (st)}
 										<td>
 											<button
 												type="button"
@@ -524,20 +532,18 @@
 						<tr>
 							<th>{SCRIPT_LABEL.noter}</th>
 							{#each STRINGS as n (n)}
-								{#each STYLES as st (st)}
-									<td>
-										<button
-											type="button"
-											class="cell"
-											class:done={countOf('noter', subjectKey('noter', { string: n }), st) > 0}
-											title={takeKey('noter', subjectKey('noter', { string: n }), st, inputKind)}
-											onclick={() => select('noter', subjectKey('noter', { string: n }), st)}
-										>
-											{STYLE_LABEL[st].slice(0, 3)}
-											{countOf('noter', subjectKey('noter', { string: n }), st)}
-										</button>
-									</td>
-								{/each}
+								<td>
+									<button
+										type="button"
+										class="cell"
+										class:done={countOf('noter', subjectKey('noter', { string: n }), 'seule') > 0}
+										title={takeKey('noter', subjectKey('noter', { string: n }), 'seule', inputKind)}
+										onclick={() => select('noter', subjectKey('noter', { string: n }), 'seule')}
+									>
+										{STYLE_LABEL.seule.slice(0, 3)}
+										{countOf('noter', subjectKey('noter', { string: n }), 'seule')}
+									</button>
+								</td>
 							{/each}
 						</tr>
 					</tbody>
@@ -547,7 +553,7 @@
 	{:else if phase === 'recording' && plan}
 		<section class="stage">
 			<p class="meta">
-				{SCRIPT_LABEL[script]} · {STYLE_LABEL[style]} · {tempoBpm} bpm
+				{SCRIPT_LABEL[script]} · {STYLE_LABEL[takeStyle]} · {tempoBpm} bpm
 			</p>
 			{#if playBeat < 0}
 				<p class="count">Décompte {beat >= 0 ? COUNT_IN_BEATS - beat : ''}</p>
@@ -581,7 +587,7 @@
 						<label>
 							<input type="checkbox" checked={event.ok} onchange={() => toggle(event)} />
 							{event.kind === 'root'
-								? `${event.voicing.root} seule (${noteName(event.note?.midi ?? 0)})`
+								? `${event.voicing.root} seule (${event.note ? noteName(event.note.midi) : '—'})`
 								: `${event.voicing.chord} · fondamentale sur ${stringLabel(event.voicing.rootString as GbeString)}`}
 							{#if event.voicing.frets.length === 3}
 								— sol {event.voicing.frets[0]} · si {event.voicing.frets[1]} · mi
