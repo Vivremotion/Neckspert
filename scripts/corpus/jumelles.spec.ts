@@ -109,7 +109,13 @@ function writeRealTake(dir: string, id: string, guitar: string, inputKind: strin
 		script: 'relier',
 		style: 'plaque',
 		guitar,
-		input: { kind: inputKind, deviceLabel: 'test', sampleRate: RATE, builtInGain: 1.5, channelCount: 2 },
+		input: {
+			kind: inputKind,
+			deviceLabel: 'test',
+			sampleRate: RATE,
+			builtInGain: 1.5,
+			channelCount: 2
+		},
 		tempoBpm: 120,
 		beatsPerBar: 4,
 		countInBeats: 4,

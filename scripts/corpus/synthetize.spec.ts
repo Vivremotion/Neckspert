@@ -112,7 +112,13 @@ function fakeTake(style: 'plaque' | 'arpege', events: TakeEvent[], id = 'relier_
 			script: 'relier',
 			style,
 			guitar: '—',
-			input: { kind: 'di', deviceLabel: 'test', sampleRate: RATE, builtInGain: 1.5, channelCount: 2 },
+			input: {
+				kind: 'di',
+				deviceLabel: 'test',
+				sampleRate: RATE,
+				builtInGain: 1.5,
+				channelCount: 2
+			},
 			tempoBpm: 120,
 			countInBeats: 4,
 			latencyMs: null,
