@@ -26,7 +26,7 @@ import {
 	hopSizeFor
 } from './constants';
 import { magnitudeSpectrum } from '../spectral/fft';
-import { judgeWindow, outOfRange } from './judge';
+import { judgeFrames, judgeWindow, outOfRange } from './judge';
 import { binHz, hannWindow, maxPool, medianPool, spectralFlatness } from './spectrum';
 import { DEFAULT_VARIANT, type JudgeVariant } from './variants';
 
@@ -38,7 +38,7 @@ export interface KeptSpectrum {
 }
 
 /**
- * A reading's peak-held spectrum, handed to the optional `onPooled` hook. The offline derivation
+ * A reading's spectrum(s), handed to the optional `onPooled` hook. The offline derivation
  * (harness, `scripts/corpus/derive.ts`) re-judges these spectra at any variant instead of
  * replaying the take per candidate profile; the hook is absent by default and then costs nothing.
  */
@@ -47,8 +47,18 @@ export interface PooledReading {
 	attack: number;
 	/** The reading's span since the attack, ms — as on the report it accompanies. */
 	windowMs: number;
-	/** The window's peak-held spectrum (a copy; the window keeps pooling into its own). */
+	/**
+	 * The window's peak-held spectrum (a copy; the window keeps pooling into its own). Under
+	 * `'per-frame'` no single spectrum was judged — the frames were, one by one — so this is
+	 * the window's max pool, labeled as such, and the frames judged are on `frames`.
+	 */
 	pooled: Float64Array;
+	/**
+	 * The window's frames whole (copies), when the policy is `'per-frame'`: judging them one by
+	 * one and medianing the scores per candidate is what the reading decided on, and no single
+	 * spectrum holds it. Absent under the policies that judge a pooled spectrum.
+	 */
+	frames?: readonly Float64Array[];
 }
 
 /** Significant digits kept for each journaled magnitude. */
@@ -71,7 +81,8 @@ interface OpenWindow {
 	pooled: Float64Array | null;
 	/**
 	 * The spectra pooled so far, whole, when the policy needs them again (the median recomputes
-	 * the pool from them); empty under the policies that pool a frame as it comes.
+	 * the pool from them, `'per-frame'` judges them one by one); empty under `'max'` and
+	 * `'flatness'`, which pool a frame as it comes.
 	 */
 	frames: Float64Array[];
 	/** Length of the next reading due, ms. */
@@ -123,22 +134,20 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 			/**
 			 * How a window pools the spectra since its attack: `'max'` keeps each bin's peak (the
 			 * default), `'median'` the per-bin median over the frames, `'flatness'` the max over
-			 * the frames flatter than FLATNESS_GATE. `'per-frame'` judges each frame on its own —
-			 * not implemented yet.
+			 * the frames flatter than FLATNESS_GATE, `'per-frame'` judges each frame on its own —
+			 * a candidate scores the median of its per-frame scores, silent frames (no energy
+			 * over the bins the judge keeps) left out of it.
 			 */
 			pooling?: Pooling;
 			/** The first reading's length in ms, earlier than FIRST_READING_MS when set so. */
 			firstReadingMs?: number;
 			/** Gets each expectation and each report whole, with its spectrum, when enabled. */
 			diagnostics?: DiagnosticSink;
-			/** Gets each reading's peak-held spectrum, when the offline derivation replays once. */
+			/** Gets each reading's spectrum(s), when the offline derivation replays once. */
 			onPooled?: (reading: PooledReading) => void;
 		} = {}
 	) {
 		this.pooling = options.pooling ?? 'max';
-		if (this.pooling === 'per-frame') {
-			throw new RangeError('pooling: per-frame is not implemented yet');
-		}
 		this.firstReadingMs = options.firstReadingMs ?? FIRST_READING_MS;
 		this.diagnostics = options.diagnostics;
 		this.onPooled = options.onPooled;
@@ -270,12 +279,24 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 		if (!expectation || !pooled) return false;
 		const journal = this.diagnostics?.enabled ? this.diagnostics : null;
 		const started = journal ? performance.now() : 0;
+		// Under 'per-frame' the frames are judged one by one and the scores medianed per
+		// candidate, before the decision rule reads them; the other policies judge the pool.
+		const perFrame = this.pooling === 'per-frame';
 		const variants = this.variants.map((variant) =>
-			judgeWindow(pooled, this.rate, expectation.candidates, variant)
+			perFrame
+				? judgeFrames(w.frames, this.rate, expectation.candidates, variant)
+				: judgeWindow(pooled, this.rate, expectation.candidates, variant)
 		);
 		const judgeMs = journal ? performance.now() - started : 0;
 		const decided = variants.find((v) => v.id === this.active)?.decided ?? null;
-		this.onPooled?.({ attack: w.attack, windowMs, pooled: new Float64Array(pooled) });
+		this.onPooled?.({
+			attack: w.attack,
+			windowMs,
+			pooled: new Float64Array(pooled),
+			// No single spectrum was judged under 'per-frame': the frames were, so they go along,
+			// and `pooled` carries the window's max pool for the journal's usual shape.
+			...(perFrame ? { frames: w.frames.map((frame) => new Float64Array(frame)) } : {})
+		});
 		w.sameCount = decided !== null && decided === w.decided ? w.sameCount + 1 : 1;
 		w.decided = decided;
 		const final =
@@ -311,6 +332,13 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 				w.frames.push(spectrum.magnitudes);
 				w.pooled = medianPool(w.frames);
 				continue;
+			}
+			if (this.pooling === 'per-frame') {
+				// The window keeps every frame: each reading judges them one by one and medians
+				// the scores per candidate. The max pool still accumulates, for the journal and
+				// `onPooled` to carry a spectrum of the usual shape, and as the marker that the
+				// window has something to read.
+				w.frames.push(spectrum.magnitudes);
 			}
 			if (
 				this.pooling === 'flatness' &&

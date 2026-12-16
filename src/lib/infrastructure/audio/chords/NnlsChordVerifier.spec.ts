@@ -11,6 +11,7 @@ import {
 	SPECTRUM_KEEP_MIN_HZ
 } from './constants';
 import { NnlsChordVerifier, type PooledReading } from './NnlsChordVerifier';
+import { judgeFrames, judgeWindow, medianScoresOf } from './judge';
 import { DEFAULT_VARIANT } from './variants';
 import { FakeFrameSource } from './testing/frames';
 import { dCandidates, synthChordSignal } from './testing/synthChord';
@@ -351,12 +352,145 @@ describe('NnlsChordVerifier', () => {
 			}
 			expect(flatness.reports.at(-1)?.decided).toBe('2,3,2');
 		});
+	});
 
-		it('rejects a per-frame policy until the per-frame fit arrives', () => {
-			const source = new FakeFrameSource(48000, chordWithTransient());
-			expect(() => new NnlsChordVerifier(source, new FakeAttackDetector(), { pooling: 'per-frame' })).toThrow(
-				RangeError
+	describe("the 'per-frame' policy", () => {
+		/** A chord, plus 60 ms of loud broadband noise just after its attack: the pick's transient. */
+		function chordWithHeavyTransient(): Float32Array {
+			const sampleRate = 48000;
+			const signal = synthChordSignal(D_232, sampleRate, { durationS: 3.6, attackS: 1.0 });
+			let state = 99;
+			for (let i = Math.floor(1.05 * sampleRate); i < Math.floor(1.11 * sampleRate); i++) {
+				state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+				signal[i] += ((state / 2 ** 32) * 2 - 1) * 2.0;
+			}
+			return signal;
+		}
+
+		/**
+		 * Reads the heavy-transient chord under `pooling`: one attack, told as the sensor does, and
+		 * every reading's spectrum(s) as handed to `onPooled`. The expected candidate is the true
+		 * one, so a policy that keeps the transient out of the fit decides it at once.
+		 */
+		function readingsOf(pooling: 'max' | 'per-frame') {
+			const source = new FakeFrameSource(48000, chordWithHeavyTransient());
+			const attacks = new FakeAttackDetector();
+			const pooleds: PooledReading[] = [];
+			const verifier = new NnlsChordVerifier(source, attacks, {
+				pooling,
+				onPooled: (reading) => pooleds.push(reading)
+			});
+			const reports: ChordReport[] = [];
+			verifier.onReport((report) => reports.push(report));
+			verifier.expect(expectation(0.9, ['2,3,2']));
+			source.playUntil(1.0 + ATTACK_NOTICE_S);
+			attacks.emit({ time: 1.003, strength: 1 });
+			source.playUntil();
+			return { pooleds, reports };
+		}
+
+		it('judges each frame and decides the expected chord where the pooled max keeps the transient', () => {
+			// The transient spans 60 of the first reading's ~400 ms: minority frames, but every bin
+			// they touch sits at the transient's level in the max pool, and the fit finds nothing.
+			const max = readingsOf('max');
+			expect(max.reports.map((r) => [r.windowMs, r.final, r.decided])).toEqual([
+				[250, false, null],
+				[300, false, null],
+				[400, false, null],
+				[500, false, null],
+				[600, false, null],
+				[700, false, null],
+				[800, false, null],
+				[900, false, null],
+				[1000, true, null]
+			]);
+			// Judged per frame, the transient's frames are minority: the median reads the tenue.
+			const perFrame = readingsOf('per-frame');
+			expect(perFrame.reports).toEqual([
+				expect.objectContaining({ windowMs: 250, final: true, decided: '2,3,2' })
+			]);
+		});
+
+		it('aggregates the exact median of the per-frame scores', () => {
+			const { pooleds, reports } = readingsOf('per-frame');
+			const reading = pooleds.find((p) => p.windowMs === 250)!;
+			const report = reports.find((r) => r.windowMs === 250)!;
+			const frames = reading.frames!;
+			expect(frames.length).toBeGreaterThan(1);
+			// The reported scores are the per-candidate median over the frames judged one by one.
+			const perCandidate: Record<string, number[]> = {};
+			for (const scores of frames.map(
+				(frame) => judgeWindow(frame, 48000, dCandidates(), DEFAULT_VARIANT).scores
+			)) {
+				for (const [id, score] of Object.entries(scores)) {
+					(perCandidate[id] ??= []).push(score);
+				}
+			}
+			const expectedScores = Object.fromEntries(
+				Object.entries(perCandidate).map(([id, values]) => {
+					const sorted = [...values].sort((a, b) => a - b);
+					const mid = sorted.length >> 1;
+					const median =
+						sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+				// The judge keeps its scores to 4 decimals; the median of two of them can land on a
+				// half, kept as the rule keeps a score: rounded there.
+					return [id, Math.round(median * 10000) / 10000];
+				})
 			);
+			expect(report.variants[0].scores).toEqual(expectedScores);
+			// And that median is what decided, not the max pool `onPooled` exposes for the journal.
+			const judged = judgeFrames(frames, 48000, dCandidates(), DEFAULT_VARIANT);
+			expect(judged.decided).toBe('2,3,2');
+			expect(report.variants[0].decided).toBe(judged.decided);
+			expect(judgeWindow(reading.pooled, 48000, dCandidates(), DEFAULT_VARIANT).decided).toBeNull();
+		});
+
+		it('leaves a silent frame out of the median', () => {
+			const { pooleds } = readingsOf('per-frame');
+			const frames = pooleds.find((p) => p.windowMs === 250)!.frames!;
+			const withSilent = [...frames.slice(0, 3), new Float64Array(frames[0].length), ...frames.slice(3)];
+			const without = judgeFrames(frames, 48000, dCandidates(), DEFAULT_VARIANT);
+			const judged = judgeFrames(withSilent, 48000, dCandidates(), DEFAULT_VARIANT);
+			expect(judged.scores).toEqual(without.scores);
+			expect(judged.decided).toBe(without.decided);
+		});
+
+		it('decides nothing on a window of only silent frames, without NaN', () => {
+			const { pooleds } = readingsOf('per-frame');
+			const length = pooleds.find((p) => p.windowMs === 250)!.frames![0].length;
+			const judged = judgeFrames(
+				[new Float64Array(length), new Float64Array(length)],
+				48000,
+				dCandidates(),
+				DEFAULT_VARIANT
+			);
+			expect(judged.decided).toBeNull();
+			expect(Object.values(judged.scores).some((score) => Number.isNaN(score))).toBe(false);
+		});
+
+		it('judges a single-frame window as that frame, no NaN', () => {
+			const { pooleds } = readingsOf('per-frame');
+			const frame = pooleds.find((p) => p.windowMs === 250)!.frames![0];
+			const single = judgeFrames([frame], 48000, dCandidates(), DEFAULT_VARIANT);
+			const direct = judgeWindow(frame, 48000, dCandidates(), DEFAULT_VARIANT);
+			expect(single.scores).toEqual(direct.scores);
+			expect(single.decided).toBe(direct.decided);
+			const silent = judgeFrames([new Float64Array(frame.length)], 48000, dCandidates(), DEFAULT_VARIANT);
+			expect(silent.decided).toBeNull();
+			expect(Object.values(silent.scores).some((score) => Number.isNaN(score))).toBe(false);
+		});
+
+		it('medians the per-frame scores on a case computable by hand', () => {
+			expect(medianScoresOf([{ a: 0.1, b: 0.9 }, { a: 0.5, b: 0.5 }, { a: 0.3, b: 0.7 }])).toEqual({
+				a: 0.3,
+				b: 0.7
+			});
+			// Even count: the mean of the two middles.
+			expect(medianScoresOf([{ a: 0.2 }, { a: 0.5 }])).toEqual({ a: 0.35 });
+			// A single frame: the median is that frame.
+			expect(medianScoresOf([{ a: 0.42 }])).toEqual({ a: 0.42 });
+			// No usable frame: an empty score record, nothing to decide on.
+			expect(medianScoresOf([])).toEqual({});
 		});
 	});
 

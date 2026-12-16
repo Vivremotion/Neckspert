@@ -87,11 +87,67 @@ export function judgeWindow(
 		scores[candidate.id] = round(explained * Math.min(1, presence / PRESENCE_RATIO));
 	}
 
+	return { id: variant.id, decided: decidedOf(scores, variant), scores };
+}
+
+/** The best candidate when it reaches the threshold and leads the next by the margin, else null. */
+function decidedOf(scores: Record<string, number>, variant: JudgeVariant): string | null {
 	const ranked = Object.entries(scores).sort(([, a], [, b]) => b - a);
 	const [best, second] = ranked;
-	const decided =
-		best && best[1] >= variant.threshold && best[1] - (second?.[1] ?? 0) >= variant.margin
-			? best[0]
-			: null;
-	return { id: variant.id, decided, scores };
+	return best && best[1] >= variant.threshold && best[1] - (second?.[1] ?? 0) >= variant.margin
+		? best[0]
+		: null;
+}
+
+/**
+ * The median of each candidate's scores over the frames judged one by one: a transient louder
+ * than the tenue distorts only the few frames it spans, so it is minority and drops out of the
+ * median. `medianScoresOf` is exported for the tests; `judgeFrames` is what the verifier reads
+ * a `'per-frame'` window with. A frame silent to the judge scores nothing by construction — it
+ * would only drag the median down, so it does not count in it.
+ */
+export function medianScoresOf(perFrameScores: readonly Record<string, number>[]): Record<string, number> {
+	const scores: Record<string, number> = {};
+	const ids = new Set(perFrameScores.flatMap((frameScores) => Object.keys(frameScores)));
+	for (const id of ids) {
+		const sorted = perFrameScores
+			.map((frameScores) => frameScores[id] ?? 0)
+			.sort((a, b) => a - b);
+		const mid = sorted.length >> 1;
+		scores[id] = round(
+			sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+		);
+	}
+	return scores;
+}
+
+/** Whether a frame is silent to the judge: no energy at all over the bins it keeps. */
+function silentToJudge(pooled: Float64Array, sampleRate: number): boolean {
+	const bins = pooled.length;
+	const binHz = sampleRate / (2 * bins);
+	const k0 = Math.ceil(MIN_HZ / binHz);
+	const k1 = Math.min(bins, Math.floor(COMB_MAX_HZ / binHz));
+	for (let k = k0; k < k1; k++) if (pooled[k] > 0) return false;
+	return true;
+}
+
+/**
+ * Judges each frame of a `'per-frame'` window on its own and medians the scores per candidate
+ * (`decideAt`'s rule, applied after the aggregation, as ever): a silent frame — no energy over
+ * the bins the judge keeps — does not count in the median, and a window without one usable frame
+ * scores an empty record and decides nothing, without NaN.
+ */
+export function judgeFrames(
+	frames: readonly Float64Array[],
+	sampleRate: number,
+	candidates: readonly ChordCandidate[],
+	variant: JudgeVariant
+): ChordVariantReport {
+	const perFrameScores: Record<string, number>[] = [];
+	for (const frame of frames) {
+		if (silentToJudge(frame, sampleRate)) continue;
+		perFrameScores.push(judgeWindow(frame, sampleRate, candidates, variant).scores);
+	}
+	const scores = medianScoresOf(perFrameScores);
+	return { id: variant.id, decided: decidedOf(scores, variant), scores };
 }
