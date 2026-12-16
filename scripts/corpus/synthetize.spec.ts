@@ -85,6 +85,26 @@ function chordEvent(index: number, timeSec: number, midi: number[], ok = true): 
 	};
 }
 
+/** A lone-note event, as ancrer and noter takes record roots. */
+function rootEvent(
+	index: number,
+	timeSec: number,
+	midi: number,
+	string: string | number
+): TakeEvent {
+	return {
+		index,
+		kind: 'root',
+		voicing: { chord: 'A', root: 'A', quality: 'major', rootString: 'G', frets: [0], midi: [midi] },
+		note: { string, fret: 0, midi },
+		previous: null,
+		ringing: 'none',
+		beat: 4 + index,
+		timeSec,
+		ok: true
+	};
+}
+
 function fakeTake(style: 'plaque' | 'arpege', events: TakeEvent[], id = 'relier_test'): LoadedTake {
 	return {
 		meta: {
@@ -305,6 +325,44 @@ describe('superpose', () => {
 			RATE
 		);
 		expect(Math.abs(freq - FREQ_BY_MIDI[57])).toBeLessThan(11);
+	});
+
+	it('(i) same-midi samples are picked by the voicing’s positional string, not by pool order', () => {
+		// Two samples of the same midi 57 (A3) on different strings, at very different levels:
+		// whichever the lookup prefers shows in the placed level, the other stays out. Same
+		// seed everywhere, so the placed rms windows line up exactly.
+		const loud = fakeNote(57, 5, { amplitude: 0.9 });
+		const quiet = fakeNote(57, 3, { amplitude: 0.1 });
+		const placedRms = (notesPool: NoteSample[], event: TakeEvent): number =>
+			rmsOf(superpose(fakeTake('plaque', [event]), notesPool, { seed: 1 }), RATE, 1.05, 1.15);
+
+		// A chord voicing carries G/B/E string names positionally — position 0 is the G
+		// string (3): the quiet string-3 sample must win over the loud string-5 one.
+		const chord = chordEvent(0, 1.0, [57]);
+		const onlyLoud = placedRms([loud], chord);
+		const onlyQuiet = placedRms([quiet], chord);
+		const chordRms = placedRms([loud, quiet], chord);
+		expect(onlyLoud).toBeGreaterThan(4 * onlyQuiet);
+		expect(Math.abs(chordRms - onlyQuiet)).toBeLessThan(0.1 * Math.abs(onlyLoud - onlyQuiet));
+
+		// A root event carries its lone note's string as a G/B/E name: 'B' is string 2, so
+		// the string-2 sample wins even though the string-3 one is louder.
+		const byName = rootEvent(0, 1.0, 57, 'B');
+		const loudOn3 = fakeNote(57, 3, { amplitude: 0.9 });
+		const quietOn2 = fakeNote(57, 2, { amplitude: 0.1 });
+		const namedRms = placedRms([loudOn3, quietOn2], byName);
+		const loudNamed = placedRms([loudOn3], byName);
+		const quietNamed = placedRms([quietOn2], byName);
+		expect(Math.abs(namedRms - quietNamed)).toBeLessThan(
+			0.1 * Math.abs(loudNamed - quietNamed)
+		);
+
+		// The numeric string of the matrix takes keeps working: 3 prefers the string-3 sample.
+		const byNumber = rootEvent(0, 1.0, 57, 3);
+		const numericRms = placedRms([loudOn3, quietOn2], byNumber);
+		expect(Math.abs(numericRms - loudNamed)).toBeLessThan(
+			0.1 * Math.abs(loudNamed - quietNamed)
+		);
 	});
 });
 

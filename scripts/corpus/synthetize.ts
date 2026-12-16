@@ -18,6 +18,7 @@ import {
 	type Style,
 	type TakeFile
 } from '../../src/lib/corpus/takes.ts';
+import { GBE_STRINGS } from '../../src/lib/corpus/triads.ts';
 import type { LoadedTake, TakeEvent } from './loadTake.ts';
 import type { NoteSample } from './notes.ts';
 import { writeWav } from './wavWrite.ts';
@@ -82,16 +83,32 @@ function durationSecOf(realTake: LoadedTake): number {
 }
 
 /**
- * The string a voicing note prefers its matrix sample on: the event's lone note when it is the
- * one missing (a `noter`-style root event), else the voicing's root string when the midi is the
- * root's. Chord upper voices carry no string, so they fall back to same-midi-alone.
+ * The string a voicing note prefers its matrix sample on. A root event carries its lone note's
+ * string — a number for the matrix, a G/B/E name for ancrer. A chord voicing carries G/B/E
+ * string NAMES positionally (midi[0]→G, midi[1]→B, midi[2]→E), so each position's sample is
+ * preferred on that voicing's own string; a same-midi root falls back to the voicing's root
+ * string. G→3, B→2, E→1 — the StringNumbers of the G, B and E strings.
  */
-function preferredStringOf(event: TakeEvent, midi: number): number | null {
-	if (event.note && event.note.midi === midi && typeof event.note.string === 'number') {
-		return event.note.string;
+const GBE_STRING_NUMBER: Record<string, number> = { G: 3, B: 2, E: 1 };
+
+function stringNumberOf(value: string | number): number | null {
+	if (typeof value === 'number') return Number.isInteger(value) && value >= 1 && value <= 6 ? value : null;
+	return GBE_STRING_NUMBER[value] ?? null;
+}
+
+function preferredStringOf(event: TakeEvent, midi: number, position: number): number | null {
+	// A root event's lone note: the string it names, whichever way the corpus wrote it.
+	if (event.kind === 'root' && event.note && event.note.midi === midi) {
+		const preferred = stringNumberOf(event.note.string);
+		if (preferred !== null) return preferred;
 	}
-	if (event.voicing.midi[0] === midi && typeof event.voicing.rootString === 'number') {
-		return event.voicing.rootString;
+	// A chord voicing's per-position strings: midi[k] sounds on the k-th G/B/E string.
+	const positional = stringNumberOf(GBE_STRINGS[position] ?? '');
+	if (positional !== null) return positional;
+	// A same-midi root of the voicing, when the root string is usable.
+	if (event.voicing.midi[0] === midi) {
+		const preferred = stringNumberOf(event.voicing.rootString);
+		if (preferred !== null) return preferred;
 	}
 	return null;
 }
@@ -173,7 +190,7 @@ export function superpose(
 		const limit = next ? next.timeSec - GUARD_MS / 1000 : Infinity;
 		for (let k = 0; k < event.voicing.midi.length; k++) {
 			const midi = event.voicing.midi[k];
-			const note = lookupNote(realTake, notes, midi, preferredStringOf(event, midi));
+			const note = lookupNote(realTake, notes, midi, preferredStringOf(event, midi, k));
 			const jitter = (rand() * 2 - 1) * (JITTER_MS / 1000);
 			const gain = rmsPool[Math.floor(rand() * rmsPool.length)];
 			const attackSec = Math.min(event.timeSec + jitter + (arpege ? k * beatSec : 0), limit);
