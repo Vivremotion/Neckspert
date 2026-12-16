@@ -686,7 +686,7 @@ function t8Section(input: {
 	report.push('#### Les marges le long du run (ordre du corpus, deux moitiés)');
 	report.push('');
 	report.push(
-		'La comparaison des moitiés dit si la confiance s\u2019améliore le long des prises ; la colonne « max » montre les pics de dispersion (la plus grande marge isolée de la moitié).'
+		'La comparaison des moitiés brutes est **confondue par la composition** : les noms de fichiers trient le corpus par exercice (`ancrer_*` → `banc_*` → `relier_*`), donc la première moitié des événements est presque exclusivement `ancrer` + `banc` et la seconde presque exclusivement `relier` — les moitiés diffèrent de composition, pas seulement de position dans le temps. Les chiffres ci-dessous mesurent donc l\u2019ordre des conditions, pas une évolution de la confiance au fil des prises ; lire une « amélioration » ou une « fatigue » demanderait un recalcul stratifié par condition (ou par date de prise). La colonne « max » montre les pics de dispersion (la plus grande marge isolée de la moitié).'
 	);
 	report.push('');
 	report.push('| configuration | moitié (événements) | événements jugés | absentes/fausses | marge médiane | p90 | max |');
@@ -702,7 +702,7 @@ function t8Section(input: {
 	report.push('#### Ce qu\u2019une politique aide et ce qu\u2019elle abîme (vs la référence, chacune à son point)');
 	report.push('');
 	report.push(
-		'Par accord : le TAR de la référence au sien contre celui de la politique au sien, et les retournements d\u2019événements — absent/faux → attendu (aidé) et attendu → absent/faux (abîmé). Les accords qui gagnent sous une politique et perdent sous une autre sont la lecture « aide certains, abîme d\u2019autres » demandée par l\u2019auteur.'
+		'Par accord : le TAR de la référence au sien contre celui de la politique au sien, et les retournements d\u2019événements — absent/faux → attendu (aidé) et attendu → absent/faux (abîmé). Caveat : la référence est `max@250 · 1/h` à son point dégénéré (TAR 0 %) — « 0 abîmé » y est donc mécanique (rien ne peut être pire que le silence) et ne dit rien de politique à politique ; la lecture « aide certains, abîme d\u2019autres » **entre politiques candidates** se fait en comparant leurs tables TAR/deltas ci-dessus (p. ex. median vs max du per-frame à 200 ms), pas dans cette colonne.'
 	);
 	report.push('');
 	for (const row of input.rows) {
