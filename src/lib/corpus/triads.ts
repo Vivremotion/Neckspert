@@ -47,7 +47,7 @@ const PITCH_CLASS: Record<string, number> = {
 const NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 
 /** Class content, then the triads of « I Only Have Eyes for You », lines 1–2. */
-export const SPIKE_TRIADS: readonly Triad[] = [
+export const PROTOCOL_TRIADS: readonly Triad[] = [
 	{ root: 'D', quality: 'major' },
 	{ root: 'A', quality: 'major' },
 	{ root: 'F#', quality: 'minor' },

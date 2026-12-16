@@ -11,35 +11,58 @@ import {
 	type Triad,
 	type Voicing
 } from './triads.ts';
+import { STANDARD_TUNING, pitchOfMidi, type StringNumber } from '../domain/music/index.ts';
 
-export type Script = 'ancrer' | 'relier';
-export type Style = 'plaque' | 'arpege';
+export type Script = 'ancrer' | 'relier' | 'noter';
+export type Style = 'plaque' | 'arpege' | 'seule';
 export type InputKind = 'di' | 'micro';
 /** What still sounds when the event is played. */
 export type Ringing = 'none' | 'root' | 'chord';
 
-export const SCRIPTS: readonly Script[] = ['relier', 'ancrer'];
-export const STYLES: readonly Style[] = ['plaque', 'arpege'];
+export const SCRIPTS: readonly Script[] = ['relier', 'ancrer', 'noter'];
+export const STYLES: readonly Style[] = ['plaque', 'arpege', 'seule'];
 
 export const SCRIPT_LABEL: Record<Script, string> = {
 	ancrer: 'Ancrer la fondamentale',
-	relier: 'Relier les formes'
+	relier: 'Relier les formes',
+	noter: 'Matrice de notes'
 };
 
 export const STYLE_LABEL: Record<Style, string> = {
 	plaque: 'plaqué',
-	arpege: 'arpégé'
+	arpege: 'arpégé',
+	seule: 'notes seules'
 };
 
 export const BEATS_PER_BAR = 4;
 export const COUNT_IN_BEATS = 4;
 
+/** Frets 0–15: the whole useful range of the judge, one bar each in the `noter` script. */
+export const MATRIX_FRETS = 16;
+
+/** What a script plays: a triad ('ancrer', 'relier') or one string ('noter'). */
+export interface Subject {
+	triad?: Triad;
+	/** Guitar string number, 1 = high e … 6 = low E. */
+	string?: StringNumber;
+}
+
+/** The single-note voicing of a `noter` event: the note alone, on its string. */
+export interface LoneVoicing {
+	chord: string;
+	root: string;
+	quality: 'major';
+	rootString: StringNumber;
+	frets: [number];
+	midi: [number];
+}
+
 export interface PlannedEvent {
 	/** Beat index from the end of the count-in. */
 	beat: number;
 	kind: 'chord' | 'root';
-	voicing: Voicing;
-	previous: Voicing | null;
+	voicing: Voicing | LoneVoicing;
+	previous: Voicing | LoneVoicing | null;
 	ringing: Ringing;
 }
 
@@ -73,10 +96,48 @@ function chordPerBar(voicings: Voicing[]): Plan {
 	return { events, cues: [], beats: voicings.length * BEATS_PER_BAR };
 }
 
-export function planTake(script: Script, subject: { triad: Triad }): Plan {
-	if (script === 'relier') return chordPerBar(linkedShapes(subject.triad));
+function requireTriad(subject: Subject): Triad {
+	if (!subject.triad) throw new Error('This script needs a triad');
+	return subject.triad;
+}
+
+function requireString(subject: Subject): StringNumber {
+	if (!subject.string || STANDARD_TUNING[subject.string] === undefined) {
+		throw new Error('The noter script needs a string (1–6)');
+	}
+	return subject.string;
+}
+
+/** Every fret of one string, played alone: one note per bar, cases 0–15. */
+function noteMatrix(string: StringNumber): Plan {
+	const events: PlannedEvent[] = [];
+	for (let fret = 0; fret < MATRIX_FRETS; fret++) {
+		const midi = STANDARD_TUNING[string] + fret;
+		const name = pitchOfMidi(midi);
+		events.push({
+			beat: fret * BEATS_PER_BAR,
+			kind: 'root',
+			voicing: {
+				chord: name,
+				root: name,
+				quality: 'major',
+				rootString: string,
+				frets: [fret],
+				midi: [midi]
+			},
+			previous: null,
+			ringing: 'none'
+		});
+	}
+	return { events, cues: [], beats: MATRIX_FRETS * BEATS_PER_BAR };
+}
+
+export function planTake(script: Script, subject: Subject): Plan {
+	if (script === 'noter') return noteMatrix(requireString(subject));
+	const triad = requireTriad(subject);
+	if (script === 'relier') return chordPerBar(linkedShapes(triad));
 	// ancrer: root alone on beat 1, the chord (strummed or arpeggiated) on beat 3.
-	const shapes = voicingsOf(subject.triad);
+	const shapes = voicingsOf(triad);
 	const events: PlannedEvent[] = [];
 	shapes.forEach((voicing, i) => {
 		events.push({
@@ -102,6 +163,15 @@ export function takeKey(script: Script, subject: string, style: Style, input: In
 	return `${script}_${subject}_${style}_${input}`;
 }
 
+/** The subject part of the take key: the triad ('Fsm') or the string ('E'…'e'). */
+export function subjectKey(script: Script, subject: Subject): string {
+	if (script === 'noter') {
+		const labels: Record<StringNumber, string> = { 6: 'E', 5: 'A', 4: 'D', 3: 'G', 2: 'B', 1: 'e' };
+		return labels[requireString(subject)];
+	}
+	return triadKey(requireTriad(subject));
+}
+
 // ---- File format -------------------------------------------------------------
 
 export const CORPUS_FORMAT = 'neckspert-triads-corpus';
@@ -111,11 +181,12 @@ export interface VoicingRecord {
 	chord: string;
 	root: string;
 	quality: Triad['quality'];
-	rootString: GbeString;
-	/** G, B, E. */
-	frets: [number, number, number];
-	/** G, B, E. */
-	midi: [number, number, number];
+	/** The string carrying the root — a G-B-E string, or a string number for a lone note. */
+	rootString: GbeString | StringNumber;
+	/** G, B, E — or the lone note for a `noter` event. */
+	frets: [number, number, number] | [number];
+	/** G, B, E — or the lone note for a `noter` event. */
+	midi: [number, number, number] | [number];
 }
 
 export interface CorpusEvent {
@@ -124,7 +195,7 @@ export interface CorpusEvent {
 	/** The chord of the event; for 'root', the chord whose root is played alone. */
 	voicing: VoicingRecord;
 	/** For 'root': the single note played. */
-	note: { string: GbeString; fret: number; midi: number } | null;
+	note: { string: GbeString | StringNumber; fret: number; midi: number } | null;
 	previous: VoicingRecord | null;
 	ringing: Ringing;
 	/** Beat index from the first click (count-in included). */
@@ -145,6 +216,7 @@ export interface TakeFile {
 	style: Style;
 	/** Chord name of the take, or null. */
 	triad: string | null;
+	/** Chord names of the grid, or null — kept for v1 format compatibility, always null. */
 	grid: string[] | null;
 	input: {
 		kind: InputKind;
@@ -168,15 +240,35 @@ export interface TakeFile {
 	remark: string;
 }
 
-export function voicingRecord(voicing: Voicing): VoicingRecord {
+export function voicingRecord(voicing: Voicing | LoneVoicing): VoicingRecord {
+	if ('triad' in voicing) {
+		return {
+			chord: triadName(voicing.triad),
+			root: voicing.triad.root,
+			quality: voicing.triad.quality,
+			rootString: voicing.rootString,
+			frets: [...voicing.frets] as [number, number, number],
+			midi: [...voicing.midi] as [number, number, number]
+		};
+	}
 	return {
-		chord: triadName(voicing.triad),
-		root: voicing.triad.root,
-		quality: voicing.triad.quality,
+		chord: voicing.chord,
+		root: voicing.root,
+		quality: voicing.quality,
 		rootString: voicing.rootString,
-		frets: [...voicing.frets],
-		midi: [...voicing.midi]
+		frets: [voicing.frets[0]],
+		midi: [voicing.midi[0]]
 	};
+}
+
+/** The note played alone: the root of a voicing, or the lone note itself. */
+function loneNote(voicing: Voicing | LoneVoicing): {
+	string: GbeString | StringNumber;
+	fret: number;
+	midi: number;
+} {
+	if ('triad' in voicing) return rootNote(voicing);
+	return { string: voicing.rootString, fret: voicing.frets[0], midi: voicing.midi[0] };
 }
 
 export function corpusEvents(
@@ -186,12 +278,11 @@ export function corpusEvents(
 ): CorpusEvent[] {
 	return plan.events.map((event, index) => {
 		const beat = COUNT_IN_BEATS + event.beat;
-		const root = rootNote(event.voicing);
 		return {
 			index,
 			kind: event.kind,
 			voicing: voicingRecord(event.voicing),
-			note: event.kind === 'root' ? root : null,
+			note: event.kind === 'root' ? loneNote(event.voicing) : null,
 			previous: event.previous ? voicingRecord(event.previous) : null,
 			ringing: event.ringing,
 			beat,
