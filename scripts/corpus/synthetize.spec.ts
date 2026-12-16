@@ -92,7 +92,7 @@ function fakeTake(style: 'plaque' | 'arpege', events: TakeEvent[], id = 'relier_
 			script: 'relier',
 			style,
 			guitar: '—',
-			input: { kind: 'di', deviceLabel: 'test', sampleRate: RATE },
+			input: { kind: 'di', deviceLabel: 'test', sampleRate: RATE, builtInGain: 1.5, channelCount: 2 },
 			tempoBpm: 120,
 			countInBeats: 4,
 			latencyMs: null,
@@ -324,6 +324,9 @@ describe('synthetizeTake + writeTake', () => {
 		expect(file.style).toBe('plaque-synth');
 		expect(file.events).toEqual(take.events);
 		expect(take.events[1].ok).toBe(false);
+		// The input verbatim, builtInGain included: the judge applies it to every take, and a
+		// twin judged at another gain than its real twin would open a spurious twin gap.
+		expect(file.input).toEqual({ ...take.meta.input, builtInGain: 1.5, channelCount: 2 });
 		const buffer = superpose(take, notes, { seed: 5 });
 		writeTake(dir, file, buffer);
 		// The json is indented, and it is the json loadTake reads back.

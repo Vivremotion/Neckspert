@@ -109,7 +109,7 @@ function writeRealTake(dir: string, id: string, guitar: string, inputKind: strin
 		script: 'relier',
 		style: 'plaque',
 		guitar,
-		input: { kind: inputKind, deviceLabel: 'test', sampleRate: RATE },
+		input: { kind: inputKind, deviceLabel: 'test', sampleRate: RATE, builtInGain: 1.5, channelCount: 2 },
 		tempoBpm: 120,
 		beatsPerBar: 4,
 		countInBeats: 4,
@@ -150,6 +150,15 @@ describe('runJumelles', () => {
 		expect(twin.meta.latencyMs).toBe(real.meta.latencyMs);
 		expect(twin.meta.firstBeatSec).toBe(real.meta.firstBeatSec);
 		expect(twin.meta.tempoBpm).toBe(real.meta.tempoBpm);
+		// The input verbatim, builtInGain included: the judge applies it, and a twin judged
+		// at another gain than its real twin would open a spurious systematic twin gap.
+		expect(twin.meta.input).toEqual({
+			kind: 'di',
+			deviceLabel: 'test',
+			sampleRate: RATE,
+			builtInGain: 1.5,
+			channelCount: 2
+		});
 		// The wav is synthesized at the real take's duration (6 s) and rate.
 		expect(existsSync(twin.meta.wav)).toBe(true);
 		expect(readFileSync(twin.meta.wav).length).toBe(44 + 6 * RATE * 2);

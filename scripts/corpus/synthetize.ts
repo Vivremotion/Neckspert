@@ -201,7 +201,10 @@ export function synthetizeTake(
 		style: `${realTake.meta.style}-synth` as Style,
 		triad: null,
 		grid: null,
-		input: { ...realTake.meta.input, channelCount: 1, builtInGain: null } as TakeFile['input'],
+		// The input verbatim — builtInGain included: the harness judges a take at
+		// `builtInGain ?? 1`, and a twin judged at another gain than its real twin would
+		// open a spurious systematic twin gap.
+		input: { ...realTake.meta.input } as TakeFile['input'],
 		guitar: realTake.meta.guitar,
 		tempoBpm: realTake.meta.tempoBpm,
 		beatsPerBar: BEATS_PER_BAR,
