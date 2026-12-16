@@ -1,5 +1,12 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+	copyFileSync,
+	existsSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -109,6 +116,7 @@ describe('the offline evaluation over a mini corpus', () => {
 	let corpusDir: string;
 	let defaultOut: string;
 	let bothOut: string;
+	let bothSummary: ReturnType<typeof runEvaluate>;
 
 	beforeAll(() => {
 		corpusDir = mkdtempSync(join(tmpdir(), 'neckspert-mini-corpus-'));
@@ -167,7 +175,14 @@ describe('the offline evaluation over a mini corpus', () => {
 					{
 						index: 0,
 						kind: 'root' as const,
-						voicing: { chord: 'A', root: 'A', quality: 'major', rootString: 'G', frets: [2, 2, 0], midi: [57, 61, 64] },
+						voicing: {
+							chord: 'A',
+							root: 'A',
+							quality: 'major',
+							rootString: 'G',
+							frets: [2, 2, 0],
+							midi: [57, 61, 64]
+						},
 						note: { string: 'G', fret: 2, midi: 57 },
 						previous: null,
 						ringing: 'none',
@@ -209,7 +224,7 @@ describe('the offline evaluation over a mini corpus', () => {
 		defaultOut = mkdtempSync(join(tmpdir(), 'neckspert-mini-out-default-'));
 		bothOut = mkdtempSync(join(tmpdir(), 'neckspert-mini-out-both-'));
 		runEvaluate(corpusDir, defaultOut, { click: 'subtract', profile: 'default' });
-		runEvaluate(corpusDir, bothOut, { click: 'subtract', profile: 'both' });
+		bothSummary = runEvaluate(corpusDir, bothOut, { click: 'subtract', profile: 'both' });
 	});
 
 	interface CsvRow {
@@ -226,9 +241,7 @@ describe('the offline evaluation over a mini corpus', () => {
 
 	function readScores(outDir: string): CsvRow[] {
 		const lines = readFileSync(join(outDir, 'scores.csv'), 'utf8').trim().split('\n');
-		expect(lines[0]).toBe(
-			'takeId,eventIndex,condition,windowMs,threshold,margin,relation,pass'
-		);
+		expect(lines[0]).toBe('takeId,eventIndex,condition,windowMs,threshold,margin,relation,pass');
 		return lines.slice(1).map((line) => {
 			const [takeId, eventIndex, condition, windowMs, threshold, margin, relation, pass] =
 				line.split(',');
@@ -320,6 +333,69 @@ describe('the offline evaluation over a mini corpus', () => {
 		const otherRows = rows.filter((row) => row.takeId !== 'mini-measured-take');
 		expect(otherRows.length).toBeGreaterThan(0);
 		expect(otherRows.every((row) => row.pass === 'default')).toBe(true);
+	});
+
+	it('ne calibre pas le profil mesuré sur les prises synthétisées (style -synth)', () => {
+		// A twin of the ancrer root take (style `plaque-synth`, same guitar `test-pin`) carries a
+		// different signal (midi 69 instead of 57): if its root segments entered the measured
+		// profile, the real takes' judged rows would change. They must stay identical.
+		const twinDir = mkdtempSync(join(tmpdir(), 'neckspert-mini-corpus-twin-'));
+		for (const name of readdirSync(corpusDir)) {
+			copyFileSync(join(corpusDir, name), join(twinDir, name));
+		}
+		const twinWav = 'ancrer_root_twin.wav';
+		writeWav(join(twinDir, twinWav), synthChordSignal([69], 16000, { durationS: 1.5 }), 16000);
+		writeFileSync(
+			join(twinDir, 'ancrer_root_twin.json'),
+			takeJson(
+				{
+					format: 'neckspert-triads-corpus',
+					version: 1,
+					id: 'mini-ancrer-root_synth',
+					script: 'ancrer',
+					style: 'plaque-synth',
+					input: { kind: 'di', deviceLabel: 'test', sampleRate: 16000, builtInGain: 1 },
+					guitar: 'test-pin',
+					tempoBpm: 150,
+					countInBeats: 0,
+					latencyMs: null,
+					firstBeatSec: 0,
+					wav: twinWav
+				},
+				[
+					{
+						index: 0,
+						kind: 'root' as const,
+						voicing: {
+							chord: 'A',
+							root: 'A',
+							quality: 'major',
+							rootString: 'G',
+							frets: [2, 2, 0],
+							midi: [69, 73, 76]
+						},
+						note: { string: 'G', fret: 2, midi: 69 },
+						previous: null,
+						ringing: 'none',
+						beat: 1,
+						timeSec: 0.3,
+						ok: true
+					}
+				]
+			)
+		);
+		const twinOut = mkdtempSync(join(tmpdir(), 'neckspert-mini-out-twin-'));
+		const twinSummary = runEvaluate(twinDir, twinOut, { click: 'subtract', profile: 'both' });
+		// The measured profile is calibrated on the real ancrer roots only: the twin's segments
+		// must not move it, and the real takes' judged rows must stay identical to the baseline.
+		expect(twinSummary.measuredProfiles).toEqual(bothSummary.measuredProfiles);
+		const realRows = (csv: string): string[] =>
+			csv
+				.split('\n')
+				.filter((line) => line.trim() !== '' && !line.split(',')[0].endsWith('_synth'));
+		expect(realRows(readFileSync(join(twinOut, 'scores.csv'), 'utf8'))).toEqual(
+			realRows(readFileSync(join(bothOut, 'scores.csv'), 'utf8'))
+		);
 	});
 });
 
@@ -420,7 +496,11 @@ describe('the measured profile keyed per guitar', () => {
 			['pin-b', 83]
 		] as const) {
 			const wavName = `ancrer_${guitar}.wav`;
-			writeWav(join(corpusDir, wavName), synthChordSignal([midi], sampleRate, { durationS: 1.5 }), sampleRate);
+			writeWav(
+				join(corpusDir, wavName),
+				synthChordSignal([midi], sampleRate, { durationS: 1.5 }),
+				sampleRate
+			);
 			writeFileSync(
 				join(corpusDir, `ancrer_${guitar}.json`),
 				JSON.stringify(
@@ -441,7 +521,14 @@ describe('the measured profile keyed per guitar', () => {
 							{
 								index: 0,
 								kind: 'root',
-								voicing: { chord: 'A', root: 'A', quality: 'major', rootString: 'G', frets: [2, 2, 0], midi: [57, 61, 64] },
+								voicing: {
+									chord: 'A',
+									root: 'A',
+									quality: 'major',
+									rootString: 'G',
+									frets: [2, 2, 0],
+									midi: [57, 61, 64]
+								},
 								note: { string: 'G', fret: 2, midi },
 								previous: null,
 								ringing: 'none',
@@ -469,7 +556,12 @@ describe('the measured profile keyed per guitar', () => {
 						id: `chord-${guitar}`,
 						script: 'relier',
 						style: fixture.style,
-						input: { kind: 'di', deviceLabel: 'test', sampleRate, builtInGain: fixture.builtInGain },
+						input: {
+							kind: 'di',
+							deviceLabel: 'test',
+							sampleRate,
+							builtInGain: fixture.builtInGain
+						},
 						guitar,
 						tempoBpm: 150,
 						countInBeats: 0,
@@ -591,9 +683,9 @@ describe("the report's honesty sections", () => {
 		// and an empty guitar field on the di takes.
 		const corpusDir = mkdtempSync(join(tmpdir(), 'neckspert-honesty-corpus-'));
 		outDir = mkdtempSync(join(tmpdir(), 'neckspert-honesty-out-'));
-		const frozen = JSON.parse(
-			readFileSync(join(FIXTURES_DIR, 'index.json'), 'utf8')
-		).find((fixture: Fixture) => fixture.file.startsWith('12-')) as Fixture;
+		const frozen = JSON.parse(readFileSync(join(FIXTURES_DIR, 'index.json'), 'utf8')).find(
+			(fixture: Fixture) => fixture.file.startsWith('12-')
+		) as Fixture;
 		for (const fixture of [RECOGNIZED.find((one) => one.file.startsWith('01-'))!, frozen]) {
 			copyFileSync(join(FIXTURES_DIR, fixture.file), join(corpusDir, fixture.file));
 			writeFileSync(

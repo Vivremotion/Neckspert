@@ -35,10 +35,24 @@ import type { ChordReport } from '../../src/lib/application/ports/ChordVerifierP
 import { DEFAULT_VARIANT } from '../../src/lib/infrastructure/audio/chords/variants.ts';
 import { clickTemplate, removeClicks } from './click.ts';
 import { productionCandidates, wideCandidates } from './candidates.ts';
-import { loadTake, readWavFile, segmentOf, type LoadedTake, type TakeEvent, type WavFile } from './loadTake.ts';
+import {
+	loadTake,
+	readWavFile,
+	segmentOf,
+	type LoadedTake,
+	type TakeEvent,
+	type WavFile
+} from './loadTake.ts';
 import { measureProfile, measuredVariant, type NoteSegment } from './profile.ts';
 import { OPENS_BEFORE_BEAT_S, replay, type ReplayExpectation } from './replay.ts';
-import { aggregate, operatingPoint, pointVerdict, percent, type Outcome, type Verdict } from './score.ts';
+import {
+	aggregate,
+	operatingPoint,
+	pointVerdict,
+	percent,
+	type Outcome,
+	type Verdict
+} from './score.ts';
 import { MARGINS, THRESHOLDS, WINDOWS_MS, outcomesOf } from './sweep.ts';
 
 export interface EvaluateOptions {
@@ -114,7 +128,8 @@ function styleOf(style: string): ReplayExpectation['style'] {
  */
 function cutOf(take: LoadedTake): { cutStart: number; cutEnd: number } {
 	const events = take.events;
-	const lastEventSec = events.length > 0 ? events[events.length - 1].timeSec : take.meta.firstBeatSec;
+	const lastEventSec =
+		events.length > 0 ? events[events.length - 1].timeSec : take.meta.firstBeatSec;
 	const durationSec = (take.meta as { durationSec?: number }).durationSec;
 	const cutStart = durationSec ? take.meta.firstBeatSec : Math.max(0, take.meta.firstBeatSec - 2);
 	const durationEnd = durationSec ? take.meta.firstBeatSec + durationSec : lastEventSec + 3;
@@ -128,7 +143,11 @@ function cutOf(take: LoadedTake): { cutStart: number; cutEnd: number } {
  * `timeSec` follow the same mapping). `clickTemplate` expects the played beat and subtracts, so
  * the count-in clicks come out at the beats that precede it.
  */
-function preparedTake(take: LoadedTake, wavs: Map<string, WavFile>, options: EvaluateOptions): PreparedTake {
+function preparedTake(
+	take: LoadedTake,
+	wavs: Map<string, WavFile>,
+	options: EvaluateOptions
+): PreparedTake {
 	const meta = take.meta;
 	const wavPath = resolve(meta.wav);
 	let wav = wavs.get(wavPath);
@@ -143,9 +162,7 @@ function preparedTake(take: LoadedTake, wavs: Map<string, WavFile>, options: Eva
 	// The built-in input gain, as production's WebAudioInput applies it before judging.
 	const builtInGain = (meta.input as { builtInGain?: number }).builtInGain ?? 1;
 	const gained =
-		builtInGain === 1
-			? raw
-			: raw.map((v) => Math.max(-1, Math.min(1, v * builtInGain)));
+		builtInGain === 1 ? raw : raw.map((v) => Math.max(-1, Math.min(1, v * builtInGain)));
 	const firstPlayedSec = meta.firstBeatSec + meta.countInBeats * beatSec - cutStart;
 	const template = clickTemplate(gained, sampleRate, {
 		firstBeatSec: firstPlayedSec,
@@ -174,6 +191,8 @@ function preparedTake(take: LoadedTake, wavs: Map<string, WavFile>, options: Eva
 /** The segments the measured profile is taken from: the ancrer roots' attacks plus 0.3 s. */
 function profileSegmentsOf(prepared: PreparedTake): NoteSegment[] {
 	if (prepared.take.meta.script !== 'ancrer') return [];
+	// Twins carry the `-synth` style suffix: the measured profile calibrates on real takes only.
+	if (prepared.take.meta.style.endsWith('-synth')) return [];
 	const segments: NoteSegment[] = [];
 	for (const event of prepared.take.events) {
 		if (event.kind !== 'root' || !event.ok || !event.note) continue;
@@ -183,7 +202,11 @@ function profileSegmentsOf(prepared: PreparedTake): NoteSegment[] {
 			Math.round((event.timeSec - prepared.cutStart + PROFILE_SEGMENT_S) * prepared.sampleRate)
 		);
 		if (to <= from) continue;
-		segments.push({ samples: prepared.samples.subarray(from, to), sampleRate: prepared.sampleRate, midi: event.note.midi });
+		segments.push({
+			samples: prepared.samples.subarray(from, to),
+			sampleRate: prepared.sampleRate,
+			midi: event.note.midi
+		});
 	}
 	return segments;
 }
@@ -205,7 +228,10 @@ function groupByRound(
 }
 
 /** Whether the spike's rule holds at the point: FAR ≤ 2 % in every relation among the judged. */
-function isFeasible(outcomes: readonly Outcome[], point: { threshold: number; margin: number }): boolean {
+function isFeasible(
+	outcomes: readonly Outcome[],
+	point: { threshold: number; margin: number }
+): boolean {
 	const judged = outcomes.filter(
 		(outcome) =>
 			outcome.relation !== 'excluded' &&
@@ -214,12 +240,17 @@ function isFeasible(outcomes: readonly Outcome[], point: { threshold: number; ma
 	);
 	if (judged.length === 0) return false;
 	return FAR_RELATIONS.every(
-		(relation) => judged.filter((outcome) => outcome.relation === relation).length / judged.length <= MAX_FAR
+		(relation) =>
+			judged.filter((outcome) => outcome.relation === relation).length / judged.length <= MAX_FAR
 	);
 }
 
 /** Rows of one outcome set at their condition's own operating point, through `aggregate`. */
-function atOperatingPoint(outcomes: readonly Outcome[]): { table: string; points: string; infeasible: readonly string[] } {
+function atOperatingPoint(outcomes: readonly Outcome[]): {
+	table: string;
+	points: string;
+	infeasible: readonly string[];
+} {
 	const byCondition = new Map<string, Outcome[]>();
 	for (const outcome of outcomes) {
 		const group = byCondition.get(outcome.condition) ?? [];
@@ -240,11 +271,12 @@ function atOperatingPoint(outcomes: readonly Outcome[]): { table: string; points
 		const feasible = isFeasible(ofCondition, point);
 		if (!feasible) infeasible.push(condition);
 		const judged = filtered.filter(
-			(outcome) =>
-				outcome.condition === condition &&
-				outcome.relation !== 'excluded'
+			(outcome) => outcome.condition === condition && outcome.relation !== 'excluded'
 		);
-		const tar = judged.length === 0 ? 0 : judged.filter((o) => o.relation === 'expected').length / judged.length;
+		const tar =
+			judged.length === 0
+				? 0
+				: judged.filter((o) => o.relation === 'expected').length / judged.length;
 		pointRows.push(
 			`| ${condition} | ${point.threshold} | ${point.margin} | ${pointVerdict(tar, feasible)} |`
 		);
@@ -286,8 +318,7 @@ export function conclusionsOf(outcomes: readonly Outcome[]): string[] {
 			judged.length === 0
 				? 0
 				: judged.filter((outcome) => outcome.relation === relation).length / judged.length;
-		const tar =
-			judged.length === 0 ? 0 : farOf('expected');
+		const tar = judged.length === 0 ? 0 : farOf('expected');
 		const worstFar = Math.max(...FAR_RELATIONS.map(farOf));
 		const feasible = isFeasible(ofCondition, point);
 		const reached = tar >= 0.95 && FAR_RELATIONS.every((relation) => farOf(relation) <= MAX_FAR);
@@ -324,8 +355,14 @@ export function conclusionsOf(outcomes: readonly Outcome[]): string[] {
 	return lines;
 }
 
-export function runEvaluate(corpusDir: string, outDir: string, options: EvaluateOptions): EvaluateSummary {
-	const jsonNames = readdirSync(resolve(corpusDir)).filter((name) => name.endsWith('.json')).sort();
+export function runEvaluate(
+	corpusDir: string,
+	outDir: string,
+	options: EvaluateOptions
+): EvaluateSummary {
+	const jsonNames = readdirSync(resolve(corpusDir))
+		.filter((name) => name.endsWith('.json'))
+		.sort();
 	if (jsonNames.length === 0) throw new Error(`No take JSON in ${corpusDir}`);
 	const takes = jsonNames.map((name) => loadTake(corpusDir, name));
 	const wavs = new Map<string, WavFile>();
@@ -352,7 +389,8 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 	const measuredAppliesTo = (take: LoadedTake) =>
 		take.meta.input.kind === 'di' && measuredProfiles.has(take.meta.guitar);
 
-	const profiles = options.profile === 'both' ? (['default', 'measured'] as const) : [options.profile];
+	const profiles =
+		options.profile === 'both' ? (['default', 'measured'] as const) : [options.profile];
 	const passes: PassDef[] = [];
 	if (profiles.includes('default')) {
 		passes.push({ id: 'default', universe: 'production', measured: false });
@@ -371,7 +409,10 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 	let eventCount = 0;
 
 	for (const pass of passes) {
-		outcomes.set(pass.id, WINDOWS_MS.map(() => [] as Outcome[]));
+		outcomes.set(
+			pass.id,
+			WINDOWS_MS.map(() => [] as Outcome[])
+		);
 		noReading[pass.id] = [];
 	}
 	for (const one of prepared) {
@@ -441,9 +482,9 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 				const candidates = expectations[i].candidates;
 				const eventOutcomes = outcomesOf(roundReports, event, candidates, take.meta.id, condition);
 				for (let w = 0; w < WINDOWS_MS.length; w++) {
-					outcomes.get(pass.id)![w].push(
-						...eventOutcomes.slice(w * GRID_PAIRS, (w + 1) * GRID_PAIRS)
-					);
+					outcomes
+						.get(pass.id)!
+						[w].push(...eventOutcomes.slice(w * GRID_PAIRS, (w + 1) * GRID_PAIRS));
 				}
 				// The CSV records the production-universe sweep: the operating point's universe.
 				// The pass column attributes each row (default / measured) so per-pass TAR and FAR
@@ -470,12 +511,18 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 
 	// ---- report ----
 	const report: string[] = [];
-	report.push('# Recalibration du juge d\'accords — harnais hors-ligne');
+	report.push("# Recalibration du juge d'accords — harnais hors-ligne");
 	report.push('');
-	report.push(`- corpus : \`${resolve(corpusDir)}\` (${takes.length} prises, ${eventCount} accords jugés)`);
+	report.push(
+		`- corpus : \`${resolve(corpusDir)}\` (${takes.length} prises, ${eventCount} accords jugés)`
+	);
 	report.push(`- arguments : \`--click=${options.click} --profile=${options.profile}\``);
-	report.push('- point de fonctionnement : TAR maximal avec FAR ≤ 2 % dans chaque relation (règle du spike) ;');
-	report.push('  les événements hors du range du juge sont exclus de chaque dénominateur et comptés à part.');
+	report.push(
+		'- point de fonctionnement : TAR maximal avec FAR ≤ 2 % dans chaque relation (règle du spike) ;'
+	);
+	report.push(
+		'  les événements hors du range du juge sont exclus de chaque dénominateur et comptés à part.'
+	);
 	report.push(
 		'- preuves complètes par lecture : `scores.csv` (une ligne par prise × événement × fenêtre × paire du gril, par passe, colonne `pass`) — généré par le harnais, non committé.'
 	);
@@ -498,7 +545,9 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 			report.push('');
 		}
 	} else {
-		report.push('Aucune note seule `ancrer` dans le corpus : pas de profil mesuré, la passe mesurée est absente.');
+		report.push(
+			'Aucune note seule `ancrer` dans le corpus : pas de profil mesuré, la passe mesurée est absente.'
+		);
 	}
 	report.push('');
 	for (const pass of passes) {
@@ -530,7 +579,9 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 			}
 		});
 		if (noReading[pass.id]!.length > 0) {
-			report.push(`Lectures absentes (aucune attaque détectée dans le tour) : ${noReading[pass.id]!.join(', ')}`);
+			report.push(
+				`Lectures absentes (aucune attaque détectée dans le tour) : ${noReading[pass.id]!.join(', ')}`
+			);
 			report.push('');
 		}
 	}
@@ -539,7 +590,7 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 	report.push('## Conclusions');
 	report.push('');
 	report.push(
-		'Cible par condition (fenêtre finale, au point de fonctionnement) : TAR ≥ 95 % et FAR ≤ 2 % par relation. Si la cible n\'est pas atteinte, ce qui plafonne est lu dans les données : la part des non-décisions où l\'accord attendu garde le meilleur score sous le seuil est le « sait et se tait » du corpus.'
+		"Cible par condition (fenêtre finale, au point de fonctionnement) : TAR ≥ 95 % et FAR ≤ 2 % par relation. Si la cible n'est pas atteinte, ce qui plafonne est lu dans les données : la part des non-décisions où l'accord attendu garde le meilleur score sous le seuil est le « sait et se tait » du corpus."
 	);
 	report.push('');
 	for (const pass of passes.filter((entry) => entry.universe === 'production')) {
@@ -591,7 +642,8 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 					? 0
 					: judged.filter((o) => o.relation === 'expected').length / judged.length;
 			const verdict = pointVerdict(tar, isFeasible(ofCondition, point));
-			const events = new Set(atPoint.map((outcome) => `${outcome.takeId}#${outcome.eventIndex}`)).size;
+			const events = new Set(atPoint.map((outcome) => `${outcome.takeId}#${outcome.eventIndex}`))
+				.size;
 			report.push(
 				`| ${pass.id} | ${condition} | ${events} | ${atPoint.length - judged.length} | ${tar === 0 ? '—' : percent(tar)} | ${point.threshold}/${point.margin}${verdict === 'yes' ? '' : ` — ${verdict}`} |`
 			);
@@ -623,7 +675,8 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 		});
 		const keyOf = (outcome: Outcome) => `${outcome.takeId}#${outcome.eventIndex}`;
 		const judgedEvents = new Set(atPoint.filter((o) => o.relation !== 'excluded').map(keyOf)).size;
-		const excludedEvents = new Set(atPoint.filter((o) => o.relation === 'excluded').map(keyOf)).size;
+		const excludedEvents = new Set(atPoint.filter((o) => o.relation === 'excluded').map(keyOf))
+			.size;
 		const absent = noReading[pass.id]!;
 		report.push(
 			`- passe \`${pass.id}\` : ${judgedEvents} accords jugés au point de fonctionnement de la fenêtre finale, ${excludedEvents} exclus du dénominateur (hors du range ${NOTE_LO}–${NOTE_HI} du juge)` +
@@ -637,10 +690,7 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 	writeFileSync(join(resolve(outDir), 'report.md'), report.join('\n'));
 	writeFileSync(
 		join(resolve(outDir), 'scores.csv'),
-		[
-			'takeId,eventIndex,condition,windowMs,threshold,margin,relation,pass',
-			...csvRows
-		].join('\n')
+		['takeId,eventIndex,condition,windowMs,threshold,margin,relation,pass', ...csvRows].join('\n')
 	);
 
 	return {
@@ -662,7 +712,8 @@ export function parseCli(argv: readonly string[]): {
 	for (const arg of argv) {
 		if (arg.startsWith('--click=')) {
 			const value = arg.slice('--click='.length);
-			if (value !== 'subtract' && value !== 'gate') throw new Error(`Unknown --click mode: ${value}`);
+			if (value !== 'subtract' && value !== 'gate')
+				throw new Error(`Unknown --click mode: ${value}`);
 			options.click = value;
 		} else if (arg.startsWith('--profile=')) {
 			const value = arg.slice('--profile='.length);
@@ -682,10 +733,7 @@ export function parseCli(argv: readonly string[]): {
 	return { corpusDir: positional[0], outDir: positional[1], options };
 }
 
-if (
-	process.argv[1] &&
-	import.meta.url === pathToFileURL(resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
 	const { corpusDir, outDir, options } = parseCli(process.argv.slice(2));
 	const summary = runEvaluate(corpusDir, outDir, options);
 	console.log(

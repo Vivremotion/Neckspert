@@ -34,7 +34,8 @@ export interface TakeEvent {
 	index: number;
 	kind: 'root' | 'chord';
 	voicing: TakeVoicing;
-	note: { string: string; fret: number; midi: number } | null;
+	/** The lone note of a `root` event: a string name for ancrer takes, a number for the matrix. */
+	note: { string: string | number; fret: number; midi: number } | null;
 	/** The chord still ringing when this one was struck, as the corpus recorded it (null if none). */
 	previous: TakeVoicing | null;
 	ringing: string;
