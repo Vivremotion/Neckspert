@@ -1,0 +1,231 @@
+import { spawnSync } from 'node:child_process';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, it } from 'vitest';
+import { loadTake, type LoadedTake, type TakeEvent } from './loadTake';
+import { gapTable, gapVerdict, parseCli, runJumelles } from './jumelles';
+import { writeWav } from './wavWrite';
+
+/** Every fixture runs at the interface's own rate, as the corpus records them. */
+const RATE = 16_000;
+/** The script path the CLI tests spawn, as the brief's usage line runs it. */
+const SCRIPT = fileURLToPath(new URL('./jumelles.ts', import.meta.url));
+
+/** midi 45 = A2 (110 Hz), midi 52 = E3 (164.81 Hz): distinct sines, one per matrix string. */
+const FREQ_BY_MIDI: Record<number, number> = { 45: 110.0, 52: 164.81 };
+
+/** One matrix take: a `noter` take holding a single lone note (one take per corde). */
+function writeMatrixTake(
+	dir: string,
+	id: string,
+	guitar: string,
+	inputKind: string,
+	string: number,
+	midi: number
+): void {
+	const timeSec = 1.0;
+	const samples = new Float32Array(Math.round(2.0 * RATE));
+	const freq = FREQ_BY_MIDI[midi];
+	for (let i = Math.round(timeSec * RATE); i < samples.length; i++) {
+		const t = (i - timeSec * RATE) / RATE;
+		samples[i] = 0.4 * Math.sin(2 * Math.PI * freq * t) * Math.exp(-t / 0.2);
+	}
+	writeWav(join(dir, `${id}.wav`), samples, RATE);
+	const event: TakeEvent = {
+		index: 0,
+		kind: 'root',
+		voicing: {
+			chord: 'A',
+			root: 'A',
+			quality: 'major',
+			rootString: string,
+			frets: [0],
+			midi: [midi]
+		},
+		note: { string, fret: 0, midi },
+		previous: null,
+		ringing: 'none',
+		beat: 1,
+		timeSec,
+		ok: true
+	};
+	writeFileSync(
+		join(dir, `${id}.json`),
+		JSON.stringify(
+			{
+				format: 'neckspert-triads-corpus',
+				version: 1,
+				id,
+				script: 'noter',
+				style: 'seule',
+				guitar,
+				input: { kind: inputKind, deviceLabel: 'test', sampleRate: RATE },
+				tempoBpm: 120,
+				beatsPerBar: 4,
+				countInBeats: 0,
+				latencyMs: null,
+				firstBeatSec: 0.5,
+				wav: `${id}.wav`,
+				events: [event]
+			},
+			null,
+			'\t'
+		)
+	);
+}
+
+/** One chord event of a real take, whose voicing draws its notes from the matrix. */
+function chordEvent(index: number, timeSec: number, midi: number[], ok = true): TakeEvent {
+	return {
+		index,
+		kind: 'chord',
+		voicing: { chord: 'A', root: 'A', quality: 'major', rootString: 6, frets: [0, 0, 0], midi },
+		note: null,
+		previous: null,
+		ringing: 'none',
+		beat: 1 + index,
+		timeSec,
+		ok
+	};
+}
+
+/** A real protocol take, with the metadata the twin must copy verbatim. */
+function writeRealTake(dir: string, id: string, guitar: string, inputKind: string): LoadedTake {
+	const events = [chordEvent(0, 1.0, [45, 52]), chordEvent(1, 3.0, [45, 52], false)];
+	const take = {
+		format: 'neckspert-triads-corpus',
+		version: 1,
+		id,
+		script: 'relier',
+		style: 'plaque',
+		guitar,
+		input: { kind: inputKind, deviceLabel: 'test', sampleRate: RATE },
+		tempoBpm: 120,
+		beatsPerBar: 4,
+		countInBeats: 4,
+		latencyMs: 12,
+		firstBeatSec: 0.5,
+		durationSec: 6,
+		wav: `${id}.wav`,
+		events
+	};
+	// The twin synthesis reads the real take's events and metadata only — its wav never loads.
+	writeFileSync(join(dir, `${id}.json`), JSON.stringify(take, null, '\t'));
+	return loadTake(dir, `${id}.json`);
+}
+
+const root = mkdtempSync(join(tmpdir(), 'jumelles-'));
+const corpusDir = join(root, 'corpus');
+const matrixDir = join(root, 'matrix');
+const outDir = join(root, 'out');
+const gapOutDir = join(root, 'out-gap');
+for (const dir of [corpusDir, matrixDir, gapOutDir]) mkdirSync(dir, { recursive: true });
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+describe('runJumelles', () => {
+	it('writes the twin of each real take: style suffixed, events identical, metadata and duration copied', () => {
+		writeMatrixTake(matrixDir, 'matrice_g6', 'Test', 'di', 6, 45);
+		writeMatrixTake(matrixDir, 'matrice_g5', 'Test', 'di', 5, 52);
+		const real = writeRealTake(corpusDir, 'jumeau_a', 'Test', 'di');
+
+		const summary = runJumelles(corpusDir, matrixDir, outDir);
+
+		expect(summary.twins).toEqual(['jumeau_a_synth']);
+		expect(existsSync(join(outDir, 'jumeau_a_synth.json'))).toBe(true);
+		const twin = loadTake(outDir, 'jumeau_a_synth.json');
+		expect(twin.meta.id).toBe('jumeau_a_synth');
+		expect(twin.meta.style).toBe('plaque-synth');
+		expect(twin.events).toEqual(real.events);
+		// The twin copies the real take's calibration metadata.
+		expect(twin.meta.latencyMs).toBe(real.meta.latencyMs);
+		expect(twin.meta.firstBeatSec).toBe(real.meta.firstBeatSec);
+		expect(twin.meta.tempoBpm).toBe(real.meta.tempoBpm);
+		// The wav is synthesized at the real take's duration (6 s) and rate.
+		expect(existsSync(twin.meta.wav)).toBe(true);
+		expect(readFileSync(twin.meta.wav).length).toBe(44 + 6 * RATE * 2);
+	});
+
+	it('pools every matrix take of the combination (one per corde), not just one', () => {
+		// The real take's voicing needs midi 45 (string 6) AND midi 52 (string 5): the twin
+		// exists only if both matrix takes of the combination were sliced and pooled.
+		writeRealTake(corpusDir, 'jumeau_b', 'Test', 'di');
+		const summary = runJumelles(corpusDir, matrixDir, outDir);
+		expect(summary.twins).toContain('jumeau_b_synth');
+	});
+
+	it('fails listing the missing combinations and writes no partial twin', () => {
+		const soloOut = join(root, 'out-solo');
+		mkdirSync(soloOut, { recursive: true });
+		writeRealTake(corpusDir, 'jumeau_c', 'Test', 'di');
+		writeRealTake(corpusDir, 'jumeau_d', 'Autre', 'mic');
+
+		const result = spawnSync(
+			process.execPath,
+			[
+				'--experimental-transform-types',
+				'--import',
+				'./scripts/corpus/register-extensionless.mjs',
+				SCRIPT,
+				corpusDir,
+				matrixDir,
+				soloOut
+			],
+			{ encoding: 'utf8' }
+		);
+
+		expect(result.status).not.toBe(0);
+		expect(`${result.stderr}\n${result.stdout}`).toContain('Autre/mic');
+		// The matched take's twin must not have been written either: no partial output.
+		expect(readdirSync(soloOut)).toEqual([]);
+	});
+});
+
+describe('the --gap report', () => {
+	it('prints the TAR per relation and condition, real vs synth, with the gap and verdict', () => {
+		// Two fake rows per key (same take, paired by removing the `_synth` suffix): the real
+		// side decides `unison` once out of 2, the synth never — a 50-point gap.
+		const csv = [
+			'takeId,eventIndex,condition,windowMs,threshold,margin,relation,pass',
+			'jumeau_x,0,di/plaque,final,0.5,0.1,unison,default',
+			'jumeau_x,0,di/plaque,final,0.5,0.1,none,default',
+			'jumeau_x_synth,0,di/plaque,final,0.5,0.1,none,default',
+			'jumeau_x_synth,0,di/plaque,final,0.5,0.1,none,default'
+		].join('\n');
+
+		const table = gapTable(csv);
+
+		expect(table).toContain('| condition |');
+		expect(table).toMatch(/di\/plaque.*final.*unison.*50%.*0%.*50.*diagnostic seulement/);
+	});
+
+	it('reads the subcommand arguments: --gap <scoresCsv>, else <corpusDir> <matrixDir> <outDir>', () => {
+		expect(parseCli(['--gap', 'scores.csv'])).toEqual({ mode: 'gap', scoresCsv: 'scores.csv' });
+		expect(parseCli(['a', 'b', 'c'])).toEqual({
+			mode: 'jumelles',
+			corpusDir: 'a',
+			matrixDir: 'b',
+			outDir: 'c'
+		});
+		expect(() => parseCli(['--gap'])).toThrow();
+		expect(() => parseCli(['a', 'b'])).toThrow();
+		expect(() => parseCli(['a', 'b', 'c', 'd'])).toThrow();
+	});
+
+	it('verdicts the spec table: < 2 points instrument, 2–5 barre d’erreur, > 5 diagnostic', () => {
+		expect(gapVerdict(0)).toBe('instrument de mesure');
+		expect(gapVerdict(1.9)).toBe('instrument de mesure');
+		expect(gapVerdict(2)).toBe("barre d'erreur à rapporter");
+		expect(gapVerdict(5)).toBe("barre d'erreur à rapporter");
+		expect(gapVerdict(5.1)).toBe('diagnostic seulement');
+	});
+});
