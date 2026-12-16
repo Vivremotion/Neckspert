@@ -48,9 +48,21 @@ Tout se joue dans le harnais de la piste A (`scripts/corpus/`, sur main), rejoua
 - **Seuils et marges** : le point de fonctionnement reste calé hors ligne (balayage de A), jamais relâché à l'exécution. Les lectures de production vont de 250 à 2000 ms et le balayage montre des points différents par fenêtre — comment des constantes par fenêtre atteignent le juge de production (constantes par `windowMs`, interpolation, ou point global contraint) est au builder, contrainte posée : des constantes dérivées offline, aucune décision de seuil prise au vol.
 - **Honnêteté** : les devoirs du rapport (conclusions générées des données, « sait et se tait », exclus, lectures absentes) s'appliquent aux nouvelles passes.
 
-### Le travail du juge (src/, TDD)
+### Le travail du juge (src/, TDD) — jeter le bruit de l'attaque, pas le noyer
 
-Le second plafond est dans la politique de lecture : le peak-hold retient le plus brillant de l'attaque et du tenue, jamais leur compromis. Candidats à mesurer dans le harnais avant tout changement de production : moyenne pondérée des trames, décroissance ou exclusion des premières trames après l'attaque, max restreint. Le changement ne touche que la fabrication du spectre poolé (`pool` et ses entrées), pas la règle de décision. Un changement retenu entre en production avec ses constantes de forme et de seuil re-dérivées (voir interaction ci-dessus). Les fixtures gelées peuvent changer de verdict — c'est même attendu si le travail gagne — mais chaque verdict renversé est re-béni avec la signature explicite de l'auteur, à un point de décision prévu du plan, et listé dans le rapport. *(Précisé sur question du builder check.)*
+Décision d'auteur (conversation du 2026-12-16) : l'objectif n'est pas un compromis qui noie le bruit de l'attaque dans l'information utile, mais **le rejet du bruit pour ne garder que l'information de hauteur la plus pure**. Deux mécanismes actuels s'y opposent : le peak-hold retient définitivement les bins que l'attaque a fait culminer (un max cumulatif ne lâche jamais), et le blanchiment, calculé sur ce spectre pollué, remonte les bins de bruit au niveau des partielles. Le « sait et se tait » est le symptôme attendu : l'énergie du transitoire gonfle le dénominateur du score absolu, le peigne n'explique que les partielles, le score plafonne sous le seuil.
+
+Le rejet doit se faire **avant le cumul**, là où le bruit est identifiable. Candidats, du plus local au plus pur, mesurés dans le harnais avant tout changement de production :
+
+- **Médiane des trames** au lieu du max : l'attaque tient dans ~2–3 trames sur les 12 d'une fenêtre de 250 ms (hop 21 ms) ; la médiane rejette une minorité sans détecteur.
+- **Poids par harmonicité** : chaque trame pondérée selon sa platitude spectrale (ou son résidu de fit) — les trames de transitoire sortent. Raffinement possible : des trames plus courtes autour de l'attaque localiseraient le transitoire plus finement.
+- **Fit par trame, agrégation en poids** — le plus pur : ajuster le NNLS trame par trame et agréger les *poids des notes* (médiane, ou moyenne pondérée par résidu) au lieu de pooler les spectres avant d'ajuster. Le bruit n'entre jamais dans un cumul ; le résidu par trame fournit gratuitement le critère de rejet. Plus de calcul, changement plus profond — mais la règle de décision (seuil, marge, « rien ») reste intouchée.
+
+Écartés : modéliser ou soustraire le transitoire (fragile), un modèle appris (on perd le juge déterministe que le harnais rejoue note pour note). Une honnêteté : rejeter des trames perd aussi l'énergie d'attaque des partielles — le tenue porte les mêmes, la perte est négligeable pour la hauteur ; le harnais mesure si la statistique courte y perd.
+
+**Hypothèse bonus à mesurer** : une fois le pool nettoyé, la première lecture pourrait venir plus tôt que 250 ms (`FIRST_READING_MS` : « avant, la fenêtre tient surtout du bruit de l'attaque ») — des décisions plus précoces servent la pédagogie (un plaqué jugé en ≤ 500 ms). Le harnais mesure une grille à première lecture avancée comme variante.
+
+Interaction avec la forme : toute politique de rejet nouvelle change la forme optimale — re-dérivation systématique (voir B1). Un changement retenu entre en production avec ses constantes de forme et de seuil re-dérivées. Les fixtures gelées peuvent changer de verdict — c'est même attendu si le travail gagne — mais chaque verdict renversé est re-béni avec la signature explicite de l'auteur, à un point de décision prévu du plan, et listé dans le rapport. *(Précisé sur question du builder check.)*
 
 ### B2 — La calibration en app (conditionnelle, révocable, hors du présent plan)
 
