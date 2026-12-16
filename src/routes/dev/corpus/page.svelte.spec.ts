@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import type { BeatEvent, MetronomePort } from '$lib/application/ports';
 import type { Capture, OpenedInput } from '$lib/corpus/recorder';
 import { CORPUS_FORMAT, CORPUS_VERSION, COUNT_IN_BEATS } from '$lib/corpus/takes';
-import { MATRIX_FRETS } from '$lib/corpus/takes';
+import { MATRIX_FRETS, planTake } from '$lib/corpus/takes';
+import { PROTOCOL_TRIADS } from '$lib/corpus/triads';
 import { createFakeAppServices } from '$lib/ui/screens/calibration/fakeServices';
 import TestHarness from './TestHarness.svelte';
 
@@ -223,5 +224,59 @@ describe('/dev/corpus page', () => {
 		expect(events).toHaveLength(MATRIX_FRETS);
 		expect(events[0].ok).toBe(false);
 		expect(events[1].ok).toBe(true);
+	}, 15000);
+
+	it('resets the seule style when the script select leaves the noter matrix', async () => {
+		const fake = new FakeRecorder();
+		const { handle, files } = fakeDirectory();
+		Object.defineProperty(window, 'showDirectoryPicker', {
+			value: async () => handle,
+			configurable: true
+		});
+		render(TestHarness, {
+			props: { services: createFakeAppServices(), createRecorder: mountRecorder(fake) }
+		});
+
+		await fireEvent.input(screen.getByLabelText('Guitare'), { target: { value: 'Strat' } });
+		await fireEvent.click(screen.getByRole('button', { name: "Ouvrir l'entrée" }));
+		await waitFor(() => expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeTruthy());
+		// A comma in the guitar name would shift the CSV writer's fields silently: refused
+		// like « — », now that the input is open and the button would otherwise be enabled.
+		const record = screen.getByRole('button', { name: 'Enregistrer' }) as HTMLButtonElement;
+		expect(record.disabled).toBe(false);
+		await fireEvent.input(screen.getByLabelText('Guitare'), { target: { value: 'Strat, micro' } });
+		expect(record.disabled).toBe(true);
+		await fireEvent.input(screen.getByLabelText('Guitare'), { target: { value: 'Strat' } });
+		expect(record.disabled).toBe(false);
+		await fireEvent.click(screen.getByRole('button', { name: 'Choisir le dossier du corpus' }));
+		await waitFor(() => expect(screen.getByText('corpus-test')).toBeTruthy());
+
+		// Clicking a noter progress cell puts `seule` in the shared style state…
+		await fireEvent.click(screen.getAllByRole('button', { name: 'not 0' })[0]);
+		expect(screen.queryByLabelText('Jeu')).toBeNull();
+		// …and switching scripts through the Script select must not carry it into a chord take
+		// (a chord script never plays `seule`).
+		await fireEvent.change(screen.getByLabelText('Script'), { target: { value: 'ancrer' } });
+		const styleSelect = screen.getByLabelText('Jeu') as HTMLSelectElement;
+		expect(styleSelect.value).toBe('plaque');
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+		await waitFor(() => expect(screen.getByText('Annuler la prise')).toBeTruthy());
+		const ancrerPlan = planTake('ancrer', { triad: PROTOCOL_TRIADS[0] });
+		const totalBeats = COUNT_IN_BEATS + ancrerPlan.beats + 4;
+		for (let i = 0; i <= totalBeats; i++) fake.metronome.emit(i);
+		await waitFor(() => expect(screen.getByText('Vérifier la prise')).toBeTruthy(), {
+			timeout: 3000
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Garder' }));
+		await waitFor(() => expect(screen.getByText('Combinaison')).toBeTruthy(), { timeout: 3000 });
+
+		const json = files.find((f) => f.name.endsWith('.json'));
+		expect(json).toBeTruthy();
+		// The take is an ancrer plaque take — never `ancrer_…_seule_…`.
+		expect(json!.name).toMatch(/^ancrer_.+_plaque_di_\d{8}-\d{6}\.json$/);
+		const saved = JSON.parse(json!.data as string) as Record<string, unknown>;
+		expect(saved.script).toBe('ancrer');
+		expect(saved.style).toBe('plaque');
 	}, 15000);
 });

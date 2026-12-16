@@ -116,10 +116,17 @@
 	let stopTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const triad = $derived<Triad>(PROTOCOL_TRIADS[triadIndex]);
-	/** The style the take is filed under: the `noter` matrix always plays `seule`. */
-	const takeStyle = $derived<Style>(script === 'noter' ? 'seule' : style);
-	/** Free text, mandatory: never empty nor the « — » placeholder. */
-	const guitarValid = $derived(guitar.trim() !== '' && guitar.trim() !== '—');
+	/**
+	 * The style the take is filed under: the `noter` matrix always plays `seule` — and a chord
+	 * script never does, even if the shared state still carries `seule` from a noter cell.
+	 */
+	const takeStyle = $derived<Style>(
+		script === 'noter' ? 'seule' : style === 'seule' ? 'plaque' : style
+	);
+	/** Free text, mandatory: never empty, the « — » placeholder, nor a comma (a CSV field). */
+	const guitarValid = $derived(
+		guitar.trim() !== '' && guitar.trim() !== '—' && !guitar.includes(',')
+	);
 
 	/** Beat after the count-in; negative during the count-in. */
 	const playBeat = $derived(beat - COUNT_IN_BEATS);
@@ -222,6 +229,14 @@
 			const found = PROTOCOL_TRIADS.findIndex((t) => triadKey(t) === subject);
 			if (found >= 0) triadIndex = found;
 		}
+	}
+
+	/**
+	 * Leaving the `noter` script must not carry its `seule` style into a chord take: the
+	 * progress cells share the one `style` state, so a noter cell leaves `seule` behind.
+	 */
+	function onScriptChange() {
+		if (script !== 'noter' && style === 'seule') style = 'plaque';
 	}
 
 	function stamp(date: Date): string {
@@ -404,7 +419,7 @@
 				<input type="text" bind:value={guitar} placeholder="ex. Strat, micro manche" />
 			</label>
 			{#if !guitarValid}
-				<p class="meta">Nomme la guitare (texte libre, jamais vide ni « — »).</p>
+				<p class="meta">Nomme la guitare (texte libre, jamais vide, ni « — », ni virgule).</p>
 			{/if}
 			<fieldset class="row">
 				<legend>Type</legend>
@@ -448,7 +463,7 @@
 			<h2>Prise</h2>
 			<label class="row">
 				<span>Script</span>
-				<select bind:value={script}>
+				<select bind:value={script} onchange={onScriptChange}>
 					{#each SCRIPTS as s (s)}
 						<option value={s}>{SCRIPT_LABEL[s]}</option>
 					{/each}
