@@ -2,6 +2,7 @@ import type { ChordCandidate, ChordReport } from '../../src/lib/application/port
 import { WebAudioAttackDetector } from '../../src/lib/infrastructure/audio/attacks';
 import {
 	NnlsChordVerifier,
+	type PoolAggregation,
 	type Pooling,
 	type PooledReading
 } from '../../src/lib/infrastructure/audio/chords/NnlsChordVerifier';
@@ -23,6 +24,11 @@ export interface ReplayOptions {
 	pooling?: Pooling;
 	/** The first reading's length in ms, as the verifier's `firstReadingMs` option. */
 	firstReadingMs?: number;
+	/**
+	 * How a per-frame window's per-frame scores aggregate, as the verifier's `aggregation`
+	 * option (plan T8): shared by `'per-frame'` and `'flatness-per-frame'`, `'median'` default.
+	 */
+	aggregation?: PoolAggregation;
 }
 
 /** What one round of a take listens for, at the times of the production engine. */
@@ -57,6 +63,7 @@ export function replay(
 		active: variants[0]?.id,
 		pooling: options?.pooling,
 		firstReadingMs: options?.firstReadingMs,
+		aggregation: options?.aggregation,
 		onPooled: options?.onPooled
 	});
 	const reports: ChordReport[] = [];

@@ -111,14 +111,14 @@ const SELECT_FIRST_READINGS: readonly number[] = [250, 200];
  * derivations must stay within a sane compute budget (the frontier above keeps its own, deeper
  * ascent on the reference policy).
  */
-const SELECT_PASSES = 2;
+export const SELECT_PASSES = 2;
 
 /**
  * The window the global operating point reads the first-final outcomes at: they carry their
  * finalizing window, and 2000 ms (LAST_READING_MS) includes every decision the production
  * metric ever takes.
  */
-const GLOBAL_POINT_WINDOW_MS = 2000;
+export const GLOBAL_POINT_WINDOW_MS = 2000;
 
 /** Parsimony of a pooling policy: the max pool is what production runs; per-frame is the deepest change. */
 const POLICY_SIMPLICITY: Readonly<Record<Pooling, number>> = { max: 0, median: 1, flatness: 2, 'per-frame': 3 };
@@ -261,7 +261,7 @@ export interface DerivationSummary {
 // ---- the seeded per-take split ----
 
 /** FNV-1a over the take id: a stable 32-bit seed per take. */
-function hashOf(id: string): number {
+export function hashOf(id: string): number {
 	let hash = 0x811c9dc5;
 	for (const character of id) {
 		hash ^= character.codePointAt(0)!;
@@ -358,7 +358,7 @@ function median(values: readonly number[]): number {
 // ---- the runner ----
 
 /** One candidate's outcomes: the first-final metric and the fixed-window sweep. */
-interface CandidateOutcomes {
+export interface CandidateOutcomes {
 	firstFinal: readonly Outcome[];
 	sweep: readonly Outcome[];
 }
@@ -367,12 +367,14 @@ interface CandidateOutcomes {
  * Evaluates a per-event variant mapping over the cache: events are grouped by variant (same
  * profile, threshold, margin) and each group is re-judged once through `evalOutcomes` (and
  * `evalSweep`, when `withSweep`). This is how (b) and (c) apply their profile to the measured
- * chevalet-DI events only, every other event staying at 1/h.
+ * chevalet-DI events only, every other event staying at 1/h. Exported for the T8 complementary
+ * runner, which re-derives and evaluates shape (b) per new configuration.
  */
-function evalGrouped(
+export function evalGrouped(
 	cache: readonly CachedEvent[],
 	variantOf: (entry: CachedEvent) => JudgeVariant,
-	withSweep = true
+	withSweep = true,
+	judge?: { aggregation?: 'median' | 'max' }
 ): CandidateOutcomes {
 	const groups = new Map<string, { entries: CachedEvent[]; variant: JudgeVariant }>();
 	for (const entry of cache) {
@@ -385,9 +387,9 @@ function evalGrouped(
 	const firstFinal: Outcome[] = [];
 	const sweep: Outcome[] = [];
 	for (const { entries, variant } of groups.values()) {
-		for (const outcome of evalOutcomes(entries, variant)) firstFinal.push(outcome);
+		for (const outcome of evalOutcomes(entries, variant, judge)) firstFinal.push(outcome);
 		if (withSweep) {
-			for (const outcome of evalSweep(entries, variant)) sweep.push(outcome);
+			for (const outcome of evalSweep(entries, variant, judge)) sweep.push(outcome);
 		}
 	}
 	return { firstFinal, sweep };
@@ -432,6 +434,32 @@ function makeObjective(
 }
 
 /**
+ * The (b) transform alone on one cache: the common diagonal transform (seeds identity and the
+ * spike's, over the measured profile `base`), climbing the objective the caller's cache and
+ * derivation half define. Exported for the T8 complementary runner, which re-derives shape (b)
+ * only, per new configuration — `deriveShapesFor` keeps its own shared-objective path for the
+ * frontier and the T7 selection.
+ */
+export function deriveTransformFor(
+	derivationEvents: readonly CachedEvent[],
+	derivationConditions: readonly string[],
+	base: readonly number[],
+	passes: number
+): { transform: readonly number[]; objectiveOf: (profile: readonly number[]) => number } {
+	const objectiveOf = makeObjective(derivationEvents, derivationConditions);
+	const transformed = derive({
+		seeds: [base, base.map((h, i) => h * SPIKE_TRANSFORM[i])],
+		scales: SCALES,
+		passes,
+		objective: objectiveOf
+	});
+	const transform = transformed.profile.map((h, i) =>
+		base[i] > 0 && Number.isFinite(h / base[i]) ? h / base[i] : 1
+	);
+	return { transform, objectiveOf };
+}
+
+/**
  * The two derived shapes on one cache: (a) the constant profile (seeds 1/h and uniform), (b) the
  * common transform (seeds identity and the spike's, over the measured profile `base`), both
  * climbing the objective the caller's cache and derivation half define.
@@ -457,7 +485,7 @@ function deriveShapesFor(
 }
 
 /** The transform applied to a measured profile: a zero or non-finite factor leaves the harmonic. */
-function applyTransformOf(transform: readonly number[]): (profile: readonly number[]) => number[] {
+export function applyTransformOf(transform: readonly number[]): (profile: readonly number[]) => number[] {
 	return (profile: readonly number[]) =>
 		profile.map((h, i) => h * (Number.isFinite(transform[i]) ? transform[i] : 1));
 }

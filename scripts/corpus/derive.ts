@@ -29,7 +29,7 @@ import {
 	NOTHING_FINAL_MS,
 	STABLE_READINGS
 } from '../../src/lib/infrastructure/audio/chords/constants.ts';
-import { judgeWindow, decidedOf, medianScoresOf, silentToJudge } from '../../src/lib/infrastructure/audio/chords/judge.ts';
+import { judgeWindow, decidedOf, maxScoresOf, medianScoresOf, silentToJudge, type JudgeAggregation } from '../../src/lib/infrastructure/audio/chords/judge.ts';
 import {
 	DEFAULT_VARIANT,
 	type JudgeVariant
@@ -47,7 +47,7 @@ import {
 } from './loadTake.ts';
 import { measureProfile, type NoteSegment } from './profile.ts';
 import { OPENS_BEFORE_BEAT_S, replay, type ReplayExpectation } from './replay.ts';
-import type { Outcome } from './score.ts';
+import { classify, decideAt, type Outcome, type Verdict } from './score.ts';
 import { firstFinalOutcomesOf, outcomesOf, type Reading } from './sweep.ts';
 
 /** A click time this far inside the segment's edges has its full removal window in bounds. */
@@ -296,16 +296,17 @@ export interface CachedReading extends Reading {
 	order: number;
 	/**
 	 * The reading's peak-held spectrum — a copy, kept so any variant can be re-judged through
-	 * `judgeWindow` — exactly the spectrum `NnlsChordVerifier` judged its reports with. Under the
-	 * `'per-frame'` policy this is the window's max pool, labeled as such by the verifier; the
-	 * frames the reading actually judged are on `frames`.
+	 * `judgeWindow` — exactly the spectrum `NnlsChordVerifier` judged its reports with. Under
+	 * `'median'` and `'flatness-median'` it is the reading's median pool; under the per-frame
+	 * policies it is the window's max pool over the kept frames, labeled as such by the
+	 * verifier; the frames the reading actually judged are on `frames`.
 	 */
 	pooled: Float64Array;
 	/**
-	 * The window's frame stream, under the `'per-frame'` policy only: the frames the window's
-	 * LAST reading judged — every earlier reading judged a prefix of the same stream (frames
-	 * only accumulate). Kept once per window, never a copy per reading; each reading's slice is
-	 * `frames.slice(0, frameCount)`.
+	 * The window's frame stream, under the per-frame policies (`'per-frame'`,
+	 * `'flatness-per-frame'`) only: the frames the window's LAST reading judged — every earlier
+	 * reading judged a prefix of the same stream (frames only accumulate). Kept once per
+	 * window, never a copy per reading; each reading's slice is `frames.slice(0, frameCount)`.
 	 */
 	frames?: readonly Float64Array[];
 	/** How many of `frames` this reading judged (a prefix — the verifier only adds frames). */
@@ -365,6 +366,7 @@ export async function buildCache(
 		], {
 			pooling: options.pooling,
 			firstReadingMs: options.firstReadingMs,
+			aggregation: options.aggregation,
 			onPooled: (reading) =>
 				pooledReadings.push({
 					windowMs: reading.windowMs,
@@ -424,19 +426,21 @@ export async function buildCache(
 }
 
 /**
- * Judges a `'per-frame'` window's frames the way `judgeFrames` does — silent frames skipped, the
- * per-candidate scores medianed, the decision rule applied after the aggregation — with the
- * frames' scores memoized per frame object: the readings of one window judge prefixes of the
- * same stream, so within one re-evaluation each frame is judged once, not once per reading
- * (the fresh replay's semantics are `judgeFrames`' exactly; the memo only removes the O(F²)
- * recomputation that reading after reading of the same frames would pay).
+ * Judges a per-frame window's frames the way `judgeFrames` does — silent frames skipped, the
+ * per-candidate scores aggregated (median by default, max under the T8 option), the decision
+ * rule applied after the aggregation — with the frames' scores memoized per frame object: the
+ * readings of one window judge prefixes of the same stream, so within one re-evaluation each
+ * frame is judged once, not once per reading (the fresh replay's semantics are `judgeFrames`'s
+ * exactly; the memo only removes the O(F²) recomputation that reading after reading of the same
+ * frames would pay).
  */
 function judgeFramesMemoized(
 	frames: readonly Float64Array[],
 	sampleRate: number,
 	candidates: readonly ChordCandidate[],
 	variant: JudgeVariant,
-	memo: Map<Float64Array, Record<string, number>>
+	memo: Map<Float64Array, Record<string, number>>,
+	aggregation?: JudgeAggregation
 ): ChordVariantReport {
 	const perFrameScores: Record<string, number>[] = [];
 	for (const frame of frames) {
@@ -448,7 +452,7 @@ function judgeFramesMemoized(
 		}
 		perFrameScores.push(scores);
 	}
-	const scores = medianScoresOf(perFrameScores);
+	const scores = aggregation === 'max' ? maxScoresOf(perFrameScores) : medianScoresOf(perFrameScores);
 	return { id: variant.id, decided: decidedOf(scores, variant), scores };
 }
 
@@ -464,7 +468,8 @@ function judgeFramesMemoized(
 function cutReadingsOf(
 	cached: CachedEvent,
 	variant: JudgeVariant,
-	frameMemo: Map<Float64Array, Record<string, number>>
+	frameMemo: Map<Float64Array, Record<string, number>>,
+	aggregation?: JudgeAggregation
 ): Reading[] {
 	// The ids a round's expectation posed as expected, as the replay built them.
 	const expected = [cached.event.voicing.frets.join(',')];
@@ -487,7 +492,8 @@ function cutReadingsOf(
 						cached.sampleRate,
 						cached.candidates,
 						variant,
-						frameMemo
+						frameMemo,
+						aggregation
 					)
 				: judgeWindow(reading.pooled, cached.sampleRate, cached.candidates, variant);
 			sameCount = judged.decided !== null && judged.decided === previous ? sameCount + 1 : 1;
@@ -511,15 +517,21 @@ function cutReadingsOf(
 /**
  * The first-final outcomes of one variant, judged from the cache: each round's windows are cut at
  * the variant's own finalization (`cutReadingsOf`) and the cut sequences are walked by
- * `firstFinalOutcomesOf` exactly as `evaluate.ts` walks a fresh replay's.
+ * `firstFinalOutcomesOf` exactly as `evaluate.ts` walks a fresh replay's. `judge` carries the
+ * per-frame aggregation (plan T8): a cache built under an aggregating policy must re-judge the
+ * frames the same way the replay aggregated them.
  */
-export function evalOutcomes(cache: readonly CachedEvent[], variant: JudgeVariant): Outcome[] {
+export function evalOutcomes(
+	cache: readonly CachedEvent[],
+	variant: JudgeVariant,
+	judge?: { aggregation?: JudgeAggregation }
+): Outcome[] {
 	const frameMemo = new Map<Float64Array, Record<string, number>>();
 	const outcomes: Outcome[] = [];
 	for (const cached of cache) {
 		outcomes.push(
 			...firstFinalOutcomesOf(
-				cutReadingsOf(cached, variant, frameMemo),
+				cutReadingsOf(cached, variant, frameMemo, judge?.aggregation),
 				cached.event,
 				cached.candidates,
 				cached.takeId,
@@ -537,11 +549,15 @@ export function evalOutcomes(cache: readonly CachedEvent[], variant: JudgeVarian
  * each grid window. The `ChordReport` shape `outcomesOf` reads is rebuilt around the cut
  * readings' scores; nothing else of a report is read.
  */
-export function evalSweep(cache: readonly CachedEvent[], variant: JudgeVariant): Outcome[] {
+export function evalSweep(
+	cache: readonly CachedEvent[],
+	variant: JudgeVariant,
+	judge?: { aggregation?: JudgeAggregation }
+): Outcome[] {
 	const frameMemo = new Map<Float64Array, Record<string, number>>();
 	const outcomes: Outcome[] = [];
 	for (const cached of cache) {
-		const reports = cutReadingsOf(cached, variant, frameMemo).map(
+		const reports = cutReadingsOf(cached, variant, frameMemo, judge?.aggregation).map(
 			(reading): ChordReport => ({
 				time: 0,
 				windowMs: reading.windowMs,
@@ -555,6 +571,101 @@ export function evalSweep(cache: readonly CachedEvent[], variant: JudgeVariant):
 		);
 	}
 	return outcomes;
+}
+
+// ---- the confidence analysis (plan T8) ----
+
+/**
+ * One judged event's confidence at one sweep point: the scores the FIRST-FINAL reading held,
+ * whether the decision came out, and how far the expected chord was from winning it. The
+ * author-mandated margin view behind the TAR tables: a wrong or absent decision with a small
+ * margin is noise near the bar; a large one is a chord structurally out of reach of the profile.
+ */
+export interface ConfidenceRecord {
+	takeId: string;
+	eventIndex: number;
+	condition: string;
+	/** The expected chord's id (the frets the event played) — the analysis groups by it. */
+	chord: string;
+	/** The first-final decision at `point` (null when nothing was decided). */
+	decided: string | null;
+	/** The outcome's relation at `point` — `excluded` events carry it and are kept for accounting. */
+	relation: Verdict;
+	/** The finalizing reading's window, ms. */
+	windowMs: number;
+	/** Top score of the finalizing reading (production tie-break included), with the expected chord's and the runner-up's. */
+	winnerScore: number;
+	expectedScore: number;
+	secondScore: number;
+	/** `winner − expected`: positive when the expected chord lost its reading, ≤ 0 when it won. */
+	margin: number;
+	/** `winner − second`: the lead the finalizing reading held (the production margin axis). */
+	winnerVsSecond: number;
+	/** Whether the expected chord held the best score of the finalizing reading (« sait et se tait »). */
+	expectedBest: boolean;
+}
+
+/**
+ * The confidence records of one judging over one cache, at one point: the same first-final walk
+ * `firstFinalOutcomesOf` runs (the production finalization rules, `decideAt` at `point`), but
+ * each event's finalizing reading is kept WITH its scores. No extra replay — the cache's cut
+ * sequences (`cutReadingsOf`) carry everything; `judge` carries the per-frame aggregation when
+ * the cache was built under one. The variant is one for the whole cache, or mapped per event
+ * (shape (b) applies the measured profile to the measured chevalet-DI events only).
+ */
+export function confidenceRecordsOf(
+	cache: readonly CachedEvent[],
+	variantOf: JudgeVariant | ((entry: CachedEvent) => JudgeVariant),
+	point: { threshold: number; margin: number },
+	judge?: { aggregation?: JudgeAggregation }
+): ConfidenceRecord[] {
+	const frameMemo = new Map<Float64Array, Record<string, number>>();
+	const records: ConfidenceRecord[] = [];
+	for (const cached of cache) {
+		const variant = typeof variantOf === 'function' ? variantOf(cached) : variantOf;
+		const readings = cutReadingsOf(cached, variant, frameMemo, judge?.aggregation);
+		const expected = cached.candidates
+			.filter((candidate) => candidate.kind === 'expected')
+			.map((candidate) => candidate.id);
+		const isExpected = new Set(expected);
+		let previous: string | undefined;
+		let sameCount = 0;
+		for (let i = 0; i < readings.length; i++) {
+			const reading = readings[i];
+			const decided = decideAt(reading.scores, expected, point);
+			sameCount = decided !== null && decided === previous ? sameCount + 1 : 1;
+			previous = decided;
+			const finalized =
+				i === readings.length - 1 ||
+				(decided !== null && isExpected.has(decided)) ||
+				(decided !== null && sameCount >= STABLE_READINGS) ||
+				(decided === null && reading.windowMs >= NOTHING_FINAL_MS);
+			if (!finalized) continue;
+			const ranked = Object.entries(reading.scores).sort(
+				([aId, aScore], [bId, bScore]) =>
+					bScore - aScore || Number(isExpected.has(bId)) - Number(isExpected.has(aId))
+			);
+			const winnerScore = ranked[0]?.[1] ?? 0;
+			const expectedScore = Math.max(0, ...expected.map((id) => reading.scores[id] ?? 0));
+			records.push({
+				takeId: cached.takeId,
+				eventIndex: cached.eventIndex,
+				condition: cached.condition,
+				chord: cached.event.voicing.frets.join(','),
+				decided,
+				relation: classify(decided, cached.event, cached.candidates),
+				windowMs: reading.windowMs,
+				winnerScore,
+				expectedScore,
+				secondScore: ranked[1]?.[1] ?? 0,
+				margin: winnerScore - expectedScore,
+				winnerVsSecond: winnerScore - (ranked[1]?.[1] ?? 0),
+				expectedBest: ranked.length > 0 && isExpected.has(ranked[0][0])
+			});
+			break;
+		}
+	}
+	return records;
 }
 
 // ---- the coordinate ascent ----

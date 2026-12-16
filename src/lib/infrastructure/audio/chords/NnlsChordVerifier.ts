@@ -54,9 +54,10 @@ export interface PooledReading {
 	 */
 	pooled: Float64Array;
 	/**
-	 * The window's frames whole (copies), when the policy is `'per-frame'`: judging them one by
-	 * one and medianing the scores per candidate is what the reading decided on, and no single
-	 * spectrum holds it. Absent under the policies that judge a pooled spectrum.
+	 * The window's frames whole (copies), when the policy is `'per-frame'` or
+	 * `'flatness-per-frame'`: judging them one by one and aggregating the scores per candidate is
+	 * what the reading decided on, and no single spectrum holds it. Absent under the policies
+	 * that judge a pooled spectrum.
 	 */
 	frames?: readonly Float64Array[];
 }
@@ -64,8 +65,18 @@ export interface PooledReading {
 /** Significant digits kept for each journaled magnitude. */
 const KEPT_DIGITS = 4;
 
-/** How a window pools the spectra since its attack into the spectrum it is judged on. */
-export type Pooling = 'max' | 'median' | 'flatness' | 'per-frame';
+/**
+ * How a window pools the spectra since its attack into the spectrum it is judged on. `'max'` is
+ * the production default; `'median'` the per-bin median; `'flatness'` the max over the frames
+ * flatter than FLATNESS_GATE; `'flatness-median'` the per-bin median over those gated frames
+ * (the gate drops the noisy frames FIRST, then the median pools the survivors); `'per-frame'`
+ * judges each frame on its own; `'flatness-per-frame'` the same per-frame judging over the
+ * gated frames only.
+ */
+export type Pooling = 'max' | 'median' | 'flatness' | 'flatness-median' | 'per-frame' | 'flatness-per-frame';
+
+/** How a per-frame window's per-frame scores aggregate (before the decision rule, as ever). */
+export type PoolAggregation = 'median' | 'max';
 
 /** A spectrum of the round, over the samples from `start` to `end` (audio s). */
 interface TimedSpectrum {
@@ -107,6 +118,8 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 	private readonly active: string;
 	/** How a window pools the spectra since its attack into the spectrum it is judged on. */
 	private readonly pooling: Pooling;
+	/** How a per-frame window's per-frame scores aggregate (the `'median'` default). */
+	private readonly aggregation: PoolAggregation;
 	/** Length in ms of a window's first reading, ahead of FIRST_READING_MS when set earlier. */
 	private readonly firstReadingMs: number;
 	private readonly diagnostics: DiagnosticSink | undefined;
@@ -134,11 +147,20 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 			/**
 			 * How a window pools the spectra since its attack: `'max'` keeps each bin's peak (the
 			 * default), `'median'` the per-bin median over the frames, `'flatness'` the max over
-			 * the frames flatter than FLATNESS_GATE, `'per-frame'` judges each frame on its own —
-			 * a candidate scores the median of its per-frame scores, silent frames (no energy
-			 * over the bins the judge keeps) left out of it.
+			 * the frames flatter than FLATNESS_GATE, `'flatness-median'` the per-bin median over
+			 * those gated frames (gate first, then median), `'per-frame'` judges each frame on
+			 * its own — a candidate scores the median of its per-frame scores, silent frames (no
+			 * energy over the bins the judge keeps) left out of it — and `'flatness-per-frame'`
+			 * the same per-frame judging over the gated frames only.
 			 */
 			pooling?: Pooling;
+			/**
+			 * How a per-frame window's per-frame scores aggregate into the record the decision
+			 * rule reads (plan T8): `'median'` (the default) or `'max'` — accept if any single
+			 * frame's score clears the bar. Shared by `'per-frame'` and `'flatness-per-frame'`;
+			 * the gate sits before it, the aggregation switch after it, same as plain per-frame.
+			 */
+			aggregation?: PoolAggregation;
 			/** The first reading's length in ms, earlier than FIRST_READING_MS when set so. */
 			firstReadingMs?: number;
 			/** Gets each expectation and each report whole, with its spectrum, when enabled. */
@@ -148,6 +170,7 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 		} = {}
 	) {
 		this.pooling = options.pooling ?? 'max';
+		this.aggregation = options.aggregation ?? 'median';
 		this.firstReadingMs = options.firstReadingMs ?? FIRST_READING_MS;
 		this.diagnostics = options.diagnostics;
 		this.onPooled = options.onPooled;
@@ -279,12 +302,15 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 		if (!expectation || !pooled) return false;
 		const journal = this.diagnostics?.enabled ? this.diagnostics : null;
 		const started = journal ? performance.now() : 0;
-		// Under 'per-frame' the frames are judged one by one and the scores medianed per
-		// candidate, before the decision rule reads them; the other policies judge the pool.
-		const perFrame = this.pooling === 'per-frame';
+		// Under the per-frame policies the frames are judged one by one and the scores aggregated
+		// per candidate (median or max, before the decision rule reads them); the other policies
+		// judge the pool.
+		const perFrame = this.pooling === 'per-frame' || this.pooling === 'flatness-per-frame';
 		const variants = this.variants.map((variant) =>
 			perFrame
-				? judgeFrames(w.frames, this.rate, expectation.candidates, variant)
+				? judgeFrames(w.frames, this.rate, expectation.candidates, variant, {
+						aggregation: this.aggregation
+					})
 				: judgeWindow(pooled, this.rate, expectation.candidates, variant)
 		);
 		const judgeMs = journal ? performance.now() - started : 0;
@@ -293,8 +319,8 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 			attack: w.attack,
 			windowMs,
 			pooled: new Float64Array(pooled),
-			// No single spectrum was judged under 'per-frame': the frames were, so they go along,
-			// and `pooled` carries the window's max pool for the journal's usual shape.
+			// Under the per-frame policies the frames were judged one by one, so they go along (the
+			// max pool `pooled` carries is the kept frames', labeled as such for the journal).
 			...(perFrame ? { frames: w.frames.map((frame) => new Float64Array(frame)) } : {})
 		});
 		w.sameCount = decided !== null && decided === w.decided ? w.sameCount + 1 : 1;
@@ -326,18 +352,32 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 	private pool(w: OpenWindow, spectra: readonly TimedSpectrum[], until: number): void {
 		for (const spectrum of spectra) {
 			if (spectrum.start < w.attack || spectrum.end > until) continue;
-			if (this.pooling === 'median') {
+			if (this.pooling === 'median' || this.pooling === 'flatness-median') {
 				// The pool is the per-bin median over the frames kept so far: a transient louder
-				// than the tenue in every bin is minority and drops out.
+				// than the tenue in every bin is minority and drops out. 'flatness-median' gates
+				// first — a frame flatter than FLATNESS_GATE is broadband noise, a transient:
+				// dropped BEFORE the median ever sees it, so a transient holding the majority of
+				// a reading's frames cannot become the median either.
+				if (this.pooling === 'flatness-median') {
+					if (spectralFlatness(spectrum.magnitudes, this.rate) > FLATNESS_GATE) continue;
+				}
 				w.frames.push(spectrum.magnitudes);
 				w.pooled = medianPool(w.frames);
 				continue;
 			}
-			if (this.pooling === 'per-frame') {
-				// The window keeps every frame: each reading judges them one by one and medians
-				// the scores per candidate. The max pool still accumulates, for the journal and
+			if (this.pooling === 'per-frame' || this.pooling === 'flatness-per-frame') {
+				// The window keeps the frames the per-frame judging reads — under
+				// 'flatness-per-frame' only the ones the gate lets through (the gate sits before
+				// the judging; the aggregation switch sits after it, same as plain per-frame).
+				// The max pool still accumulates over the kept frames, for the journal and
 				// `onPooled` to carry a spectrum of the usual shape, and as the marker that the
 				// window has something to read.
+				if (
+					this.pooling === 'flatness-per-frame' &&
+					spectralFlatness(spectrum.magnitudes, this.rate) > FLATNESS_GATE
+				) {
+					continue;
+				}
 				w.frames.push(spectrum.magnitudes);
 			}
 			if (

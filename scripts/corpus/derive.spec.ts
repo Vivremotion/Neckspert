@@ -145,7 +145,11 @@ function buildCorpus(): string {
 function freshOutcomes(
 	corpusDir: string,
 	variant: JudgeVariant,
-	options: { pooling?: 'max' | 'median' | 'flatness' | 'per-frame'; firstReadingMs?: number } = {}
+	options: {
+		pooling?: 'max' | 'median' | 'flatness' | 'per-frame' | 'flatness-median' | 'flatness-per-frame';
+		firstReadingMs?: number;
+		aggregation?: 'median' | 'max';
+	} = {}
 ): Outcome[] {
 	const take: LoadedTake = loadTake(corpusDir, JSON_NAME);
 	const wavs = new Map<string, WavFile>();
@@ -230,12 +234,28 @@ describe('the per-policy cache (plan T7)', () => {
 		['flatness', { pooling: 'flatness' as const }],
 		['per-frame', { pooling: 'per-frame' as const }],
 		['first reading 200', { firstReadingMs: 200 }],
-		['per-frame at first reading 200', { pooling: 'per-frame' as const, firstReadingMs: 200 }]
+		['per-frame at first reading 200', { pooling: 'per-frame' as const, firstReadingMs: 200 }],
+		// The T8 members: the gate-then-median and gate-then-per-frame combinations, and the
+		// per-frame aggregation option (the cache's re-judging must aggregate as the replay did).
+		['flatness-median', { pooling: 'flatness-median' as const }],
+		['flatness-per-frame', { pooling: 'flatness-per-frame' as const }],
+		[
+			'per-frame aggregated by max',
+			{ pooling: 'per-frame' as const, aggregation: 'max' as const }
+		],
+		[
+			'flatness-per-frame aggregated by max',
+			{ pooling: 'flatness-per-frame' as const, aggregation: 'max' as const }
+		]
 	] as const) {
 		it(`rebuilds the first-final outcomes of a fresh ${name} replay, strictly`, async () => {
 			const corpusDir = buildCorpus();
 			const policyCache = await buildCache(corpusDir, { click: 'subtract', profile: 'default', ...options });
-			const fromCache = evalOutcomes(policyCache, DEFAULT_VARIANT);
+			const fromCache = evalOutcomes(
+				policyCache,
+				DEFAULT_VARIANT,
+				options.aggregation ? { aggregation: options.aggregation } : undefined
+			);
 			const fresh = freshOutcomes(corpusDir, DEFAULT_VARIANT, options);
 			expect(fresh.length, 'every chord event swept: 70 grid pairs each').toBe(3 * 70);
 			expect(fromCache).toEqual(fresh);

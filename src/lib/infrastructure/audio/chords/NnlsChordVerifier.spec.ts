@@ -10,8 +10,8 @@ import {
 	SPECTRUM_KEEP_MAX_HZ,
 	SPECTRUM_KEEP_MIN_HZ
 } from './constants';
-import { NnlsChordVerifier, type PooledReading } from './NnlsChordVerifier';
-import { judgeFrames, judgeWindow, medianScoresOf } from './judge';
+import { NnlsChordVerifier, type Pooling, type PooledReading } from './NnlsChordVerifier';
+import { judgeFrames, judgeWindow, maxScoresOf, medianScoresOf } from './judge';
 import { DEFAULT_VARIANT } from './variants';
 import { FakeFrameSource } from './testing/frames';
 import { dCandidates, synthChordSignal } from './testing/synthChord';
@@ -71,6 +71,65 @@ function chordWithTransient(): Float32Array {
 		state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
 		signal[i] += ((state / 2 ** 32) * 2 - 1) * 1.0;
 	}
+	return signal;
+}
+
+/**
+ * Reads a signal under `pooling` (and, optionally, a per-frame aggregation): one attack, told as
+ * the sensor does, and every reading's pooled spectrum(s). The expected candidate is a wrong
+ * one unless `expected` says otherwise, so the readings go on past the transient and the last
+ * pooled spectrum holds the whole tenue.
+ */
+function readingsUnder(
+	signal: Float32Array,
+	pooling: Pooling,
+	options: { aggregation?: 'median' | 'max'; expected?: readonly string[] } = {}
+) {
+	const source = new FakeFrameSource(48000, signal);
+	const attacks = new FakeAttackDetector();
+	const pooleds: PooledReading[] = [];
+	const verifier = new NnlsChordVerifier(source, attacks, {
+		pooling,
+		...(options.aggregation ? { aggregation: options.aggregation } : {}),
+		onPooled: (reading) => pooleds.push(reading)
+	});
+	const reports: ChordReport[] = [];
+	verifier.onReport((report) => reports.push(report));
+	verifier.expect(expectation(0.9, options.expected ?? ['0,1,0']));
+	source.playUntil(1.0 + ATTACK_NOTICE_S);
+	attacks.emit({ time: 1.003, strength: 1 });
+	source.playUntil();
+	return { pooleds, reports };
+}
+
+/**
+ * A chord, plus ~190 ms of loud broadband noise right after its attack: a transient that holds
+ * the MAJORITY of the first reading's frames — the case the plain median cannot repair (the
+ * transient's frames are the median) but the flatness gate drops first.
+ */
+function chordWithMajorityTransient(): Float32Array {
+	const sampleRate = 48000;
+	const signal = synthChordSignal(D_232, sampleRate, { durationS: 3.6, attackS: 1.0 });
+	let state = 99;
+	for (let i = Math.floor(1.003 * sampleRate); i < Math.floor(1.193 * sampleRate); i++) {
+		state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+		signal[i] += ((state / 2 ** 32) * 2 - 1) * 2.0;
+	}
+	return signal;
+}
+
+/** D 2-3-2 plucked low to high, `spacingS` apart, each note louder so each sets off an onset. */
+function arpeggioSignal(spacingS: number): Float32Array {
+	const sampleRate = 48000;
+	const signal = new Float32Array(sampleRate * 3.6);
+	D_232.forEach((midi, i) => {
+		const note = synthChordSignal([midi], sampleRate, {
+			durationS: 3.6,
+			attackS: 1.0 + i * spacingS
+		});
+		const gain = [1, 1.8, 3.2][i];
+		for (let j = 0; j < signal.length; j++) signal[j] += note[j] * gain;
+	});
 	return signal;
 }
 
@@ -352,6 +411,49 @@ describe('NnlsChordVerifier', () => {
 			}
 			expect(flatness.reports.at(-1)?.decided).toBe('2,3,2');
 		});
+
+		it("'flatness-median' gates the transient frames out FIRST, then medians the survivors", () => {
+			// A transient holding the MAJORITY of the first readings' frames is the case the plain
+			// median cannot repair — its frames ARE the median — while the gate drops them before
+			// the median ever sees them: the gated pool never rises above the tenue's leakage in
+			// the noise bins, and the chord reads as soon as surviving frames exist.
+			const signal = chordWithMajorityTransient();
+			const median = readingsUnder(signal, 'median');
+			const flatMedian = readingsUnder(signal, 'flatness-median');
+			// The plain median: the transient's level sits IN the pool, nothing decides while it
+			// holds the majority.
+			const pooledMedian250 = median.pooleds.find((p) => p.windowMs === 250)!.pooled;
+			for (const bin of NOISE_BINS) {
+				expect(pooledMedian250[bin]).toBeGreaterThan(5);
+			}
+			expect(median.reports.filter((r) => r.windowMs <= 400).every((r) => r.decided === null)).toBe(true);
+			// The gate-then-median: the transient's frames never enter the pool.
+			const firstFlat = flatMedian.pooleds[0];
+			expect(firstFlat.windowMs).toBeGreaterThan(250);
+			for (const bin of NOISE_BINS) {
+				expect(firstFlat.pooled[bin]).toBeLessThan(pooledMedian250[bin] / 5);
+			}
+			expect(flatMedian.reports.find((r) => r.final)?.decided).toBe('2,3,2');
+		});
+
+		it("'flatness-per-frame' gates the transient frames out, then judges the survivors per frame", () => {
+			// Same majority transient: plain per-frame judges the transient's frames one by one
+			// (majority — nothing decides while they hold), the gate drops them first and the
+			// survivors decide the true chord as soon as they exist.
+			const signal = chordWithMajorityTransient();
+			const perFrame = readingsUnder(signal, 'per-frame', { expected: ['2,3,2'] });
+			const flatPerFrame = readingsUnder(signal, 'flatness-per-frame', { expected: ['2,3,2'] });
+			expect(
+				perFrame.reports.filter((r) => r.windowMs <= 400).every((r) => r.decided === null)
+			).toBe(true);
+			const firstFlat = flatPerFrame.pooleds[0];
+			expect(firstFlat.windowMs).toBeGreaterThan(250);
+			// At the same reading the gated policy has judged fewer frames: the transient's are
+			// out (here at the flat policy's first reading, the plain policy still carries them).
+			const perFrameSame = perFrame.pooleds.find((p) => p.windowMs === firstFlat.windowMs)!;
+			expect(firstFlat.frames!.length).toBeLessThan(perFrameSame.frames!.length);
+			expect(flatPerFrame.reports.find((r) => r.final)?.decided).toBe('2,3,2');
+		});
 	});
 
 	describe("the 'per-frame' policy", () => {
@@ -491,6 +593,56 @@ describe('NnlsChordVerifier', () => {
 			expect(medianScoresOf([{ a: 0.42 }])).toEqual({ a: 0.42 });
 			// No usable frame: an empty score record, nothing to decide on.
 			expect(medianScoresOf([])).toEqual({});
+		});
+
+		it("aggregation 'max' keeps the best frame's score per candidate, computable by hand", () => {
+			expect(maxScoresOf([{ a: 0.1, b: 0.9 }, { a: 0.5, b: 0.5 }, { a: 0.3, b: 0.7 }])).toEqual({
+				a: 0.5,
+				b: 0.9
+			});
+			// A single frame: the max is that frame.
+			expect(maxScoresOf([{ a: 0.42 }])).toEqual({ a: 0.42 });
+			// No usable frame: an empty score record, nothing to decide on.
+			expect(maxScoresOf([])).toEqual({});
+		});
+
+		it("judgeFrames aggregates by median by default and by max when asked, on the same frames", () => {
+			const { pooleds } = readingsOf('per-frame');
+			const frames = pooleds.find((p) => p.windowMs === 250)!.frames!;
+			const perFrameScores = frames.map(
+				(frame) => judgeWindow(frame, 48000, dCandidates(), DEFAULT_VARIANT).scores
+			);
+			const maxed = judgeFrames(frames, 48000, dCandidates(), DEFAULT_VARIANT, {
+				aggregation: 'max'
+			});
+			const expected = maxScoresOf(perFrameScores);
+			expect(maxed.scores).toEqual(expected);
+			// The median stays the default: dropping the option reads exactly as before.
+			expect(judgeFrames(frames, 48000, dCandidates(), DEFAULT_VARIANT).scores).toEqual(
+				medianScoresOf(perFrameScores)
+			);
+		});
+
+		it("aggregation 'max' decides where the median does not, on both per-frame variants", () => {
+			// An arpeggio whose notes land one by one inside the first reading: most of its frames
+			// hold partial chords (their scores sit under the threshold, and a partial-chord
+			// candidate wins the median), a few late frames hold the whole chord. The median over
+			// the frames does not produce the expected decision; the best frame does. This is the
+			// author's per-frame@max proposal measured honestly: max succeeds here.
+			const signal = arpeggioSignal(0.1);
+			const firstOf = (run: ReturnType<typeof readingsUnder>) =>
+				run.reports.find((report) => report.windowMs === 250)!;
+			const median = firstOf(readingsUnder(signal, 'per-frame', { expected: ['2,3,2'] }));
+			const max = firstOf(
+				readingsUnder(signal, 'per-frame', { expected: ['2,3,2'], aggregation: 'max' })
+			);
+			expect(median.decided).not.toBe('2,3,2');
+			expect(max.decided).toBe('2,3,2');
+			// The aggregation switch is shared: the flatness gate sits before it, same switch.
+			const flatMax = firstOf(
+				readingsUnder(signal, 'flatness-per-frame', { expected: ['2,3,2'], aggregation: 'max' })
+			);
+			expect(flatMax.decided).toBe('2,3,2');
 		});
 	});
 

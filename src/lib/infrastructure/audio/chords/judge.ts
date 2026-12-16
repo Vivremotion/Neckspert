@@ -136,22 +136,49 @@ export function silentToJudge(pooled: Float64Array, sampleRate: number): boolean
 }
 
 /**
- * Judges each frame of a `'per-frame'` window on its own and medians the scores per candidate
- * (`decideAt`'s rule, applied after the aggregation, as ever): a silent frame — no energy over
- * the bins the judge keeps — does not count in the median, and a window without one usable frame
- * scores an empty record and decides nothing, without NaN.
+ * How a `'per-frame'` window's per-frame scores aggregate into the record the decision rule
+ * reads: `'median'` (the default, plan T6) medians them per candidate — a transient's minority
+ * frames drop out; `'max'` (plan T8, the author's proposal) keeps the best frame's score — a
+ * candidate accepted if any single frame clears the bar.
+ */
+export type JudgeAggregation = 'median' | 'max';
+
+/**
+ * The best of each candidate's scores over the frames judged one by one: the `'max'` member of
+ * `JudgeAggregation` — the accept-if-any-single-frame-clears-the-bar reading of a window.
+ * Exported for the tests and the harness's per-frame re-judging.
+ */
+export function maxScoresOf(perFrameScores: readonly Record<string, number>[]): Record<string, number> {
+	const scores: Record<string, number> = {};
+	const ids = new Set(perFrameScores.flatMap((frameScores) => Object.keys(frameScores)));
+	for (const id of ids) {
+		scores[id] = round(Math.max(...perFrameScores.map((frameScores) => frameScores[id] ?? 0)));
+	}
+	return scores;
+}
+
+/**
+ * Judges each frame of a `'per-frame'` window on its own, aggregates the scores per candidate
+ * (median by default; `aggregation: 'max'` keeps the best frame's), then applies the decision
+ * rule: a silent frame — no energy over the bins the judge keeps — does not count in the
+ * aggregation, and a window without one usable frame scores an empty record and decides
+ * nothing, without NaN.
  */
 export function judgeFrames(
 	frames: readonly Float64Array[],
 	sampleRate: number,
 	candidates: readonly ChordCandidate[],
-	variant: JudgeVariant
+	variant: JudgeVariant,
+	options: { aggregation?: JudgeAggregation } = {}
 ): ChordVariantReport {
 	const perFrameScores: Record<string, number>[] = [];
 	for (const frame of frames) {
 		if (silentToJudge(frame, sampleRate)) continue;
 		perFrameScores.push(judgeWindow(frame, sampleRate, candidates, variant).scores);
 	}
-	const scores = medianScoresOf(perFrameScores);
+	const scores =
+		options.aggregation === 'max'
+			? maxScoresOf(perFrameScores)
+			: medianScoresOf(perFrameScores);
 	return { id: variant.id, decided: decidedOf(scores, variant), scores };
 }

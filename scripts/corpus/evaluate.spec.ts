@@ -879,6 +879,83 @@ describe('the judge-policy options of the harness (plan T7)', () => {
 		expect(report).toContain('--pooling=per-frame');
 		expect(report).toContain('--first-reading=200');
 	});
+
+	it('plumbs --aggregation to replay: the per-frame sweep aggregates by max (plan T8)', () => {
+		// A take the two aggregations read differently: a D major arpeggio whose notes land one
+		// by one inside the first reading — the median of the per-frame scores stays on a
+		// partial-chord candidate, the max catches the whole-chord frames (the verifier spec
+		// pins the reading-level effect; this pins the CLI option reaching `replay`).
+		const arpeggioDir = mkdtempSync(join(tmpdir(), 'neckspert-agg-corpus-'));
+		const sampleRate = readWavFile(join(FIXTURES_DIR, RECOGNIZED[0].file)).sampleRate;
+		const wav = new Float32Array(sampleRate * 4);
+		[57, 62, 66].forEach((midi, i) => {
+			const note = synthChordSignal([midi], sampleRate, {
+				durationS: 4,
+				attackS: 0.5 + i * 0.1
+			});
+			const gain = [1, 1.8, 3.2][i];
+			for (let j = 0; j < wav.length; j++) wav[j] += (note[j] ?? 0) * gain;
+		});
+		writeWav(join(arpeggioDir, 'arp.wav'), wav, sampleRate);
+		writeFileSync(
+			join(arpeggioDir, 'arp.wav.json'),
+			JSON.stringify(
+				{
+					format: 'neckspert-triads-corpus',
+					version: 1,
+					id: 'agg-arp',
+					script: 'relier',
+					style: 'plaque',
+					input: { kind: 'di', deviceLabel: 'test', sampleRate, builtInGain: 1 },
+					guitar: '—',
+					tempoBpm: 150,
+					countInBeats: 0,
+					latencyMs: null,
+					firstBeatSec: 0,
+					wav: 'arp.wav',
+					events: [
+						{
+							index: 0,
+							kind: 'chord',
+							voicing: {
+								chord: 'D',
+								root: 'D',
+								quality: 'major',
+								rootString: 'G',
+								frets: [2, 3, 2],
+								midi: [57, 62, 66]
+							},
+							note: null,
+							previous: null,
+							'ringing': 'none',
+							beat: 1,
+							timeSec: 0.5,
+							ok: true
+						}
+					]
+				},
+				null,
+				'\t'
+			)
+		);
+		const runCsv = (aggregation?: 'median' | 'max') => {
+			const outDir = mkdtempSync(join(tmpdir(), 'neckspert-agg-run-'));
+			runEvaluate(arpeggioDir, outDir, {
+				click: 'subtract',
+				profile: 'default',
+				pooling: 'per-frame',
+				...(aggregation ? { aggregation } : {})
+			});
+			return {
+				csv: readFileSync(join(outDir, 'scores.csv'), 'utf8'),
+				report: readFileSync(join(outDir, 'report.md'), 'utf8')
+			};
+		};
+		const medianRun = runCsv();
+		const maxRun = runCsv('max');
+		expect(maxRun.csv).not.toBe(medianRun.csv);
+		expect(maxRun.report).toContain('--aggregation=max');
+	});
 });
 
 describe('the judge-policy CLI parsing', () => {
@@ -892,5 +969,14 @@ describe('the judge-policy CLI parsing', () => {
 		expect(() => parseCli(['a', 'b', '--pooling=mean'])).toThrow(/pooling/i);
 		expect(() => parseCli(['a', 'b', '--first-reading=0'])).toThrow(/first-reading/i);
 		expect(() => parseCli(['a', 'b', '--first-reading=soon'])).toThrow(/first-reading/i);
+	});
+
+	it('parses --aggregation and rejects unknown values (plan T8)', () => {
+		expect(parseCli(['a', 'b', '--aggregation=max']).options).toEqual({
+			click: 'subtract',
+			profile: 'default',
+			aggregation: 'max'
+		});
+		expect(() => parseCli(['a', 'b', '--aggregation=mean'])).toThrow(/aggregation/i);
 	});
 });
