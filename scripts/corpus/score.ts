@@ -135,6 +135,72 @@ function scoreOf(
 	return { ...point, tar, worstFar, feasible: worstFar <= MAX_FAR };
 }
 
+/** TAR and per-relation FAR of one sweep point over one condition's judged outcomes. */
+function conditionScore(
+	outcomes: readonly Outcome[],
+	condition: string,
+	point: { threshold: number; margin: number }
+): { tar: number; worstFar: number; feasible: boolean } {
+	const judged = outcomes.filter(
+		(outcome) =>
+			outcome.condition === condition &&
+			outcome.relation !== 'excluded' &&
+			outcome.threshold === point.threshold &&
+			outcome.margin === point.margin
+	);
+	if (judged.length === 0) return { tar: 0, worstFar: 1, feasible: false };
+	const share = (relation: Verdict) =>
+		judged.filter((outcome) => outcome.relation === relation).length / judged.length;
+	const worstFar = Math.max(...FAR_RELATIONS.map(share));
+	return { tar: share('expected'), worstFar, feasible: worstFar <= MAX_FAR };
+}
+
+/**
+ * The global operating point at one window: among the outcomes finalized by `windowMs` (the
+ * first-final outcomes carry their finalizing window; a decision taken counts at that window and
+ * every later one), the sweep point that is feasible (FAR ≤ 2 % in every relation) in EVERY
+ * condition while maximizing the TAR of the worst condition. Among equal minima the stricter
+ * point wins (higher threshold, then higher margin). With no globally feasible point, the point
+ * whose worst condition is least infeasible is returned (smallest worst-relation FAR) — the
+ * caller's report must say so, as `operatingPoint`'s fallback does.
+ */
+export function globalOperatingPoint(
+	outcomes: readonly Outcome[],
+	windowMs: number
+): { threshold: number; margin: number } {
+	const scoped = outcomes.filter((outcome) => outcome.windowMs <= windowMs);
+	if (scoped.length === 0) throw new Error('globalOperatingPoint: no outcomes finalized by windowMs');
+	const points = new Map<string, { threshold: number; margin: number }>();
+	for (const outcome of scoped) {
+		points.set(`${outcome.threshold}|${outcome.margin}`, {
+			threshold: outcome.threshold,
+			margin: outcome.margin
+		});
+	}
+	const conditions = new Set(scoped.map((outcome) => outcome.condition));
+	const scored = [...points.values()].map((point) => {
+		const perCondition = [...conditions].map((condition) => ({
+			...conditionScore(scoped, condition, point)
+		}));
+		const minTar = Math.min(...perCondition.map((entry) => entry.tar));
+		const maxWorstFar = Math.max(...perCondition.map((entry) => entry.worstFar));
+		return {
+			...point,
+			minTar,
+			maxWorstFar,
+			feasible: perCondition.every((entry) => entry.feasible)
+		};
+	});
+	const best = scored
+		.filter((score) => score.feasible)
+		.sort((a, b) => b.minTar - a.minTar || b.threshold - a.threshold || b.margin - a.margin)[0];
+	if (best) return { threshold: best.threshold, margin: best.margin };
+	const fallback = scored.sort(
+		(a, b) => a.maxWorstFar - b.maxWorstFar || b.minTar - a.minTar || b.threshold - a.threshold
+	)[0];
+	return { threshold: fallback.threshold, margin: fallback.margin };
+}
+
 /**
  * The operating point over the whole set it is given: TAR maximal with FAR ≤ 2 % in every relation
  * (the spike's rule). Grouping by condition × window is the caller's job. Among equal-TAR feasible

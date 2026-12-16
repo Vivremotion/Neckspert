@@ -36,6 +36,20 @@ export interface KeptSpectrum {
 	magnitudes: number[];
 }
 
+/**
+ * A reading's peak-held spectrum, handed to the optional `onPooled` hook. The offline derivation
+ * (harness, `scripts/corpus/derive.ts`) re-judges these spectra at any variant instead of
+ * replaying the take per candidate profile; the hook is absent by default and then costs nothing.
+ */
+export interface PooledReading {
+	/** Audio time (s) of the attack the reading's window opened at. */
+	attack: number;
+	/** The reading's span since the attack, ms — as on the report it accompanies. */
+	windowMs: number;
+	/** The window's peak-held spectrum (a copy; the window keeps pooling into its own). */
+	pooled: Float64Array;
+}
+
 /** Significant digits kept for each journaled magnitude. */
 const KEPT_DIGITS = 4;
 
@@ -72,6 +86,7 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 	private readonly variants: readonly JudgeVariant[];
 	private readonly active: string;
 	private readonly diagnostics: DiagnosticSink | undefined;
+	private readonly onPooled?: (reading: PooledReading) => void;
 	private readonly listeners = new Set<(report: ChordReport) => void>();
 	private expectation: ChordExpectation | null = null;
 	private windows: OpenWindow[] = [];
@@ -94,9 +109,12 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 			active?: string;
 			/** Gets each expectation and each report whole, with its spectrum, when enabled. */
 			diagnostics?: DiagnosticSink;
+			/** Gets each reading's peak-held spectrum, when the offline derivation replays once. */
+			onPooled?: (reading: PooledReading) => void;
 		} = {}
 	) {
 		this.diagnostics = options.diagnostics;
+		this.onPooled = options.onPooled;
 		this.variants = options.variants ?? [DEFAULT_VARIANT];
 		this.active = options.active ?? this.variants[0].id;
 		if (!this.variants.some((v) => v.id === this.active)) {
@@ -229,6 +247,7 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 		);
 		const judgeMs = journal ? performance.now() - started : 0;
 		const decided = variants.find((v) => v.id === this.active)?.decided ?? null;
+		this.onPooled?.({ attack: w.attack, windowMs, pooled: new Float64Array(pooled) });
 		w.sameCount = decided !== null && decided === w.decided ? w.sameCount + 1 : 1;
 		w.decided = decided;
 		const final =

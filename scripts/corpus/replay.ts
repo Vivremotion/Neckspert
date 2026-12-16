@@ -1,11 +1,21 @@
 import type { ChordCandidate, ChordReport } from '../../src/lib/application/ports';
 import { WebAudioAttackDetector } from '../../src/lib/infrastructure/audio/attacks';
-import { NnlsChordVerifier } from '../../src/lib/infrastructure/audio/chords/NnlsChordVerifier';
+import { NnlsChordVerifier, type PooledReading } from '../../src/lib/infrastructure/audio/chords/NnlsChordVerifier';
 import { FakeFrameSource } from '../../src/lib/infrastructure/audio/chords/testing/frames';
 import type { JudgeVariant } from '../../src/lib/infrastructure/audio/chords/variants';
 
 /** The round opens a little before the beat: early strums still count. */
 export const OPENS_BEFORE_BEAT_S = 0.2;
+
+/** Options of a replay beyond its expectations and variants. */
+export interface ReplayOptions {
+	/**
+	 * Gets each reading's peak-held spectrum as it is reported. The offline derivation (T3)
+	 * collects them from a single replay per take — the spectrum cache — and re-judges them at
+	 * any variant; absent, nothing is handed over and the replay behaves exactly as before.
+	 */
+	onPooled?: (reading: PooledReading) => void;
+}
 
 /** What one round of a take listens for, at the times of the production engine. */
 export interface ReplayExpectation {
@@ -30,12 +40,14 @@ export function replay(
 	samples: Float32Array,
 	sampleRate: number,
 	expectations: readonly ReplayExpectation[],
-	variants: readonly JudgeVariant[]
+	variants: readonly JudgeVariant[],
+	options?: ReplayOptions
 ): ChordReport[] {
 	const source = new FakeFrameSource(sampleRate, samples);
 	const verifier = new NnlsChordVerifier(source, new WebAudioAttackDetector(source), {
 		variants,
-		active: variants[0]?.id
+		active: variants[0]?.id,
+		onPooled: options?.onPooled
 	});
 	const reports: ChordReport[] = [];
 	verifier.onReport((report) => reports.push(report));
