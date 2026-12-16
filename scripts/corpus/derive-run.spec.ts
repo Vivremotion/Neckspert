@@ -7,7 +7,7 @@ import { DEFAULT_VARIANT } from '../../src/lib/infrastructure/audio/chords/varia
 import { buildCache, evalOutcomes } from './derive';
 import { loadTake } from './loadTake';
 import { operatingPoint, percent } from './score';
-import { parseCli, runDerivation, splitTakes, type DerivationSummary } from './derive-run';
+import { applySelectionRule, parseCli, runDerivation, splitTakes, type DerivationSummary } from './derive-run';
 
 /** Writes a mono 16-bit PCM WAV, as the corpus stores them. */
 function writeWav(path: string, samples: Float32Array, sampleRate: number): void {
@@ -166,7 +166,7 @@ describe('runDerivation', () => {
 			bootstrapDraws: 50
 		});
 		report = readFileSync(join(outDir, 'report.md'), 'utf8');
-	});
+	}, 120000);
 
 	it('splits the takes and reports both halves', () => {
 		const split = splitTakes([...TAKE_IDS]);
@@ -261,3 +261,169 @@ describe('runDerivation', () => {
 	});
 });
 
+
+describe('runDerivation — the judge selection (plan T7)', () => {
+	let report: string;
+
+	beforeAll(async () => {
+		const corpusDir = buildCorpus();
+		const outDir = mkdtempSync(join(tmpdir(), 'neckspert-derive-select-out-'));
+		await runDerivation(corpusDir, outDir, { click: 'subtract', profile: 'default' }, {
+			passes: 1,
+			gateDraws: 0,
+			bootstrapDraws: 50
+		});
+		report = readFileSync(join(outDir, 'report.md'), 'utf8');
+	}, 120000);
+
+	it('lists the measured grid: every policy × first reading, each with its deltas', () => {
+		expect(report).toContain('## Sélection du juge');
+		const section = report.slice(report.indexOf('## Sélection du juge'), report.indexOf('## Comptage'));
+		// The four policies of the spec, each at both first readings.
+		for (const policy of ['max', 'median', 'flatness', 'per-frame']) {
+			expect(section).toContain(policy);
+		}
+		expect(section).toContain('IC 95 %');
+		expect(section).toContain('Δ');
+	});
+
+	it('documents the 150 ↔ 200 ms equivalence of the first-reading grid', () => {
+		const section = report.slice(report.indexOf('## Sélection du juge'), report.indexOf('## Comptage'));
+		expect(section).toContain('150');
+		expect(section).toContain('200');
+	});
+
+	it('states the cache horizon exposure of the selection caches', () => {
+		const section = report.slice(report.indexOf('## Sélection du juge'), report.indexOf('## Comptage'));
+		expect(section).toContain('horizon');
+	});
+
+	it('recommends by the rule, with its steps stated', () => {
+		expect(report).toContain('Recommandation');
+		// The rule's steps, not a bare pick: marge prouvée (IC), puis parcimonie.
+		expect(report).toContain('parcimonie');
+		expect(report).toContain('marge');
+	});
+});
+
+describe('the selection rule (spec B1, read not eyeballed)', () => {
+	const reference = { id: 'max@250 1/h', policy: 'max' as const, firstReadingMs: 250, shape: '1/h' as const };
+
+	it('keeps the reference when no candidate proves a margin (CI crossing 0)', () => {
+		const verdict = applySelectionRule('max@250 1/h', [
+			{
+				...reference,
+				id: 'median@250 (a)',
+				policy: 'median',
+				shape: 'a',
+				delta: 0.04,
+				lo: -0.01,
+				hi: 0.09,
+				worstDelta: 0,
+				worstHi: 0.02
+			}
+		]);
+		expect(verdict.recommended).toBe('max@250 1/h');
+		expect(verdict.steps.join('\n')).toContain('non prouvée');
+	});
+
+	it('picks the simplest candidate whose margin is proven', () => {
+		const verdict = applySelectionRule('max@250 1/h', [
+			{
+				...reference,
+				id: 'flatness@250 (a)',
+				policy: 'flatness',
+				shape: 'a',
+				delta: 0.03,
+				lo: 0.01,
+				hi: 0.05,
+				worstDelta: 0,
+				worstHi: 0.01
+			},
+			{
+				...reference,
+				id: 'per-frame@250 (a)',
+				policy: 'per-frame',
+				shape: 'a',
+				delta: 0.05,
+				lo: 0.02,
+				hi: 0.08,
+				worstDelta: 0,
+				worstHi: 0.01
+			}
+		]);
+		expect(verdict.recommended).toBe('flatness@250 (a)');
+		expect(verdict.steps.join('\n')).toContain('parcimonie');
+	});
+
+	it('keeps the shipped first reading when both prove a margin', () => {
+		const verdict = applySelectionRule('max@250 1/h', [
+			{
+				...reference,
+				id: 'max@200 (a)',
+				shape: 'a',
+				firstReadingMs: 200,
+				delta: 0.03,
+				lo: 0.01,
+				hi: 0.05,
+				worstDelta: 0,
+				worstHi: 0.01
+			},
+			{
+				...reference,
+				id: 'max@250 (a)',
+				shape: 'a',
+				delta: 0.03,
+				lo: 0.01,
+				hi: 0.05,
+				worstDelta: 0,
+				worstHi: 0.01
+			}
+		]);
+		expect(verdict.recommended).toBe('max@250 (a)');
+	});
+
+	it('disqualifies a proven gain that provably regresses one condition', () => {
+		const verdict = applySelectionRule('max@250 1/h', [
+			{
+				...reference,
+				id: 'median@250 (a)',
+				policy: 'median',
+				shape: 'a',
+				delta: 0.03,
+				lo: 0.01,
+				hi: 0.05,
+				worstDelta: -0.08,
+				worstHi: -0.02
+			}
+		]);
+		expect(verdict.recommended).toBe('max@250 1/h');
+		expect(verdict.steps.join('\n')).toContain('régression');
+	});
+
+	it('warrants the weight × median combination only when both singletons carry', () => {
+		const medianRow = {
+			...reference,
+			id: 'median@250 (a)',
+			policy: 'median' as const,
+			shape: 'a' as const,
+			delta: 0.03,
+			lo: 0.01,
+			hi: 0.05,
+			worstDelta: 0,
+			worstHi: 0.01
+		};
+		const flatnessRow = {
+			...medianRow,
+			id: 'flatness@250 (a)',
+			policy: 'flatness' as const,
+			delta: 0.02,
+			lo: 0.005,
+			hi: 0.04
+		};
+		expect(applySelectionRule('max@250 1/h', [medianRow, flatnessRow]).combinations).toContain(
+			'médiane'
+		);
+		expect(applySelectionRule('max@250 1/h', [medianRow]).combinations).toContain('ne se mesure');
+	});
+});

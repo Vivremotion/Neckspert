@@ -22,12 +22,21 @@
  * lone-note segments through the same `measureProfile`, the derived transform applied — and
  * reports the min/median TAR under those re-measured profiles.
  *
+ * The judge selection (plan T7): every rejection policy of the spec {max (reference), median,
+ * flatness, per-frame} × first reading {250, 200} replays the corpus in its own cache (the
+ * spectra — and, under per-frame, the judged frames — are the policy's own), re-derives its
+ * shapes on it, and is read at its own global operating point; the deltas vs max carry their
+ * bootstrap CIs, and the recommendation is read by the spec's selection rule
+ * (`applySelectionRule`: proven margin, then parsimony, combinations only if both singletons
+ * carry), never eyeballed.
+ *
  * Usage: `node --experimental-transform-types --import ./scripts/corpus/register-extensionless.mjs
  * scripts/corpus/derive-run.ts <corpusDir> <outDir> [--click=subtract|gate]`
  */
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { Pooling } from '../../src/lib/infrastructure/audio/chords/NnlsChordVerifier.ts';
 import { DEFAULT_VARIANT, type JudgeVariant } from '../../src/lib/infrastructure/audio/chords/variants.ts';
 import {
 	buildCache,
@@ -37,13 +46,16 @@ import {
 	evalSweep,
 	preparedTakeOf,
 	profileSegmentsOf,
-	type CachedEvent
+	type CachedEvent,
+	type DeriveResult
 } from './derive.ts';
 import type { EvaluateOptions } from './evaluate.ts';
 import { loadTake, type WavFile } from './loadTake.ts';
 import { measureProfile, measuredVariant, type NoteSegment } from './profile.ts';
 import {
 	MAX_FAR,
+	NOTHING_DECIDES_TAR,
+	globalOperatingPoint,
 	operatingPoint,
 	percent,
 	pointVerdict,
@@ -82,11 +94,133 @@ const UNIFORM = Array.from({ length: 10 }, () => 1);
 /** The (b) extra seed: the spike's winning transform, as a starting point of the same search. */
 const SPIKE_TRANSFORM = [0.71, 1, 1, 0.71, 1, 1, 1, 1, 1, 1];
 
+// ---- the judge selection (plan T7) ----
+
+/** The spec's B1 candidates: the max pool in reference, then the three rejection policies. */
+const SELECT_POLICIES: readonly Pooling[] = ['max', 'median', 'flatness', 'per-frame'];
+
+/**
+ * The first-reading grid. 150 ms was the plan's grid point; it is unachievable at the corpus
+ * rate — a pooled spectrum cannot exist before attack + ~171 ms at 48 kHz (T5's finding,
+ * independently reproduced) — and collapses onto 200 ms, which the grid measures instead.
+ */
+const SELECT_FIRST_READINGS: readonly number[] = [250, 200];
+
+/**
+ * The selection's bounded ascent: the T4 scales, fewer passes — eight caches and sixteen
+ * derivations must stay within a sane compute budget (the frontier above keeps its own, deeper
+ * ascent on the reference policy).
+ */
+const SELECT_PASSES = 2;
+
+/**
+ * The window the global operating point reads the first-final outcomes at: they carry their
+ * finalizing window, and 2000 ms (LAST_READING_MS) includes every decision the production
+ * metric ever takes.
+ */
+const GLOBAL_POINT_WINDOW_MS = 2000;
+
+/** Parsimony of a pooling policy: the max pool is what production runs; per-frame is the deepest change. */
+const POLICY_SIMPLICITY: Readonly<Record<Pooling, number>> = { max: 0, median: 1, flatness: 2, 'per-frame': 3 };
+
+/** Parsimony of a shape: the shipped 1/h, then the constant derivation, then the transform. */
+const SHAPE_SIMPLICITY: Readonly<Record<'1/h' | 'a' | 'b', number>> = { '1/h': 0, a: 1, b: 2 };
+
+/** One candidate of the selection rule: its pooled delta vs the reference and its worst condition. */
+export interface SelectionCandidate {
+	id: string;
+	policy: Pooling;
+	firstReadingMs: number;
+	shape: '1/h' | 'a' | 'b';
+	/** Pooled first-final TAR delta vs the reference (each at its own global point). */
+	delta: number;
+	lo: number;
+	hi: number;
+	/** The most negative per-condition delta, and that condition's CI upper bound. */
+	worstDelta: number;
+	worstHi: number;
+}
+
+/** What the selection rule returns: the recommendation and every step it read to reach it. */
+export interface SelectionVerdict {
+	recommended: string;
+	steps: readonly string[];
+	/** Whether the weight × median combination becomes measurable (both singletons carrying). */
+	combinations: string;
+}
+
+/**
+ * The spec's selection rule, read — not eyeballed: a candidate qualifies only when its pooled
+ * advantage over the reference is proven (the bootstrap CI excludes 0 on the positive side) and
+ * it provably regresses no condition (no per-condition delta negative with its CI wholly below
+ * 0); among the qualified, parsimony wins — policy simplicity first (max, médiane, poids par
+ * harmonicité, fit par trame — the fit must prove it is worth its depth of change), then the
+ * first reading (250 before 200), then the shape (1/h, (a), (b)). The weight × median
+ * combination is only measured if both singletons carry — read here, built nowhere.
+ */
+export function applySelectionRule(
+	referenceId: string,
+	candidates: readonly SelectionCandidate[]
+): SelectionVerdict {
+	const steps: string[] = [];
+	steps.push(
+		`Référence : ${referenceId} — la production actuelle (pool max, première lecture 250 ms, profil 1/h).`
+	);
+	const isProven = (candidate: SelectionCandidate) => candidate.delta > 0 && candidate.lo > 0;
+	const proven = candidates.filter(isProven);
+	for (const candidate of candidates) {
+		steps.push(
+			`— ${candidate.id} : Δ tout ${percent(candidate.delta)} (IC 95 % [${percent(candidate.lo)}, ${percent(candidate.hi)}]) — ${
+				isProven(candidate) ? 'marge prouvée (IC au-dessus de 0)' : 'marge non prouvée (IC traversant 0)'
+			}.`
+		);
+	}
+	const disqualified = proven.filter(
+		(candidate) => candidate.worstDelta < 0 && candidate.worstHi < 0
+	);
+	const qualified = proven.filter((candidate) => !disqualified.includes(candidate));
+	for (const candidate of disqualified) {
+		steps.push(
+			`— ${candidate.id} : disqualifié — régression prouvée sur une condition (Δ ${percent(candidate.worstDelta)}, borne haute de l'IC ${percent(candidate.worstHi)} < 0).`
+		);
+	}
+	let recommended: string;
+	if (qualified.length === 0) {
+		recommended = referenceId;
+		steps.push(
+			'Aucun candidat ne prouve sa marge : à égalité dans le bruit, la parcimonie garde la référence.'
+		);
+	} else {
+		const best = [...qualified]
+			.sort(
+				(a, b) =>
+					POLICY_SIMPLICITY[a.policy] - POLICY_SIMPLICITY[b.policy] ||
+					// The shipped first reading is the simpler one: 250 before 200.
+					b.firstReadingMs - a.firstReadingMs ||
+					SHAPE_SIMPLICITY[a.shape] - SHAPE_SIMPLICITY[b.shape]
+			)
+			[0];
+		recommended = best.id;
+		steps.push(
+			`Candidats qualifiés : ${qualified.map((candidate) => candidate.id).join(', ')} — la parcimonie retient **${best.id}**, le plus simple des qualifiés (politique d'abord — le fit par trame doit prouver qu'il vaut sa profondeur de changement —, puis première lecture 250 avant 200, puis forme 1/h avant (a) avant (b)).`
+		);
+	}
+	const carrying = new Set(qualified.map((candidate) => candidate.policy));
+	const combinations =
+		carrying.has('median') && carrying.has('flatness')
+			? 'Les deux singletons — médiane et poids par harmonicité — portent chacun une marge prouvée : la combinaison (médiane × poids) devient mesurable, au point de décision de l\u2019auteur ; elle n\u2019est pas mesurée ici.'
+			: 'Les combinaisons (poids × médiane) ne se mesurent pas : les singletons ne portent pas chacun une marge prouvée — rien à combiner.';
+	steps.push(combinations);
+	return { recommended, steps, combinations };
+}
+
 /** Knobs the tests shrink; production runs at the constants above. */
 export interface DerivationOverrides {
 	passes?: number;
 	gateDraws?: number;
 	bootstrapDraws?: number;
+	/** The selection's ascent passes (defaults to the bounded `SELECT_PASSES`). */
+	selectionPasses?: number;
 }
 
 /** The B2 gate's outcome, as the summary carries it. */
@@ -117,6 +251,11 @@ export interface DerivationSummary {
 	horizonCappedWindows: number;
 	horizonCappedEvents: number;
 	gate: GateSummary | null;
+	/** The judge selection's outcome: the recommendation and the steps the rule read. */
+	selection: {
+		recommended: string;
+		steps: readonly string[];
+	};
 }
 
 // ---- the seeded per-take split ----
@@ -157,6 +296,10 @@ export function splitTakes(ids: readonly string[]): { derivation: string[]; held
 }
 
 // ---- metric helpers over the outcomes ----
+
+/** The variants' calibration is the decision rule's own: only the profile moves. */
+const variantOfProfile = (profile: readonly number[]): JudgeVariant =>
+	measuredVariant(profile, DEFAULT_VARIANT.threshold, DEFAULT_VARIANT.margin);
 
 /** The judged outcomes (excluded out), whose shares every TAR denominator reads. */
 function judgedOf(outcomes: readonly Outcome[]): Outcome[] {
@@ -222,13 +365,14 @@ interface CandidateOutcomes {
 
 /**
  * Evaluates a per-event variant mapping over the cache: events are grouped by variant (same
- * profile, threshold, margin) and each group is re-judged once through `evalOutcomes` and
- * `evalSweep`. This is how (b) and (c) apply their profile to the measured chevalet-DI events
- * only, every other event staying at 1/h.
+ * profile, threshold, margin) and each group is re-judged once through `evalOutcomes` (and
+ * `evalSweep`, when `withSweep`). This is how (b) and (c) apply their profile to the measured
+ * chevalet-DI events only, every other event staying at 1/h.
  */
 function evalGrouped(
 	cache: readonly CachedEvent[],
-	variantOf: (entry: CachedEvent) => JudgeVariant
+	variantOf: (entry: CachedEvent) => JudgeVariant,
+	withSweep = true
 ): CandidateOutcomes {
 	const groups = new Map<string, { entries: CachedEvent[]; variant: JudgeVariant }>();
 	for (const entry of cache) {
@@ -242,9 +386,80 @@ function evalGrouped(
 	const sweep: Outcome[] = [];
 	for (const { entries, variant } of groups.values()) {
 		for (const outcome of evalOutcomes(entries, variant)) firstFinal.push(outcome);
-		for (const outcome of evalSweep(entries, variant)) sweep.push(outcome);
+		if (withSweep) {
+			for (const outcome of evalSweep(entries, variant)) sweep.push(outcome);
+		}
 	}
 	return { firstFinal, sweep };
+}
+
+/**
+ * The ascent's objective: mean decision-window TAR over the derivation half of the measured
+ * chevalet-DI conditions, at each condition's operating point, infeasible points counting zero
+ * (the spike's objective). Memoized per profile key; the events and conditions it sees are the
+ * caller's — the frontier's cache for the reference policy, each selection config's own cache
+ * for the other policies (every policy re-derives its shapes on its own spectra).
+ */
+function makeObjective(
+	derivationEvents: readonly CachedEvent[],
+	derivationConditions: readonly string[]
+): (profile: readonly number[]) => number {
+	const objectiveMemo = new Map<string, number>();
+	return (profile: readonly number[]): number => {
+		const key = profile.map((h) => h.toFixed(6)).join(',');
+		const hit = objectiveMemo.get(key);
+		if (hit !== undefined) return hit;
+		const outcomes = evalOutcomes(derivationEvents, variantOfProfile(profile));
+		let sum = 0;
+		for (const condition of derivationConditions) {
+			const ofCondition = outcomes.filter((outcome) => outcome.condition === condition);
+			for (const window of DECISION_WINDOWS) {
+				const scoped = ofCondition.filter((outcome) => outcome.windowMs <= window);
+				if (scoped.length === 0) continue;
+				const point = operatingPoint(scoped);
+				const judged = judgedOf(atPoint(scoped, point));
+				if (judged.length === 0) continue;
+				sum +=
+					worstFarAt(scoped, point) <= MAX_FAR
+						? judged.filter((outcome) => outcome.relation === 'expected').length / judged.length
+						: 0;
+			}
+		}
+		const value = sum / (derivationConditions.length * DECISION_WINDOWS.length);
+		objectiveMemo.set(key, value);
+		return value;
+	};
+}
+
+/**
+ * The two derived shapes on one cache: (a) the constant profile (seeds 1/h and uniform), (b) the
+ * common transform (seeds identity and the spike's, over the measured profile `base`), both
+ * climbing the objective the caller's cache and derivation half define.
+ */
+function deriveShapesFor(
+	derivationEvents: readonly CachedEvent[],
+	derivationConditions: readonly string[],
+	base: readonly number[],
+	passes: number
+): { constant: DeriveResult; transform: readonly number[]; objectiveOf: (profile: readonly number[]) => number } {
+	const objectiveOf = makeObjective(derivationEvents, derivationConditions);
+	const constant = derive({ seeds: [ONE_OVER_H, UNIFORM], scales: SCALES, passes, objective: objectiveOf });
+	const transformed = derive({
+		seeds: [base, base.map((h, i) => h * SPIKE_TRANSFORM[i])],
+		scales: SCALES,
+		passes,
+		objective: objectiveOf
+	});
+	const transform = transformed.profile.map((h, i) =>
+		base[i] > 0 && Number.isFinite(h / base[i]) ? h / base[i] : 1
+	);
+	return { constant, transform, objectiveOf };
+}
+
+/** The transform applied to a measured profile: a zero or non-finite factor leaves the harmonic. */
+function applyTransformOf(transform: readonly number[]): (profile: readonly number[]) => number[] {
+	return (profile: readonly number[]) =>
+		profile.map((h, i) => h * (Number.isFinite(transform[i]) ? transform[i] : 1));
 }
 
 export async function runDerivation(
@@ -309,60 +524,19 @@ export async function runDerivation(
 	}
 
 	// ---- the variants: one profile per candidate, the decision rule's calibration unchanged ----
-	const variantOfProfile = (profile: readonly number[]): JudgeVariant =>
-		measuredVariant(profile, DEFAULT_VARIANT.threshold, DEFAULT_VARIANT.margin);
 	const variantOfEntry =
 		(profileOf: (guitar: string) => readonly number[]) => (entry: CachedEvent) =>
 			measuredEventOf(entry)
 				? variantOfProfile(profileOf(takeGuitar.get(entry.takeId)!))
 				: DEFAULT_VARIANT;
 
-	// ---- the ascent's objective: mean decision-window TAR over the derivation half, at each
-	// condition's operating point, infeasible points counting zero (the spike's objective) ----
-	const objectiveMemo = new Map<string, number>();
-	const objectiveOf = (profile: readonly number[]): number => {
-		const key = profile.map((h) => h.toFixed(6)).join(',');
-		const hit = objectiveMemo.get(key);
-		if (hit !== undefined) return hit;
-		const outcomes = evalOutcomes(derivationEvents, variantOfProfile(profile));
-		let sum = 0;
-		for (const condition of derivationConditions) {
-			const ofCondition = outcomes.filter((outcome) => outcome.condition === condition);
-			for (const window of DECISION_WINDOWS) {
-				const scoped = ofCondition.filter((outcome) => outcome.windowMs <= window);
-				if (scoped.length === 0) continue;
-				const point = operatingPoint(scoped);
-				const judged = judgedOf(atPoint(scoped, point));
-				if (judged.length === 0) continue;
-				sum +=
-					worstFarAt(scoped, point) <= MAX_FAR
-						? judged.filter((outcome) => outcome.relation === 'expected').length / judged.length
-						: 0;
-			}
-		}
-		const value = sum / (derivationConditions.length * DECISION_WINDOWS.length);
-		objectiveMemo.set(key, value);
-		return value;
-	};
-
-	// ---- (a): the constant profile, seeds 1/h and uniform, no per-instrument entry ----
-	const constant = derive({ seeds: [ONE_OVER_H, UNIFORM], scales: SCALES, passes, objective: objectiveOf });
-
-	// ---- (b): the common transform, derived on the sorted-first measured guitar and applied to
-	// every measured profile; seeds identity and the spike's transform ----
+	// ---- the frontier's shapes: (a) and (b) derived on the reference policy's own cache ----
 	const primaryGuitar = [...measuredProfiles.keys()].sort()[0];
 	const base = measuredProfiles.get(primaryGuitar)!;
-	const transformed = derive({
-		seeds: [base, base.map((h, i) => h * SPIKE_TRANSFORM[i])],
-		scales: SCALES,
-		passes,
-		objective: objectiveOf
-	});
-	const transform = transformed.profile.map((h, i) =>
-		base[i] > 0 && Number.isFinite(h / base[i]) ? h / base[i] : 1
-	);
-	const applyTransform = (profile: readonly number[]): number[] =>
-		profile.map((h, i) => h * (Number.isFinite(transform[i]) ? transform[i] : 1));
+	const frontier = deriveShapesFor(derivationEvents, derivationConditions, base, passes);
+	const { constant, objectiveOf } = frontier;
+	const transform = frontier.transform;
+	const applyTransform = applyTransformOf(transform);
 
 	// ---- the four candidates' outcomes ----
 	const candidates: { id: string; label: string; outcomes: CandidateOutcomes; appliesTo: string }[] = [];
@@ -459,6 +633,203 @@ export async function runDerivation(
 		}
 		gate = { draws: gateDraws, minTar: Math.min(...drawTars), medianTar: median(drawTars), referenceTar };
 	}
+
+	// ---- the judge selection (plan T7): every policy × first reading, each with its shapes
+	// re-derived on its own cache, each candidate read at its own global operating point ----
+	const selectPasses = overrides.selectionPasses ?? SELECT_PASSES;
+	interface SelectionRow {
+		id: string;
+		policy: Pooling;
+		firstReadingMs: number;
+		shape: '1/h' | 'a' | 'b';
+		configEvents: number;
+		point: { threshold: number; margin: number };
+		feasible: boolean;
+		tarByCondition: Map<string, number>;
+		tarTout: number;
+		delta?: number;
+		lo?: number;
+		hi?: number;
+		deltaByCondition?: Map<string, { delta: number; lo: number; hi: number }>;
+		worstDelta?: number;
+		worstHi?: number;
+	}
+	interface SelectionConfig {
+		policy: Pooling;
+		firstReadingMs: number;
+		cachedEvents: number;
+		horizonCappedWindows: number;
+		horizonCappedEvents: number;
+		rows: SelectionRow[];
+		/** The derived shapes, reported as the evidence the rows ride on. */
+		constantProfile: readonly number[] | null;
+		transform: readonly number[] | null;
+	}
+	const outcomesByRow = new Map<SelectionRow, readonly Outcome[]>();
+	const rowOf = (
+		row: Omit<SelectionRow, 'point' | 'feasible' | 'tarByCondition' | 'tarTout'>,
+		firstFinal: readonly Outcome[]
+	): SelectionRow => {
+		const point = globalOperatingPoint(firstFinal, GLOBAL_POINT_WINDOW_MS);
+		const atPointOutcomes = atPoint(firstFinal, point);
+		const conditions = conditionsOf(firstFinal);
+		const tarByCondition = new Map(
+			conditions.map((condition) => [
+				condition,
+				tarOf(atPointOutcomes.filter((outcome) => outcome.condition === condition))
+			])
+		);
+		const feasible = conditions.every(
+			(condition) =>
+				worstFarAt(
+					firstFinal.filter((outcome) => outcome.condition === condition),
+					point
+				) <= MAX_FAR
+		);
+		const full: SelectionRow = { ...row, point, feasible, tarByCondition, tarTout: tarOf(atPointOutcomes) };
+		outcomesByRow.set(full, firstFinal);
+		return full;
+	};
+	const referenceId = 'max@250 · 1/h';
+	const referenceRow: SelectionRow = rowOf(
+		{
+			id: referenceId,
+			policy: 'max',
+			firstReadingMs: SELECT_FIRST_READINGS[0],
+			shape: '1/h',
+			configEvents: cache.length
+		},
+		reference.firstFinal
+	);
+	const selectionConfigs: SelectionConfig[] = [];
+	for (const policy of SELECT_POLICIES) {
+		for (const firstReadingMs of SELECT_FIRST_READINGS) {
+			const isReference = policy === referenceRow.policy && firstReadingMs === referenceRow.firstReadingMs;
+			const configCache = isReference
+				? cache
+				: await buildCache(corpusDir, { ...options, pooling: policy, firstReadingMs });
+			const config: SelectionConfig = {
+				policy,
+				firstReadingMs,
+				cachedEvents: configCache.length,
+				horizonCappedWindows: configCache.reduce((sum, entry) => sum + entry.horizonCappedWindows, 0),
+				horizonCappedEvents: configCache.filter((entry) => entry.horizonCappedWindows > 0).length,
+				rows: [],
+				constantProfile: null,
+				transform: null
+			};
+			if (isReference) {
+				config.rows.push(referenceRow);
+			} else {
+				config.rows.push(
+					rowOf(
+						{
+							id: `${policy}@${firstReadingMs} · 1/h`,
+							policy,
+							firstReadingMs,
+							shape: '1/h',
+							configEvents: configCache.length
+						},
+						evalOutcomes(configCache, DEFAULT_VARIANT)
+					)
+				);
+			}
+			// The shapes re-derived on the policy's own spectra; a policy that leaves a
+			// derivation-half condition without events (e.g. every frame gated flat) reports
+			// its 1/h row alone, and says so.
+			const configDerivationEvents = configCache.filter(
+				(entry) => derivationSet.has(entry.takeId) && measuredEventOf(entry)
+			);
+			const configConditions = [...new Set(configDerivationEvents.map((entry) => entry.condition))];
+			if (configConditions.length > 0) {
+				const shapes = deriveShapesFor(configDerivationEvents, configConditions, base, selectPasses);
+				config.constantProfile = shapes.constant.profile;
+				config.transform = shapes.transform;
+				config.rows.push(
+					rowOf(
+						{
+							id: `${policy}@${firstReadingMs} · (a)`,
+							policy,
+							firstReadingMs,
+							shape: 'a',
+							configEvents: configCache.length
+						},
+						evalOutcomes(configCache, variantOfProfile(shapes.constant.profile))
+					)
+				);
+				config.rows.push(
+					rowOf(
+						{
+							id: `${policy}@${firstReadingMs} · (b)`,
+							policy,
+							firstReadingMs,
+							shape: 'b',
+							configEvents: configCache.length
+						},
+						evalGrouped(
+							configCache,
+							variantOfEntry((guitar) => applyTransformOf(shapes.transform)(measuredProfiles.get(guitar)!)),
+							false
+						).firstFinal
+					)
+				);
+			}
+			// The deltas vs the reference, each side at its own global point; resampling by take.
+			const refAtPoint = atPoint(reference.firstFinal, referenceRow.point);
+			for (const row of config.rows) {
+				if (row === referenceRow) continue;
+				const rowAtPoint = atPoint(outcomesByRow.get(row)!, row.point);
+				const pooled = bootstrapTarDelta(rowAtPoint, refAtPoint, {
+					draws: bootstrapDraws,
+					rng: mulberry32(REPORT_SEED + hashOf(row.id))
+				});
+				row.delta = pooled.delta;
+				row.lo = pooled.lo;
+				row.hi = pooled.hi;
+				const deltaByCondition = new Map<string, { delta: number; lo: number; hi: number }>();
+				for (const condition of new Set([
+					...referenceRow.tarByCondition.keys(),
+					...row.tarByCondition.keys()
+				])) {
+					const a = rowAtPoint.filter((outcome) => outcome.condition === condition);
+					const b = refAtPoint.filter((outcome) => outcome.condition === condition);
+					if (judgedOf(a).length === 0 || judgedOf(b).length === 0) continue;
+					deltaByCondition.set(
+						condition,
+						bootstrapTarDelta(a, b, {
+							draws: bootstrapDraws,
+							rng: mulberry32(REPORT_SEED + hashOf(`${row.id}|${condition}`))
+						})
+					);
+				}
+				row.deltaByCondition = deltaByCondition;
+				const worst = [...deltaByCondition.values()].sort((x, y) => x.delta - y.delta)[0];
+				if (worst) {
+					row.worstDelta = worst.delta;
+					row.worstHi = worst.hi;
+				}
+			}
+			selectionConfigs.push(config);
+		}
+	}
+	const selectionConditions = [
+		...new Set(selectionConfigs.flatMap((config) => config.rows.flatMap((row) => [...row.tarByCondition.keys()])))
+	].sort();
+	const selectionRuleInput = selectionConfigs
+		.flatMap((config) => config.rows)
+		.filter((row) => row.delta !== undefined)
+		.map((row) => ({
+			id: row.id,
+			policy: row.policy,
+			firstReadingMs: row.firstReadingMs,
+			shape: row.shape,
+			delta: row.delta!,
+			lo: row.lo!,
+			hi: row.hi!,
+			worstDelta: row.worstDelta ?? 0,
+			worstHi: row.worstHi ?? 0
+		}));
+	const selectionVerdict = applySelectionRule(referenceId, selectionRuleInput);
 
 	// ---- the report ----
 	const report: string[] = [];
@@ -677,6 +1048,106 @@ export async function runDerivation(
 	report.push('');
 
 	// ---- accounting: exclus, absent readings, denominators ----
+	// ---- the judge selection: the spec's B1 table, generated from the data ----
+	report.push('## Sélection du juge');
+	report.push('');
+	report.push(
+		'Les politiques de rejet du bruit d\u2019attaque du spec — max (la production actuelle, référence), médiane, poids par harmonicité (platitude), fit par trame — mesurées à première lecture 250 et 200 ms. **150 ms était le point de grille du plan ; il est inatteignable au taux du corpus — un spectre poolé ne peut exister avant l\u2019attaque + ~171 ms à 48 kHz (constat du T5, physique reproduite) — et lui équivaut : la grille se lit {250, 200} ms.** Chaque configuration rejoue le corpus dans son propre cache — les spectres poolés (et, sous fit par trame, les trames jugées une à une) sont ceux de la politique —, y re-dérive ses formes ((a) graines 1/h et uniforme ; (b) transformée, gril du T4 `' +
+			`${SCALES.join(', ')}\`, ${selectPasses} passes bornées) et se lit au **point de fonctionnement global** (T3) de chaque candidate : un point unique pour toutes les conditions, choisi sur ses propres résultats première-finale plafonnés à ${GLOBAL_POINT_WINDOW_MS} ms — chacune à son point, la comparaison bootstrap reste par prise.`
+	);
+	report.push('');
+	report.push(
+		'- dénominateurs : le TAR lit la part des décisions attendues parmi les outcomes jugés au point (les exclus — hors du range du juge — sortent du dénominateur) ; chaque politique juge depuis son propre cache, ses événements sans lecture sortent de ses seuls dénominateurs.'
+	);
+	report.push(
+		'- **point global dégénéré de la référence** : aucun point du gril ne tient FAR ≤ 2 % dans chaque condition en décidant quoi que ce soit pour le profil 1/h (la condition `ancrer`, 36 événements, rend une seule erreur rédhibitoire) — `globalOperatingPoint` rend alors un point qui ne décide rien (0.9/0.1, réalisable par le silence, marqué « rien ne décide » dans la table). Les TAR de la référence s\u2019y lisent 0 % et les deltas vs max mesurent la sortie du silence ; la lecture des politiques se fait entre les lignes de même forme, et les TAR de la référence à ses points **par condition** restent dans les tables de la frontière (ci-dessus).'
+	);
+	report.push(
+		'- exposition d\u2019horizon (fenêtres encore ouvertes à 1000 ms, coupées par le cache — voir la section Horizon ci-dessus) par configuration :'
+	);
+	for (const config of selectionConfigs) {
+		const label = config.policy === referenceRow.policy && config.firstReadingMs === referenceRow.firstReadingMs
+			? `${config.policy}@${config.firstReadingMs} (référence)`
+			: `${config.policy}@${config.firstReadingMs}`;
+		report.push(
+			`  - \`${label}\` : ${config.horizonCappedWindows} fenêtres à l'horizon, ${config.horizonCappedEvents} événements concernés, ${config.cachedEvents} événements dans le cache.`
+		);
+	}
+	report.push('');
+	report.push('### Formes re-dérivées par configuration');
+	report.push('');
+	report.push('| politique | 1re lecture | (a) profil constant dérivé | (b) transformée dérivée |');
+	report.push('| --- | --- | --- | --- |');
+	for (const config of selectionConfigs) {
+		report.push(
+			`| ${config.policy} | ${config.firstReadingMs} ms | ${
+				config.constantProfile ? `\`${config.constantProfile.map((h) => h.toFixed(3)).join(', ')}\`` : '— (pas d\u2019événements de dérivation)'
+			} | ${config.transform ? `\`${config.transform.map((h) => h.toFixed(3)).join(', ')}\`` : '— (pas d\u2019événements de dérivation)'} |`
+		);
+	}
+	report.push('');
+	report.push('### TAR première-finale par condition au point global');
+	report.push('');
+	report.push(
+		`| politique | 1re lecture | forme | point | tout | ${selectionConditions.join(' | ')} |`
+	);
+	report.push(
+		`| --- | --- | --- | --- | ---: | ${selectionConditions.map(() => '---:').join(' | ')} |`
+	);
+	for (const config of selectionConfigs) {
+		for (const row of config.rows) {
+			const cells = selectionConditions.map((condition) =>
+				row.tarByCondition.has(condition) ? percent(row.tarByCondition.get(condition)!) : '—'
+			);
+			const verdict = row.feasible
+				? row.tarTout < NOTHING_DECIDES_TAR
+					? ' — **rien ne décide**'
+					: ''
+				: ' — **INFEASIBLE**';
+			report.push(
+				`| ${row.policy} | ${row.firstReadingMs} ms | ${row.shape} | ${row.point.threshold}/${row.point.margin}${verdict} | ${percent(row.tarTout)} | ${cells.join(' | ')} |`
+			);
+		}
+	}
+	report.push('');
+	report.push('### Deltas vs max (bootstrap par prise, chacun à son point global)');
+	report.push('');
+	report.push(
+		`Δ = TAR (candidate au point global) − TAR (référence \`max@250 · 1/h\` au sien) ; rééchantillonnage par prise avec remise (${bootstrapDraws} tirages), IC aux percentiles 2,5/97,5 ; « tout » agrège les conditions, les colonnes par condition lisent où l'avantage se tient.`
+	);
+	report.push('');
+	report.push(
+		`| politique | 1re lecture | forme | Δ tout | IC 95 % | ${selectionConditions
+			.map((condition) => `${condition} Δ (IC)`)
+			.join(' | ')} |`
+	);
+	report.push(
+		`| --- | --- | --- | ---: | --- | ${selectionConditions.map(() => '---').join(' | ')} |`
+	);
+	const referenceCell = (row: SelectionRow, condition: string): string => {
+		const cell = row.deltaByCondition?.get(condition);
+		return cell ? `${percent(cell.delta)} [${percent(cell.lo)}, ${percent(cell.hi)}]` : '—';
+	};
+	for (const config of selectionConfigs) {
+		for (const row of config.rows) {
+			if (row.delta === undefined) {
+				report.push(
+					`| ${row.policy} | ${row.firstReadingMs} ms | ${row.shape} | — (référence) | — | ${selectionConditions.map(() => '—').join(' | ')} |`
+				);
+				continue;
+			}
+			const cells = selectionConditions.map((condition) => referenceCell(row, condition));
+			report.push(
+				`| ${row.policy} | ${row.firstReadingMs} ms | ${row.shape} | ${percent(row.delta)} | [${percent(row.lo!)}, ${percent(row.hi!)}] | ${cells.join(' | ')} |`
+			);
+		}
+	}
+	report.push('');
+	report.push('### Recommandation (règle du spec : marge prouvée, puis parcimonie)');
+	report.push('');
+	report.push(...selectionVerdict.steps.map((step) => `- ${step}`));
+	report.push('');
+
 	report.push('## Comptage des exclus, des lectures absentes et des dénominateurs');
 	report.push('');
 	report.push(
@@ -701,7 +1172,11 @@ export async function runDerivation(
 		transform,
 		horizonCappedWindows,
 		horizonCappedEvents,
-		gate
+		gate,
+		selection: {
+			recommended: selectionVerdict.recommended,
+			steps: selectionVerdict.steps
+		}
 	};
 }
 

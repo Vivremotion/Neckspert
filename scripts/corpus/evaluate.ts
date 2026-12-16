@@ -25,12 +25,14 @@
  * exactly once.
  *
  * Usage: `node --experimental-transform-types scripts/corpus/evaluate.ts <corpusDir> <outDir>
- * [--click=subtract|gate] [--profile=measured|default|both]`
+ * [--click=subtract|gate] [--profile=measured|default|both] [--pooling=max|median|flatness|per-frame]
+ * [--first-reading=ms]`
  */
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { NOTE_HI, NOTE_LO } from '../../src/lib/infrastructure/audio/chords/constants.ts';
+import type { Pooling } from '../../src/lib/infrastructure/audio/chords/NnlsChordVerifier.ts';
 import type { ChordReport } from '../../src/lib/application/ports/ChordVerifierPort.ts';
 import { DEFAULT_VARIANT } from '../../src/lib/infrastructure/audio/chords/variants.ts';
 import { clickTemplate, removeClicks } from './click.ts';
@@ -59,6 +61,18 @@ import {
 export interface EvaluateOptions {
 	click: 'subtract' | 'gate';
 	profile: 'measured' | 'default' | 'both';
+	/**
+	 * How a window pools the spectra since its attack, as the verifier's `pooling` option (plan
+	 * T7): the judge rejection policy the pass replays under. Absent, the verifier's own default
+	 * (`'max'`) holds and the run is byte-identical to the pre-option harness.
+	 */
+	pooling?: Pooling;
+	/**
+	 * The first reading's length in ms, as the verifier's `firstReadingMs` option (plan T7).
+	 * Absent, `FIRST_READING_MS` holds. Note (measured in T5): a pooled spectrum cannot exist
+	 * before attack + ~171 ms at 48 kHz, so any value below ~200 ms collapses onto 200 ms.
+	 */
+	firstReadingMs?: number;
 }
 
 export interface EvaluateSummary {
@@ -455,7 +469,10 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 					style: styles
 				};
 			});
-			const reports = replay(samples, sampleRate, expectations, [variant]);
+			const reports = replay(samples, sampleRate, expectations, [variant], {
+				pooling: options.pooling,
+				firstReadingMs: options.firstReadingMs
+			});
 			const rounds = groupByRound(reports, allOpensAts);
 			take.events.forEach((event, i) => {
 				if (!event.ok || event.kind !== 'chord') return;
@@ -512,7 +529,11 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 	report.push('# Recalibration du juge d\'accords — harnais hors-ligne');
 	report.push('');
 	report.push(`- corpus : \`${resolve(corpusDir)}\` (${takes.length} prises, ${eventCount} accords jugés)`);
-	report.push(`- arguments : \`--click=${options.click} --profile=${options.profile}\``);
+	report.push(
+		`- arguments : \`--click=${options.click} --profile=${options.profile}\`` +
+			(options.pooling ? ` --pooling=${options.pooling}` : '') +
+			(options.firstReadingMs !== undefined ? ` --first-reading=${options.firstReadingMs}` : '')
+	);
 	report.push('- point de fonctionnement : TAR maximal avec FAR ≤ 2 % dans chaque relation (règle du spike) ;');
 	report.push('  les événements hors du range du juge sont exclus de chaque dénominateur et comptés à part.');
 	report.push(
@@ -721,7 +742,7 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 	};
 }
 
-/** Parses `<corpusDir> <outDir> [--click=…] [--profile=…]`; throws a usage line otherwise. */
+/** Parses `<corpusDir> <outDir> [--click=…] [--profile=…] [--pooling=…] [--first-reading=…]`. */
 export function parseCli(argv: readonly string[]): {
 	corpusDir: string;
 	outDir: string;
@@ -729,6 +750,7 @@ export function parseCli(argv: readonly string[]): {
 } {
 	const positional: string[] = [];
 	const options: EvaluateOptions = { click: 'subtract', profile: 'default' };
+	const POOLINGS: readonly Pooling[] = ['max', 'median', 'flatness', 'per-frame'];
 	for (const arg of argv) {
 		if (arg.startsWith('--click=')) {
 			const value = arg.slice('--click='.length);
@@ -740,13 +762,24 @@ export function parseCli(argv: readonly string[]): {
 				throw new Error(`Unknown --profile: ${value}`);
 			}
 			options.profile = value;
+		} else if (arg.startsWith('--pooling=')) {
+			const value = arg.slice('--pooling='.length);
+			if (!POOLINGS.includes(value as Pooling)) throw new Error(`Unknown --pooling: ${value}`);
+			options.pooling = value as Pooling;
+		} else if (arg.startsWith('--first-reading=')) {
+			const value = arg.slice('--first-reading='.length);
+			const firstReadingMs = Number(value);
+			if (!Number.isFinite(firstReadingMs) || firstReadingMs <= 0) {
+				throw new Error(`--first-reading expects a positive number of ms: ${value}`);
+			}
+			options.firstReadingMs = firstReadingMs;
 		} else {
 			positional.push(arg);
 		}
 	}
 	if (positional.length !== 2) {
 		throw new Error(
-			'Usage: node --experimental-transform-types scripts/corpus/evaluate.ts <corpusDir> <outDir> [--click=subtract|gate] [--profile=measured|default|both]'
+			'Usage: node --experimental-transform-types scripts/corpus/evaluate.ts <corpusDir> <outDir> [--click=subtract|gate] [--profile=measured|default|both] [--pooling=max|median|flatness|per-frame] [--first-reading=ms]'
 		);
 	}
 	return { corpusDir: positional[0], outDir: positional[1], options };

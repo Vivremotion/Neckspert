@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { synthChordSignal } from '../../src/lib/infrastructure/audio/chords/testing/synthChord';
 import { operatingPoint, type Outcome } from './score';
 import { readWavFile } from './loadTake';
-import { conclusionsOf, runEvaluate } from './evaluate';
+import { conclusionsOf, parseCli, runEvaluate } from './evaluate';
 
 /** The frozen fixture index, transposed into take JSONs of the corpus format. */
 interface Fixture {
@@ -793,5 +793,104 @@ describe('the recorded previous of an event', () => {
 				`chord event ${chordIndex} keeps its own shape among the candidates`
 			).toBe(true);
 		}
+	});
+});
+
+describe('the judge-policy options of the harness (plan T7)', () => {
+	/**
+	 * The selection's candidates ride the same harness with the verifier's new options: the CLI
+	 * `--pooling` and `--first-reading` must reach `replay` — observable as a sweep that changes
+	 * with the option on a synthetic take (bit-identical output if the option were dropped).
+	 */
+	let corpusDir: string;
+	let defaultCsv: string;
+	let earlyCsv: string;
+	let perFrameCsv: string;
+	let report: string;
+
+	beforeAll(() => {
+		corpusDir = mkdtempSync(join(tmpdir(), 'neckspert-policy-corpus-'));
+		for (const fixture of RECOGNIZED.slice(0, 2)) {
+			copyFileSync(join(FIXTURES_DIR, fixture.file), join(corpusDir, fixture.file));
+			writeFileSync(
+				join(corpusDir, `${fixture.file}.json`),
+				takeJson(
+					{
+						format: 'neckspert-triads-corpus',
+						version: 1,
+						id: `policy-${fixture.take}`,
+						script: 'relier',
+						style: fixture.style,
+						input: {
+							kind: fixture.input,
+							deviceLabel: 'test',
+							sampleRate: readWavFile(join(corpusDir, fixture.file)).sampleRate,
+							builtInGain: fixture.builtInGain
+						},
+						guitar: '—',
+						tempoBpm: 150,
+						countInBeats: 0,
+						latencyMs: null,
+						firstBeatSec: 0,
+						wav: fixture.file
+					},
+					[chordEvent(fixture)]
+				)
+			);
+		}
+		const run = (options: Parameters<typeof runEvaluate>[2], dir: string) => {
+			const outDir = mkdtempSync(join(tmpdir(), dir));
+			runEvaluate(corpusDir, outDir, options);
+			return readFileSync(join(outDir, 'scores.csv'), 'utf8');
+		};
+		defaultCsv = run({ click: 'subtract', profile: 'default' }, 'neckspert-policy-default-');
+		earlyCsv = run(
+			{ click: 'subtract', profile: 'default', firstReadingMs: 200 },
+			'neckspert-policy-early-'
+		);
+		perFrameCsv = run(
+			{ click: 'subtract', profile: 'default', pooling: 'per-frame' },
+			'neckspert-policy-perframe-'
+		);
+		const outDir = mkdtempSync(join(tmpdir(), 'neckspert-policy-report-'));
+		runEvaluate(corpusDir, outDir, {
+			click: 'subtract',
+			profile: 'default',
+			pooling: 'per-frame',
+			firstReadingMs: 200
+		});
+		report = readFileSync(join(outDir, 'report.md'), 'utf8');
+	});
+
+	it('plumbs --first-reading to replay: the sweep reads an earlier first reading', () => {
+		// The 200 ms reading replaces the 250 ms one (the next grid step reads 300), so the
+		// grid-250 column — and with it some sweep rows — changes.
+		expect(earlyCsv).not.toBe(defaultCsv);
+		const at250 = (csv: string) =>
+			csv.split('\n').slice(1).filter((line) => line.split(',')[3] === '250');
+		expect(at250(earlyCsv)).not.toEqual(at250(defaultCsv));
+	});
+
+	it('plumbs --pooling to replay: the sweep judges the policy, not the max pool', () => {
+		expect(perFrameCsv).not.toBe(defaultCsv);
+	});
+
+	it('names the options in the report arguments', () => {
+		expect(report).toContain('--pooling=per-frame');
+		expect(report).toContain('--first-reading=200');
+	});
+});
+
+describe('the judge-policy CLI parsing', () => {
+	it('parses --pooling and --first-reading, and rejects unknown values', () => {
+		expect(parseCli(['a', 'b', '--pooling=median', '--first-reading=200']).options).toEqual({
+			click: 'subtract',
+			profile: 'default',
+			pooling: 'median',
+			firstReadingMs: 200
+		});
+		expect(() => parseCli(['a', 'b', '--pooling=mean'])).toThrow(/pooling/i);
+		expect(() => parseCli(['a', 'b', '--first-reading=0'])).toThrow(/first-reading/i);
+		expect(() => parseCli(['a', 'b', '--first-reading=soon'])).toThrow(/first-reading/i);
 	});
 });

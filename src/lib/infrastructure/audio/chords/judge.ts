@@ -91,7 +91,7 @@ export function judgeWindow(
 }
 
 /** The best candidate when it reaches the threshold and leads the next by the margin, else null. */
-function decidedOf(scores: Record<string, number>, variant: JudgeVariant): string | null {
+export function decidedOf(scores: Record<string, number>, variant: JudgeVariant): string | null {
 	const ranked = Object.entries(scores).sort(([, a], [, b]) => b - a);
 	const [best, second] = ranked;
 	return best && best[1] >= variant.threshold && best[1] - (second?.[1] ?? 0) >= variant.margin
@@ -121,8 +121,12 @@ export function medianScoresOf(perFrameScores: readonly Record<string, number>[]
 	return scores;
 }
 
-/** Whether a frame is silent to the judge: no energy at all over the bins it keeps. */
-function silentToJudge(pooled: Float64Array, sampleRate: number): boolean {
+/**
+ * Whether a frame is silent to the judge: no energy at all over the bins it keeps. Exported for
+ * the harness's per-frame re-judging (`scripts/corpus/derive.ts`) to skip the same frames the
+ * verifier's `judgeFrames` skips, without a third hand-copy of the kept-bin selection.
+ */
+export function silentToJudge(pooled: Float64Array, sampleRate: number): boolean {
 	const bins = pooled.length;
 	const binHz = sampleRate / (2 * bins);
 	const k0 = Math.ceil(MIN_HZ / binHz);

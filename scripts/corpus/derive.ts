@@ -29,7 +29,7 @@ import {
 	NOTHING_FINAL_MS,
 	STABLE_READINGS
 } from '../../src/lib/infrastructure/audio/chords/constants.ts';
-import { judgeWindow } from '../../src/lib/infrastructure/audio/chords/judge.ts';
+import { judgeWindow, decidedOf, medianScoresOf, silentToJudge } from '../../src/lib/infrastructure/audio/chords/judge.ts';
 import {
 	DEFAULT_VARIANT,
 	type JudgeVariant
@@ -242,6 +242,52 @@ function roundIndexOf(attack: number, opensAts: readonly number[]): number {
 
 // ---- the spectrum cache ----
 
+/**
+ * Deduplicates the per-reading frame copies the `'per-frame'` policy hands to `onPooled`: the
+ * readings of one window (same attack) judged prefixes of the same frame stream — frames only
+ * accumulate, in order — so the cache keeps the stream once (the longest reading's) and each
+ * reading's count. The prefix assumption is verified content-wise, so a verifier change that
+ * broke it fails loudly here instead of skewing a derivation silently.
+ */
+function compactPerFrameReadings(readings: CachedReading[]): void {
+	const byWindow = new Map<number, CachedReading[]>();
+	for (const reading of readings) {
+		if (!reading.frames) continue;
+		const group = byWindow.get(reading.attack) ?? [];
+		group.push(reading);
+		byWindow.set(reading.attack, group);
+	}
+	for (const group of byWindow.values()) {
+		let longest = group[0];
+		for (const reading of group) {
+			if ((reading.frames?.length ?? 0) > (longest.frames?.length ?? 0)) longest = reading;
+		}
+		const stream = longest.frames!;
+		for (const reading of group) {
+			const count = reading.frames!.length;
+			for (let i = 0; i < count; i++) {
+				const own = reading.frames![i];
+				const shared = stream[i];
+				if (own.length !== shared.length || !everySame(own, shared)) {
+					throw new Error(
+						`compactPerFrameReadings: reading ${reading.order} of window ${reading.attack} judged a frame that is not a prefix of the window's stream`
+					);
+				}
+			}
+			reading.frames = stream;
+			reading.frameCount = count;
+		}
+	}
+}
+
+/** Whether two spectra hold the same magnitudes (the verifier's copies are exact). */
+function everySame(a: Float64Array, b: Float64Array): boolean {
+	for (let i = 0; i < a.length; i++) {
+		if (a[i] !== b[i]) return false;
+	}
+	return true;
+}
+
 /** One reading kept by the cache: its scores at the default variant, plus its pooled spectrum. */
 export interface CachedReading extends Reading {
 	/** Audio time (s) of the attack the reading's window opened at. */
@@ -250,9 +296,20 @@ export interface CachedReading extends Reading {
 	order: number;
 	/**
 	 * The reading's peak-held spectrum — a copy, kept so any variant can be re-judged through
-	 * `judgeWindow` — exactly the spectrum `NnlsChordVerifier` judged its reports with.
+	 * `judgeWindow` — exactly the spectrum `NnlsChordVerifier` judged its reports with. Under the
+	 * `'per-frame'` policy this is the window's max pool, labeled as such by the verifier; the
+	 * frames the reading actually judged are on `frames`.
 	 */
 	pooled: Float64Array;
+	/**
+	 * The window's frame stream, under the `'per-frame'` policy only: the frames the window's
+	 * LAST reading judged — every earlier reading judged a prefix of the same stream (frames
+	 * only accumulate). Kept once per window, never a copy per reading; each reading's slice is
+	 * `frames.slice(0, frameCount)`.
+	 */
+	frames?: readonly Float64Array[];
+	/** How many of `frames` this reading judged (a prefix — the verifier only adds frames). */
+	frameCount?: number;
 }
 
 /** One judged chord event of the corpus, as the cache keeps it: a replay's worth of readings. */
@@ -279,8 +336,11 @@ export interface CachedEvent {
 
 /**
  * One replay per take (the take set `takeFilter` keeps), pooled spectra kept: the cache the
- * derivation evaluates candidate profiles on. Events without a reading (no attack detected in
- * their round) are left out, as `evaluate.ts` counts them apart.
+ * derivation evaluates candidate profiles on. The judge-policy options of `options` (`pooling`,
+ * `firstReadingMs`, plan T7) ride into the replay, so each policy measures on a cache built
+ * under that policy — the spectra (and, under `'per-frame'`, the judged frames) are the policy's
+ * own. Events without a reading (no attack detected in their round) are left out, as
+ * `evaluate.ts` counts them apart.
  */
 export async function buildCache(
 	corpusDir: string,
@@ -303,15 +363,24 @@ export async function buildCache(
 			CACHE_PROBE_VARIANT,
 			DEFAULT_VARIANT
 		], {
+			pooling: options.pooling,
+			firstReadingMs: options.firstReadingMs,
 			onPooled: (reading) =>
 				pooledReadings.push({
 					windowMs: reading.windowMs,
 					scores: {},
 					attack: reading.attack,
 					order: pooledReadings.length,
-					pooled: reading.pooled
+					pooled: reading.pooled,
+					// Under 'per-frame' the reading judged the window's frames one by one; the
+					// verifier hands a copy per reading — deduplicated per window below (the
+					// readings of one window share a prefix of the same frame stream).
+					...(reading.frames
+						? { frames: reading.frames, frameCount: reading.frames.length }
+						: {})
 				})
 		});
+		compactPerFrameReadings(pooledReadings);
 		const opensAts = take.events.map(
 			(event) => Math.max(0, event.timeSec - prepared.cutStart - OPENS_BEFORE_BEAT_S)
 		);
@@ -355,13 +424,48 @@ export async function buildCache(
 }
 
 /**
+ * Judges a `'per-frame'` window's frames the way `judgeFrames` does — silent frames skipped, the
+ * per-candidate scores medianed, the decision rule applied after the aggregation — with the
+ * frames' scores memoized per frame object: the readings of one window judge prefixes of the
+ * same stream, so within one re-evaluation each frame is judged once, not once per reading
+ * (the fresh replay's semantics are `judgeFrames`' exactly; the memo only removes the O(F²)
+ * recomputation that reading after reading of the same frames would pay).
+ */
+function judgeFramesMemoized(
+	frames: readonly Float64Array[],
+	sampleRate: number,
+	candidates: readonly ChordCandidate[],
+	variant: JudgeVariant,
+	memo: Map<Float64Array, Record<string, number>>
+): ChordVariantReport {
+	const perFrameScores: Record<string, number>[] = [];
+	for (const frame of frames) {
+		if (silentToJudge(frame, sampleRate)) continue;
+		let scores = memo.get(frame);
+		if (!scores) {
+			scores = judgeWindow(frame, sampleRate, candidates, variant).scores;
+			memo.set(frame, scores);
+		}
+		perFrameScores.push(scores);
+	}
+	const scores = medianScoresOf(perFrameScores);
+	return { id: variant.id, decided: decidedOf(scores, variant), scores };
+}
+
+/**
  * The reading sequence of one cached event under one variant: each window's readings are cut at
  * the reading where the variant's own finalization rules fire (the verifier's, constants imported
  * from `src/`) — what a fresh replay with that variant would emit for that window — then merged
  * in emission order. Both `evalOutcomes` (the first-final metric) and `evalSweep` (the fixed
- * grid) walk exactly this sequence.
+ * grid) walk exactly this sequence. Under the `'per-frame'` policy, a reading is judged from the
+ * window's frame stream (`frames.slice(0, frameCount)`) exactly as `judgeFrames` judged it in
+ * the fresh replay; other policies re-judge the pooled spectrum through `judgeWindow`.
  */
-function cutReadingsOf(cached: CachedEvent, variant: JudgeVariant): Reading[] {
+function cutReadingsOf(
+	cached: CachedEvent,
+	variant: JudgeVariant,
+	frameMemo: Map<Float64Array, Record<string, number>>
+): Reading[] {
 	// The ids a round's expectation posed as expected, as the replay built them.
 	const expected = [cached.event.voicing.frets.join(',')];
 	const byWindow = new Map<number, CachedReading[]>();
@@ -372,11 +476,20 @@ function cutReadingsOf(cached: CachedEvent, variant: JudgeVariant): Reading[] {
 	}
 	const kept: { order: number; reading: Reading }[] = [];
 	for (const windowReadings of byWindow.values()) {
+		const windowFrames = windowReadings.find((reading) => reading.frames)?.frames;
 		let previous: string | undefined;
 		let sameCount = 0;
 		for (let i = 0; i < windowReadings.length; i++) {
 			const reading = windowReadings[i];
-			const judged = judgeWindow(reading.pooled, cached.sampleRate, cached.candidates, variant);
+			const judged = windowFrames
+				? judgeFramesMemoized(
+						windowFrames.slice(0, reading.frameCount ?? windowFrames.length),
+						cached.sampleRate,
+						cached.candidates,
+						variant,
+						frameMemo
+					)
+				: judgeWindow(reading.pooled, cached.sampleRate, cached.candidates, variant);
 			sameCount = judged.decided !== null && judged.decided === previous ? sameCount + 1 : 1;
 			previous = judged.decided;
 			const finalized =
@@ -401,11 +514,12 @@ function cutReadingsOf(cached: CachedEvent, variant: JudgeVariant): Reading[] {
  * `firstFinalOutcomesOf` exactly as `evaluate.ts` walks a fresh replay's.
  */
 export function evalOutcomes(cache: readonly CachedEvent[], variant: JudgeVariant): Outcome[] {
+	const frameMemo = new Map<Float64Array, Record<string, number>>();
 	const outcomes: Outcome[] = [];
 	for (const cached of cache) {
 		outcomes.push(
 			...firstFinalOutcomesOf(
-				cutReadingsOf(cached, variant),
+				cutReadingsOf(cached, variant, frameMemo),
 				cached.event,
 				cached.candidates,
 				cached.takeId,
@@ -424,9 +538,10 @@ export function evalOutcomes(cache: readonly CachedEvent[], variant: JudgeVarian
  * readings' scores; nothing else of a report is read.
  */
 export function evalSweep(cache: readonly CachedEvent[], variant: JudgeVariant): Outcome[] {
+	const frameMemo = new Map<Float64Array, Record<string, number>>();
 	const outcomes: Outcome[] = [];
 	for (const cached of cache) {
-		const reports = cutReadingsOf(cached, variant).map(
+		const reports = cutReadingsOf(cached, variant, frameMemo).map(
 			(reading): ChordReport => ({
 				time: 0,
 				windowMs: reading.windowMs,

@@ -142,11 +142,15 @@ function buildCorpus(): string {
 }
 
 /** The first-final outcomes of a fresh replay of the corpus with `variant` — no cache involved. */
-function freshOutcomes(corpusDir: string, variant: JudgeVariant): Outcome[] {
+function freshOutcomes(
+	corpusDir: string,
+	variant: JudgeVariant,
+	options: { pooling?: 'max' | 'median' | 'flatness' | 'per-frame'; firstReadingMs?: number } = {}
+): Outcome[] {
 	const take: LoadedTake = loadTake(corpusDir, JSON_NAME);
 	const wavs = new Map<string, WavFile>();
 	const prepared = preparedTakeOf(take, wavs, 'subtract');
-	const reports = replay(prepared.samples, prepared.sampleRate, expectationsOf(prepared), [variant]);
+	const reports = replay(prepared.samples, prepared.sampleRate, expectationsOf(prepared), [variant], options);
 	const opensAts = take.events.map(
 		(event) => Math.max(0, event.timeSec - prepared.cutStart - OPENS_BEFORE_BEAT_S)
 	);
@@ -210,6 +214,61 @@ describe('the spectrum cache', () => {
 			const fresh = freshOutcomes(corpusDir, variant);
 			expect(fresh.length, 'every chord event swept: 70 grid pairs each').toBe(3 * 70);
 			expect(fromCache, `variant ${variant.id}`).toEqual(fresh);
+		}
+	});
+});
+
+describe('the per-policy cache (plan T7)', () => {
+	/**
+	 * The judge rejection policies change the pooled spectra (and, under `'per-frame'`, judge
+	 * frames instead of a pool), so the selection's re-derivations ride a cache built under the
+	 * policy itself. Each policy's cached outcomes must equal a fresh replay's — the T3 equality,
+	 * replayed per policy and per first reading.
+	 */
+	for (const [name, options] of [
+		['median', { pooling: 'median' as const }],
+		['flatness', { pooling: 'flatness' as const }],
+		['per-frame', { pooling: 'per-frame' as const }],
+		['first reading 200', { firstReadingMs: 200 }],
+		['per-frame at first reading 200', { pooling: 'per-frame' as const, firstReadingMs: 200 }]
+	] as const) {
+		it(`rebuilds the first-final outcomes of a fresh ${name} replay, strictly`, async () => {
+			const corpusDir = buildCorpus();
+			const policyCache = await buildCache(corpusDir, { click: 'subtract', profile: 'default', ...options });
+			const fromCache = evalOutcomes(policyCache, DEFAULT_VARIANT);
+			const fresh = freshOutcomes(corpusDir, DEFAULT_VARIANT, options);
+			expect(fresh.length, 'every chord event swept: 70 grid pairs each').toBe(3 * 70);
+			expect(fromCache).toEqual(fresh);
+		});
+	}
+
+	it('keeps the per-frame frames once per window, each reading its own prefix', async () => {
+		// Under 'per-frame' a reading judges the frames accumulated since the attack: readings
+		// of one window share a prefix of the same frame stream. The cache keeps the stream once
+		// per window and each reading's count — never a copy per reading.
+		const corpusDir = buildCorpus();
+		const policyCache = await buildCache(corpusDir, {
+			click: 'subtract',
+			profile: 'default',
+			pooling: 'per-frame'
+		});
+		expect(policyCache.length).toBeGreaterThan(0);
+		for (const entry of policyCache) {
+			const byWindow = new Map<number, typeof entry.readings>();
+			for (const reading of entry.readings) {
+				const group = byWindow.get(reading.attack) ?? [];
+				group.push(reading);
+				byWindow.set(reading.attack, group);
+			}
+			for (const group of byWindow.values()) {
+				const frames = group.find((reading) => reading.frames)?.frames;
+				expect(frames, 'the window carries its frame stream').toBeDefined();
+				const counts = group.map((reading) => reading.frameCount ?? -1);
+				expect(counts.every((count) => count >= 0)).toBe(true);
+				// Prefix property: non-decreasing counts, the last one the whole stream.
+				for (let i = 1; i < counts.length; i++) expect(counts[i]).toBeGreaterThanOrEqual(counts[i - 1]);
+				expect(counts[counts.length - 1]).toBe(frames!.length);
+			}
 		}
 	});
 });
