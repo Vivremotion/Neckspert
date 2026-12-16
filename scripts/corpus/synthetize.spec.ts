@@ -328,41 +328,68 @@ describe('superpose', () => {
 	});
 
 	it('(i) same-midi samples are picked by the voicing’s positional string, not by pool order', () => {
-		// Two samples of the same midi 57 (A3) on different strings, at very different levels:
-		// whichever the lookup prefers shows in the placed level, the other stays out. Same
-		// seed everywhere, so the placed rms windows line up exactly.
-		const loud = fakeNote(57, 5, { amplitude: 0.9 });
-		const quiet = fakeNote(57, 3, { amplitude: 0.1 });
-		const placedRms = (notesPool: NoteSample[], event: TakeEvent): number =>
-			rmsOf(superpose(fakeTake('plaque', [event]), notesPool, { seed: 1 }), RATE, 1.05, 1.15);
+		// Two samples of the same midi 57 (A3) on different strings, at the same level but
+		// with different decays: the placed note's decay reveals WHICH sample was picked,
+		// whatever velocity the draw applied (the levels are normalized to the drawn rms, so
+		// a level comparison could not separate pick from draw).
+		const fast = fakeNote(57, 5, { amplitude: 0.4, decaySec: 0.06 });
+		const slow = fakeNote(57, 3, { amplitude: 0.4, decaySec: 0.6 });
+		const fastOn2 = fakeNote(57, 2, { amplitude: 0.4, decaySec: 0.06 });
+		const decayOf = (notesPool: NoteSample[], event: TakeEvent): number => {
+			const buffer = superpose(fakeTake('plaque', [event]), notesPool, { seed: 1 });
+			return rmsOf(buffer, RATE, 1.15, 1.25) / rmsOf(buffer, RATE, 1.05, 1.15);
+		};
 
 		// A chord voicing carries G/B/E string names positionally — position 0 is the G
-		// string (3): the quiet string-3 sample must win over the loud string-5 one.
+		// string (3): the slow string-3 sample must win over the fast string-5 one.
 		const chord = chordEvent(0, 1.0, [57]);
-		const onlyLoud = placedRms([loud], chord);
-		const onlyQuiet = placedRms([quiet], chord);
-		const chordRms = placedRms([loud, quiet], chord);
-		expect(onlyLoud).toBeGreaterThan(4 * onlyQuiet);
-		expect(Math.abs(chordRms - onlyQuiet)).toBeLessThan(0.1 * Math.abs(onlyLoud - onlyQuiet));
+		expect(decayOf([fast], chord)).toBeLessThan(0.4);
+		expect(decayOf([slow], chord)).toBeGreaterThan(0.6);
+		expect(decayOf([fast, slow], chord)).toBeGreaterThan(0.6);
 
 		// A root event carries its lone note's string as a G/B/E name: 'B' is string 2, so
-		// the string-2 sample wins even though the string-3 one is louder.
+		// the fast string-2 sample wins over the slow string-3 one.
 		const byName = rootEvent(0, 1.0, 57, 'B');
-		const loudOn3 = fakeNote(57, 3, { amplitude: 0.9 });
-		const quietOn2 = fakeNote(57, 2, { amplitude: 0.1 });
-		const namedRms = placedRms([loudOn3, quietOn2], byName);
-		const loudNamed = placedRms([loudOn3], byName);
-		const quietNamed = placedRms([quietOn2], byName);
-		expect(Math.abs(namedRms - quietNamed)).toBeLessThan(
-			0.1 * Math.abs(loudNamed - quietNamed)
-		);
+		expect(decayOf([slow, fastOn2], byName)).toBeLessThan(0.4);
 
 		// The numeric string of the matrix takes keeps working: 3 prefers the string-3 sample.
 		const byNumber = rootEvent(0, 1.0, 57, 3);
-		const numericRms = placedRms([loudOn3, quietOn2], byNumber);
-		expect(Math.abs(numericRms - loudNamed)).toBeLessThan(
-			0.1 * Math.abs(loudNamed - quietNamed)
+		expect(decayOf([slow, fastOn2], byNumber)).toBeGreaterThan(0.6);
+	});
+
+	it('(j) vélocité: the placed note levels match the drawn rms distribution, not its square', () => {
+		// Two notes at different recorded levels — their rms IS their velocity. Each event's
+		// note identity is fixed by its midi, only the velocity draw varies, so every placed
+		// level must sit at one of the two drawn rms values, never at their squares (the
+		// samples are normalized to unit rms before the drawn rms is applied).
+		const soft = fakeNote(57, 5, { amplitude: 0.12 });
+		const hard = fakeNote(64, 3, { amplitude: 0.5 });
+		const pool = [soft, hard];
+		const take = fakeTake('plaque', [
+			chordEvent(0, 1.0, [57]),
+			chordEvent(1, 2.0, [64]),
+			chordEvent(2, 3.0, [57]),
+			chordEvent(3, 4.0, [64]),
+			chordEvent(4, 5.0, [57])
+		]);
+		const buffer = superpose(take, pool, { seed: 42 });
+		const placed = (event: TakeEvent, note: NoteSample): number => {
+			const onset = onsetOf(buffer, RATE, note, event.timeSec);
+			return rmsOf(buffer, RATE, onset, onset + 0.2);
+		};
+		const levels = take.events.map((event) =>
+			placed(event, event.voicing.midi[0] === 57 ? soft : hard)
 		);
+		const drawn = [soft.rms, hard.rms];
+		const squared = drawn.map((rms) => rms * rms);
+		const near = (level: number, targets: number[]): boolean =>
+			targets.some((target) => Math.abs(level - target) / target < 0.35);
+		for (const level of levels) {
+			expect(near(level, drawn)).toBe(true);
+			expect(near(level, squared)).toBe(false);
+		}
+		// Both pool values were actually drawn: the placed levels span the distribution.
+		expect(Math.max(...levels) / Math.min(...levels)).toBeGreaterThan(2);
 	});
 });
 

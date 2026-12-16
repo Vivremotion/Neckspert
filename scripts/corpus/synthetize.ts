@@ -144,6 +144,11 @@ function addNote(
 	const attackOffset = Math.round(LEAD_IN_S * rate);
 	const startIdx = Math.round(attackSec * rate) - attackOffset;
 	const outLen = Math.round((srcLen * rate) / srcRate);
+	// The sample's recorded level IS its velocity (the rms of the 200 ms after its attack):
+	// normalize the samples to unit rms first, then apply the drawn rms as the velocity gain —
+	// multiplying the raw samples by the draw would square the distribution (vélocité
+	// mesurée, pas inventée).
+	const velocity = note.rms > 0 ? gain / note.rms : 0;
 	for (let m = 0; m < outLen; m++) {
 		const dst = startIdx + m;
 		if (dst < 0 || dst >= buffer.length) continue;
@@ -152,7 +157,7 @@ function addNote(
 		const i0 = Math.min(Math.floor(p), srcLen - 1);
 		const frac = p - i0;
 		const s0 = note.samples[i0];
-		let v = (s0 + (note.samples[Math.min(i0 + 1, srcLen - 1)] - s0) * frac) * gain;
+		let v = (s0 + (note.samples[Math.min(i0 + 1, srcLen - 1)] - s0) * frac) * velocity;
 		if (mute) {
 			const sinceAttackSec = (m - attackOffset) / rate;
 			if (sinceAttackSec > 0) {
