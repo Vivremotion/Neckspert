@@ -583,8 +583,12 @@
 							{event.kind === 'root'
 								? `${event.voicing.root} seule (${noteName(event.note?.midi ?? 0)})`
 								: `${event.voicing.chord} · fondamentale sur ${stringLabel(event.voicing.rootString as GbeString)}`}
-							— sol {event.voicing.frets[0]} · si {event.voicing.frets[1]} · mi {event.voicing
-								.frets[2]}
+							{#if event.voicing.frets.length === 3}
+								— sol {event.voicing.frets[0]} · si {event.voicing.frets[1]} · mi
+								{event.voicing.frets[2]}
+							{:else}
+								— corde {event.note?.string}, case {event.voicing.frets[0]}
+							{/if}
 						</label>
 					</li>
 				{/each}
