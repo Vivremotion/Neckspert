@@ -172,6 +172,16 @@ describe('runJumelles', () => {
 		expect(summary.twins).toContain('jumeau_b_synth');
 	});
 
+	it('does not twin a noter matrix take found in the corpus directory', () => {
+		// A matrix take in corpusDir is the twins' own raw material: its combination has a
+		// matrix, so without the filter it would get a meaningless twin of itself.
+		writeMatrixTake(corpusDir, 'matrice_egaree', 'Test', 'di', 6, 45);
+		writeRealTake(corpusDir, 'jumeau_e', 'Test', 'di');
+		const summary = runJumelles(corpusDir, matrixDir, outDir);
+		expect(summary.twins).toContain('jumeau_e_synth');
+		expect(summary.twins).not.toContain('matrice_egaree_synth');
+	});
+
 	it('fails listing the missing combinations and writes no partial twin', () => {
 		const soloOut = join(root, 'out-solo');
 		mkdirSync(soloOut, { recursive: true });

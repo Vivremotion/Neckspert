@@ -110,6 +110,13 @@ Les prises passent le **harnais de la Piste A**, depuis la racine du dépôt :
 node --experimental-transform-types scripts/corpus/evaluate.ts <corpusDir> <outDir> --profile=both
 ```
 
+La synthèse se valide comme instrument de mesure par l'expérience jumelle : génère les jumelles
+de chaque prise réelle (`node --experimental-transform-types scripts/corpus/jumelles.ts <corpusDir>
+<matrixDir> <outDir>`), rejoue le harnais sur corpus + jumelles, puis mesure l'écart réel vs
+jumelle depuis le `scores.csv` du harnais (`node --experimental-transform-types scripts/corpus/jumelles.ts
+--gap <scoresCsv>`) — écart < 2 points, la synthèse est un instrument de mesure ; 2–5, elle reste
+utilisable avec sa barre d'erreur ; > 5, diagnostic seulement.
+
 Le critère d'acceptation est **par condition** (entrée × style × script × instrument) :
 **TAR ≥ 95 % et FAR ≤ 2 % par relation**. Jamais un total groupé : un total masquerait une
 condition en échec. Pour référence, la mesure du corpus actuel plafonne à 89,1 % TAR au point de

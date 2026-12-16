@@ -47,8 +47,10 @@ export function runJumelles(corpusDir: string, matrixDir: string, outDir: string
 		.filter((name) => name.endsWith('.json'))
 		.sort()
 		.map((name) => loadTake(corpusDir, name))
-		// A take already synthesized (a twin of a previous run) is not a real take.
-		.filter((take) => !take.meta.style.endsWith('-synth'));
+		// A take already synthesized (a twin of a previous run) is not a real take, and a
+		// `noter` matrix take is the twin's own raw material — twinning it would give it a
+		// meaningless twin of itself.
+		.filter((take) => !take.meta.style.endsWith('-synth') && take.meta.script !== 'noter');
 	if (realTakes.length === 0) throw new Error(`No real take in ${corpusDir}`);
 
 	const matrices = new Map<string, NoteSample[]>();
