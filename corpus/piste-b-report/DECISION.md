@@ -45,3 +45,21 @@ profil (a), seuil/marge 0.4/0.1) changent la première lecture et le pool.
 - La porte d'harmonicité en configuration livrée (égalité statistique avec per-frame simple ;
   conservée en option).
 - `max@250` comme configuration de production.
+
+## Sign-off des re-bénédictions (T9, 2026-12-16)
+
+L'auteur signe la re-bénédiction des 7 fixtures dont le verdict est inversé par l'adoption de
+`per-frame@200 · (a) · 0.4/0.1` — tous de « reconnu » vers `null` (aucun n'a décidé un mauvais
+accord) :
+
+1. `01-relier_D_plaque_di-2-3-2.wav` : `2,3,2` → `null`
+2. `03-relier_Ebm_plaque_di-3-4-2.wav` : `3,4,2` → `null`
+3. `04-relier_A_arpege_di-2-2-0.wav` : `2,2,0` → `null`
+4. `05-relier_Fsm_arpege_di-2-2-2.wav` : `2,2,2` → `null`
+5. `06-relier_C_melange_di-0-1-0.wav` : `0,1,0` → `null`
+6. `07-relier_F_melange_di-2-1-1.wav` : `2,1,1` → `null`
+7. `11-relier_D_plaque_di-2-3-2.wav` (fixture figée entière) : `11,10,10` → `null`
+
+Inchangés et sans signature requise : `02`, `08`, `09` (reconnus), `10`, `12` (déjà `null`).
+Les 28 re-pins non-fixture de l'ancien défaut (1/h · 0.25/0.01 · max@250) sont des mises à jour
+mécaniques couvertes par cette même décision d'adoption.
