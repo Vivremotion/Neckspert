@@ -2,6 +2,7 @@ import type { ChordCandidate, ChordVariantReport } from '$lib/application/ports'
 import { COMB_MAX_HZ, MIN_HZ, NOTE_HI, NOTE_LO, PRESENCE_RATIO } from './constants';
 import { noteComb } from './comb';
 import { nnls } from './nnls';
+import { notePresences } from './presence';
 import { whiteningGains } from './whitening';
 import type { JudgeVariant } from './variants';
 
@@ -40,6 +41,16 @@ export function judgeWindow(
 	const k0 = Math.ceil(MIN_HZ / binHz);
 	const k1 = Math.min(bins, Math.floor(COMB_MAX_HZ / binHz));
 	const gains = whiteningGains(pooled, sampleRate);
+	// Note-first gate (MIDI Guitar 3 style): with `presence` set, a candidate missing a present
+	// note scores 0 — the recognizer names a note only when its partials clear the floor in dB.
+	const present =
+		variant.presence !== undefined
+			? new Set(
+					notePresences(pooled, sampleRate, variant.presence)
+						.filter((p) => p.present)
+						.map((p) => p.midi)
+				)
+			: null;
 	const target = new Float64Array(bins);
 	let energy = 0;
 	for (let k = k0; k < k1; k++) {
@@ -68,6 +79,10 @@ export function judgeWindow(
 	for (const candidate of candidates) {
 		const midis = [...new Set(candidate.notes.map((n) => n.midi))];
 		if (midis.length === 0 || !midis.every(inRange) || energy <= 0) {
+			scores[candidate.id] = 0;
+			continue;
+		}
+		if (present && !midis.every((midi) => present.has(midi))) {
 			scores[candidate.id] = 0;
 			continue;
 		}

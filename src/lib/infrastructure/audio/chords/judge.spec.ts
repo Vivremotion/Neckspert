@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MIN_HZ, NOTE_LO } from './constants';
 import { midiToHz } from './comb';
 import { judgeWindow } from './judge';
-import { DEFAULT_VARIANT } from './variants';
+import { DEFAULT_VARIANT, presenceVariant } from './variants';
 import { dCandidates, synthChordSpectrum, triadCandidates } from './testing/synthChord';
 
 const RATE = 48000;
@@ -105,5 +105,27 @@ describe('judgeWindow in the bass', () => {
 			DEFAULT_VARIANT
 		);
 		expect(report.decided).toBe('B');
+	});
+});
+
+describe('judgeWindow with note presence (MIDI Guitar 3 style gate)', () => {
+	const candidates = dCandidates();
+	const variant = presenceVariant();
+
+	it('retains D 2-3-2 when all its notes are present', () => {
+		const report = judgeWindow(synthChordSpectrum([A3, D4, FS4], RATE), RATE, candidates, variant);
+		expect(report.decided).toBe('2,3,2');
+	});
+
+	it('retains nothing when the low A is missing, presence gate included', () => {
+		// D4 + F#4 without the low A: the expected shape must not be decided.
+		const report = judgeWindow(synthChordSpectrum([D4, FS4], RATE), RATE, candidates, variant);
+		expect(report.decided).toBeNull();
+		expect(report.scores['2,3,2']).toBeLessThan(variant.threshold);
+	});
+
+	it('decides nothing on pure noise', () => {
+		const report = judgeWindow(synthChordSpectrum([], RATE), RATE, candidates, variant);
+		expect(report.decided).toBeNull();
 	});
 });
