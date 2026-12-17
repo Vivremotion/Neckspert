@@ -11,7 +11,7 @@ import {
 	SPECTRUM_KEEP_MIN_HZ
 } from './constants';
 import { NnlsChordVerifier, type Pooling, type PooledReading } from './NnlsChordVerifier';
-import { judgeFrames, judgeWindow, maxScoresOf, medianScoresOf } from './judge';
+import { judgeFrames, judgeWindow, maxScoresOf, medianScoresOf, silentToJudge } from './judge';
 import { DEFAULT_VARIANT } from './variants';
 import { FakeFrameSource } from './testing/frames';
 import { dCandidates, synthChordSignal } from './testing/synthChord';
@@ -631,6 +631,47 @@ describe('NnlsChordVerifier', () => {
 			);
 		});
 
+		it('memoizes the per-frame scores across the readings of one window', () => {
+			// Two consecutive readings of one window: the later reads a strict superset of the
+			// earlier's frames — frames only accumulate, in order — so a per-window frame-score
+			// memo judges each frame once and is semantics-identical (the shipped O(F²) fix).
+			const { pooleds } = readingsOf('per-frame');
+			const stream = pooleds.find((p) => p.windowMs === 300)!.frames!;
+			const earlier = stream.slice(0, stream.length - 1);
+			expect(earlier.length).toBeGreaterThan(0);
+			const memo = new Map<Float64Array, Record<string, number>>();
+			const firstRead = judgeFrames(earlier, 48000, dCandidates(), DEFAULT_VARIANT, {
+				frameScores: memo
+			});
+			const memoAfterFirst = [...memo.entries()];
+			const secondRead = judgeFrames(stream, 48000, dCandidates(), DEFAULT_VARIANT, {
+				frameScores: memo
+			});
+			// The memoized readings read exactly what the unmemoized ones do — verdicts unchanged.
+			const bareFirst = judgeFrames(earlier, 48000, dCandidates(), DEFAULT_VARIANT);
+			const bareSecond = judgeFrames(stream, 48000, dCandidates(), DEFAULT_VARIANT);
+			expect(firstRead.scores).toEqual(bareFirst.scores);
+			expect(firstRead.decided).toBe(bareFirst.decided);
+			expect(secondRead.scores).toEqual(bareSecond.scores);
+			expect(secondRead.decided).toBe(bareSecond.decided);
+			// Each frame was judged once: the memo holds exactly one entry per frame the judge
+			// reads (the silent ones are skipped, never memoized), and the second reading left
+			// the first's score objects in place — it reused them, it did not re-judge them.
+			const readable = stream.filter((frame) => !silentToJudge(frame, 48000));
+			expect(memo.size).toBe(readable.length);
+			for (const [frame, scores] of memoAfterFirst) {
+				expect(memo.get(frame)).toBe(scores);
+			}
+			// A silent frame enters neither the aggregation nor the memo.
+			const withSilent = [...stream, new Float64Array(stream[0].length)];
+			const silentMemo = new Map<Float64Array, Record<string, number>>();
+			const silentRead = judgeFrames(withSilent, 48000, dCandidates(), DEFAULT_VARIANT, {
+				frameScores: silentMemo
+			});
+			expect(silentRead.scores).toEqual(secondRead.scores);
+			expect(silentMemo.size).toBe(readable.length);
+		});
+
 		it("aggregation 'max' decides where the median does not, on both per-frame variants", () => {
 			// An arpeggio whose notes land one by one inside the first readings: most of its
 			// frames hold partial chords (their scores sit under the threshold, and a
@@ -716,6 +757,23 @@ describe('NnlsChordVerifier', () => {
 			expect(expectations.map((e) => e.data)).toEqual([expectation(0.9), null]);
 			expect(Math.abs(expectations[0].audioTime - 0.5)).toBeLessThan(512 / 48000);
 			expect(Math.abs(expectations[1].audioTime - 0.6)).toBeLessThan(512 / 48000);
+		});
+
+		it('labels each report with the pooling policy and aggregation that produced it', () => {
+			// Under the per-frame policies the journaled `spectrum` is the un-judged max pool (the
+			// frames were judged one by one): the event says which policy pooled it, so a
+			// developer fitting the journaled spectrum knows what it is.
+			const diagnostics = new FakeDiagnosticSink();
+			const { source, verifier } = setup(48000, D_232, { diagnostics });
+			verifier.expect(expectation(0.9));
+			source.playUntil();
+			const written = diagnostics.events.filter((e) => e.kind === 'chord.report');
+			expect(written.length).toBeGreaterThan(0);
+			for (const event of written) {
+				const data = event.data as { pooling: string; aggregation: string };
+				expect(data.pooling).toBe('per-frame');
+				expect(data.aggregation).toBe('median');
+			}
 		});
 
 		it('writes every report, with the spectrum only at the SPECTRUM_POINTS_MS readings on the grid and when final', () => {

@@ -117,17 +117,15 @@ export function decidedOf(
  * a `'per-frame'` window with. A frame silent to the judge scores nothing by construction — it
  * would only drag the median down, so it does not count in it.
  */
-export function medianScoresOf(perFrameScores: readonly Record<string, number>[]): Record<string, number> {
+export function medianScoresOf(
+	perFrameScores: readonly Record<string, number>[]
+): Record<string, number> {
 	const scores: Record<string, number> = {};
 	const ids = new Set(perFrameScores.flatMap((frameScores) => Object.keys(frameScores)));
 	for (const id of ids) {
-		const sorted = perFrameScores
-			.map((frameScores) => frameScores[id] ?? 0)
-			.sort((a, b) => a - b);
+		const sorted = perFrameScores.map((frameScores) => frameScores[id] ?? 0).sort((a, b) => a - b);
 		const mid = sorted.length >> 1;
-		scores[id] = round(
-			sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
-		);
+		scores[id] = round(sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2);
 	}
 	return scores;
 }
@@ -159,7 +157,9 @@ export type JudgeAggregation = 'median' | 'max';
  * `JudgeAggregation` — the accept-if-any-single-frame-clears-the-bar reading of a window.
  * Exported for the tests and the harness's per-frame re-judging.
  */
-export function maxScoresOf(perFrameScores: readonly Record<string, number>[]): Record<string, number> {
+export function maxScoresOf(
+	perFrameScores: readonly Record<string, number>[]
+): Record<string, number> {
 	const scores: Record<string, number> = {};
 	const ids = new Set(perFrameScores.flatMap((frameScores) => Object.keys(frameScores)));
 	for (const id of ids) {
@@ -174,22 +174,39 @@ export function maxScoresOf(perFrameScores: readonly Record<string, number>[]): 
  * rule: a silent frame — no energy over the bins the judge keeps — does not count in the
  * aggregation, and a window without one usable frame scores an empty record and decides
  * nothing, without NaN.
+ *
+ * `frameScores` memoizes the per-frame scores by frame object, so a window read again as it
+ * grows (the readings of one open window judge prefixes of the same, only-accumulating frame
+ * stream) reuses each frame's scores instead of re-fitting it — the difference between O(F)
+ * and O(F²) fits per window. The caller scopes the memo to one window, one variant, one
+ * candidate set and one sample rate — a frame's scores are its fits under exactly those — and
+ * lets it die with the window; the scores themselves do not depend on the reading's
+ * `windowMs` (it resolves the variant's threshold, after the aggregation). Without the option
+ * the judging is exactly as before.
  */
 export function judgeFrames(
 	frames: readonly Float64Array[],
 	sampleRate: number,
 	candidates: readonly ChordCandidate[],
 	variant: JudgeVariant,
-	options: { aggregation?: JudgeAggregation; windowMs?: number } = {}
+	options: {
+		aggregation?: JudgeAggregation;
+		windowMs?: number;
+		/** Per-frame score memo, scoped by the caller (see above); absent, nothing is kept. */
+		frameScores?: Map<Float64Array, Record<string, number>>;
+	} = {}
 ): ChordVariantReport {
 	const perFrameScores: Record<string, number>[] = [];
 	for (const frame of frames) {
 		if (silentToJudge(frame, sampleRate)) continue;
-		perFrameScores.push(judgeWindow(frame, sampleRate, candidates, variant, options.windowMs).scores);
+		let scores = options.frameScores?.get(frame);
+		if (!scores) {
+			scores = judgeWindow(frame, sampleRate, candidates, variant, options.windowMs).scores;
+			options.frameScores?.set(frame, scores);
+		}
+		perFrameScores.push(scores);
 	}
 	const scores =
-		options.aggregation === 'max'
-			? maxScoresOf(perFrameScores)
-			: medianScoresOf(perFrameScores);
+		options.aggregation === 'max' ? maxScoresOf(perFrameScores) : medianScoresOf(perFrameScores);
 	return { id: variant.id, decided: decidedOf(scores, variant, options.windowMs), scores };
 }

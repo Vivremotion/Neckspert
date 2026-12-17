@@ -103,6 +103,13 @@ interface OpenWindow {
 	decided: string | null | undefined;
 	/** How many readings in a row decided it. */
 	sameCount: number;
+	/**
+	 * The per-frame score memos, one per variant id: the readings of the window judge prefixes
+	 * of the same, only-accumulating frame stream, so each frame is fitted once and its scores
+	 * reused by the later readings (judgeFrames' `frameScores`). Scoped to the window — the
+	 * candidates and the sample rate are the window's own — and dies with it.
+	 */
+	frameScores: Map<string, Map<Float64Array, Record<string, number>>>;
 }
 
 /**
@@ -280,7 +287,8 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 			frames: [],
 			nextMs: this.firstReadingMs,
 			decided: undefined,
-			sameCount: 0
+			sameCount: 0,
+			frameScores: new Map()
 		};
 		this.windows.push(w);
 	}
@@ -318,16 +326,21 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 		// Under the per-frame policies the frames are judged one by one and the scores aggregated
 		// per candidate (median or max, before the decision rule reads them); the other policies
 		// judge the pool. The reading's length goes along either way: the variant's threshold
-		// resolves from it when it is a function of the window.
+		// resolves from it when it is a function of the window. The per-frame scores are
+		// memoized per window and variant (the readings of one window judge prefixes of the
+		// same frame stream — each frame is fitted once, not once per reading).
 		const perFrame = this.pooling === 'per-frame' || this.pooling === 'flatness-per-frame';
-		const variants = this.variants.map((variant) =>
-			perFrame
-				? judgeFrames(w.frames, this.rate, expectation.candidates, variant, {
-						aggregation: this.aggregation,
-						windowMs
-					})
-				: judgeWindow(pooled, this.rate, expectation.candidates, variant, windowMs)
-		);
+		const variants = this.variants.map((variant) => {
+			if (!perFrame)
+				return judgeWindow(pooled, this.rate, expectation.candidates, variant, windowMs);
+			let memo = w.frameScores.get(variant.id);
+			if (!memo) w.frameScores.set(variant.id, (memo = new Map()));
+			return judgeFrames(w.frames, this.rate, expectation.candidates, variant, {
+				aggregation: this.aggregation,
+				windowMs,
+				frameScores: memo
+			});
+		});
 		const judgeMs = journal ? performance.now() - started : 0;
 		const decided = variants.find((v) => v.id === this.active)?.decided ?? null;
 		this.onPooled?.({
@@ -348,7 +361,16 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 		const report: ChordReport = { time: w.attack, windowMs, decided, final, variants };
 		const spectrum =
 			final || SPECTRUM_POINTS_MS.includes(windowMs) ? { spectrum: this.keptSpectrum(pooled) } : {};
-		journal?.event('chord.report', report.time, { ...report, judgeMs, ...spectrum });
+		journal?.event('chord.report', report.time, {
+			...report,
+			judgeMs,
+			// What the journaled `spectrum` is a pool of — under the per-frame policies no single
+			// spectrum was judged (the frames were, one by one): the spectrum here is the
+			// un-judged max pool over the kept frames, said so a developer fitting it knows.
+			pooling: this.pooling,
+			aggregation: this.aggregation,
+			...spectrum
+		});
 		this.listeners.forEach((listener) => listener(report));
 		return final;
 	}
