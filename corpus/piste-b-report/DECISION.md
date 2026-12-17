@@ -15,9 +15,16 @@ sélection du spec (marge prouvée par bootstrap par prise, puis parcimonie).
   `1.410, 0.500, 0.333, 0.177, 0.282, 0.167, 0.143, 0.125, 0.111, 0.035` (dérivation T4, objectif
   71,2 % moitié dérivation). Aucune entrée par instrument.
 - **Constantes de seuil/marge** : celles du point global dérivé de la candidate retenue en
-  configuration livrée — **per-frame@200 · (a) : seuil 0.4 / marge 0.1** (TAR 19,1 % au point
-  global sur le corpus ; la valeur de (a) est aussi dans ses points par condition, cf. frontière
-  T4 — melange 98,4 % etc.).
+  configuration livrée — **per-frame@200 · (a) : seuil 0.4 / marge 0.1**. Le profil embarqué est
+  le (a) **dérivé en T4** (`1.410, 0.500, 0.333, 0.177, 0.282, 0.167, 0.143, 0.125, 0.111,
+  0.035`, objectif 71,2 % moitié dérivation) ; avec ces constantes embarquées, le TAR
+  première-finale au point 0.4/0.1 se lit **29,9 % tout** sur le corpus (replay frais, 425
+  événements ; 27,5 % par la machinerie cache du T7 — contrôle T9, cf. son rapport). Le chiffre
+  de 19,1 % souvent cité pour cette candidate est celui de la ligne de sélection T7, mesurée
+  avec un (a) **re-dérivé par politique** sur son propre cache (`1.410, 1.410, 0.333, 0.125,
+  0.200, 0.167, 0.101, 0.063, 0.157, 0.200`) — différent du profil embarqué : le point 0.4/0.1
+  vient de cette ligne, la forme vient de T4 ; la valeur de (a) se lit aussi dans ses points par
+  condition, cf. frontière T4 — melange 98,4 % etc.
 - **Cible quand la calibration (B2) existera** : per-frame@200 · **(b)**, transformée
   `[1.000, 1.001, 0.500, 1.988, 1.000, 0.500, 1.000, 1.000, 1.000, 1.000]` (T7), point global
   **0.25 / 0.1** (TAR 58,6 %). B2 reste à construire ; porte B2 actuelle (profils re-mesurés
