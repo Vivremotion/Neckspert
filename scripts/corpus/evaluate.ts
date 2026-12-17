@@ -65,8 +65,11 @@ export interface EvaluateOptions {
 	profile: 'measured' | 'default' | 'both';
 	/**
 	 * How a window pools the spectra since its attack, as the verifier's `pooling` option (plan
-	 * T7): the judge rejection policy the pass replays under. Absent, the verifier's own default
-	 * (`'max'`) holds and the run is byte-identical to the pre-option harness.
+	 * T7): the judge rejection policy the pass replays under. Absent, the verifier's own
+	 * default holds — `'per-frame'` since plan T9 (the adopted rejection policy, DECISION.md
+	 * piste B, with the `'median'` aggregation and the 200 ms first reading) — so a bare run
+	 * reproduces the T9 control-pass configuration, NOT track A's: it is not byte-identical to
+	 * the pre-option harness runs, whose numbers were read under the pooled `'max'`.
 	 */
 	pooling?: Pooling;
 	/**
