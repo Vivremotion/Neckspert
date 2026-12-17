@@ -101,9 +101,10 @@ export const JUDGE_PROFILE: readonly number[] = [
 /**
  * The decision bar the production judge reads at: the global operating point of the retained
  * candidate in its delivered configuration — `per-frame` @ 200 ms · (a) — threshold 0.4 and
- * margin 0.1 (DECISION.md, piste B; first-final TAR 19.1 % at this point on the corpus). One
- * point for every window of the grid; a variant may still refine it per window by making its
- * threshold a function of the reading's length.
+ * margin 0.1 (DECISION.md, piste B; with the embedded T4-derived (a), first-final TAR 29.9 %
+ * at this point on the corpus — 27.5 % through the T7 cache machinery; the selection row's
+ * 19.1 % rode a per-policy re-derived (a)). One point for every window of the grid; a variant
+ * may still refine it per window by making its threshold a function of the reading's length.
  */
 export const JUDGE_THRESHOLD = 0.4;
 export const JUDGE_MARGIN = 0.1;

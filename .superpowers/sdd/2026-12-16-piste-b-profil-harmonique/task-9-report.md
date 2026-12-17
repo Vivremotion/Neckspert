@@ -242,3 +242,12 @@ row as the embedded configuration's corpus figure; it now states the embedded T4
 profile, its measured 29.9 % tout at 0.4/0.1 (fresh replay; 27.5 % through the T7 cache
 machinery), and that the 19.1 % row rode a per-policy re-derived (a)
 (`1.410, 1.410, 0.333, 0.125, …`) — the point comes from that row, the shape from T4.
+
+### Fix round 1 (review: one Important finding, open)
+
+- `constants.ts` — the `JUDGE_THRESHOLD` docblock no longer cites the disproven 19.1 % for the
+  shipped configuration: it now reads « first-final TAR 29.9 % at this point on the corpus —
+  27.5 % through the T7 cache machinery; the selection row's 19.1 % rode a per-policy
+  re-derived (a) », consistent with the corrected `DECISION.md` bullet (`7d4aba1`).
+- `npx vitest run src/lib/infrastructure/audio/chords/adoption.spec.ts` → **7 passed** (no test
+  pins the docblock).
