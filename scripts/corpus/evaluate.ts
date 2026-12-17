@@ -9,11 +9,13 @@
  * readings into a still-open chord round; only the chord rounds are scored. Passes, each a full
  * replay of the take:
  *
- * - `default` — production candidate universe, the default 1/h variant. Always run.
+ * - `default` — production candidate universe, the embedded default variant (`DEFAULT_VARIANT`:
+ *   the adopted shape and constants). Always run.
  * - `measured` — production universe, the variant carrying the profile measured on the lone roots
  *   of the `ancrer` takes, keyed per guitar (« un profil par réglage de son »). Each profile
  *   applies only to takes of that same guitar in the chevalet-DI condition (input kind `di`);
- *   every other take stays on 1/h (the spec's honesty boundary), so no measured rows are
+ *   every other take stays on the embedded default variant (the spec's honesty boundary), so
+ *   no measured rows are
  *   produced for them.
  * - `wide` — the spike's widened universe (previous chord + neighbouring triads), default
  *   variant: the `previous`/`other` comparison relations are measured on it only, never in the
@@ -552,7 +554,7 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 	report.push('');
 	if (measuredProfiles.size > 0) {
 		report.push(
-			'Un profil par réglage de son : mesuré sur les notes seules des prises `ancrer` de chaque guitare, et appliqué aux prises de la même guitare en chevalet DI seulement ; toutes les autres restent au profil 1/h.'
+			'Un profil par réglage de son : mesuré sur les notes seules des prises `ancrer` de chaque guitare, et appliqué aux prises de la même guitare en chevalet DI seulement ; toutes les autres restent à la variante embarquée (voir `DEFAULT_VARIANT`).'
 		);
 		report.push('');
 		for (const guitar of [...measuredProfiles.keys()].sort()) {
@@ -573,10 +575,10 @@ export function runEvaluate(corpusDir: string, outDir: string, options: Evaluate
 		const passOutcomes = outcomes.get(pass.id)!;
 		const description =
 			pass.id === 'wide'
-				? 'univers élargi du spike (accord précédent + triades voisines), variante 1/h — colonnes de comparaison seulement, hors `scores.csv`'
+				? 'univers élargi du spike (accord précédent + triades voisines), variante embarquée — colonnes de comparaison seulement, hors `scores.csv`'
 				: pass.id === 'measured'
 					? 'univers de production, variante à profil mesuré — prises de la condition chevalet DI seulement'
-					: 'univers de production, variante 1/h';
+					: 'univers de production, la variante embarquée (production — voir `DEFAULT_VARIANT`)';
 		report.push(`## Passe \`${pass.id}\` — ${description}`);
 		report.push('');
 		WINDOWS_MS.forEach((window, w) => {
