@@ -12,7 +12,8 @@
 		"midi": [57, 62, 66],
 		"previous": null,
 		"beatSec": 0.4,
-		"expect": "recognized"
+		"expect": "frozen",
+		"frozenDecision": null
 	},
 	{
 		"file": "02-relier_G_plaque_di-4-3-3.wav",
@@ -42,7 +43,8 @@
 		"midi": [58, 63, 66],
 		"previous": null,
 		"beatSec": 0.4,
-		"expect": "recognized"
+		"expect": "frozen",
+		"frozenDecision": null
 	},
 	{
 		"file": "04-relier_A_arpege_di-2-2-0.wav",
@@ -57,7 +59,8 @@
 		"midi": [57, 61, 64],
 		"previous": null,
 		"beatSec": 0.4,
-		"expect": "recognized"
+		"expect": "frozen",
+		"frozenDecision": null
 	},
 	{
 		"file": "05-relier_Fsm_arpege_di-2-2-2.wav",
@@ -72,7 +75,8 @@
 		"midi": [57, 61, 66],
 		"previous": null,
 		"beatSec": 0.4,
-		"expect": "recognized"
+		"expect": "frozen",
+		"frozenDecision": null
 	},
 	{
 		"file": "06-relier_C_melange_di-0-1-0.wav",
@@ -87,7 +91,8 @@
 		"midi": [55, 60, 64],
 		"previous": null,
 		"beatSec": 0.4,
-		"expect": "recognized"
+		"expect": "frozen",
+		"frozenDecision": null
 	},
 	{
 		"file": "07-relier_F_melange_di-2-1-1.wav",
@@ -102,7 +107,8 @@
 		"midi": [57, 60, 65],
 		"previous": null,
 		"beatSec": 0.4,
-		"expect": "recognized"
+		"expect": "frozen",
+		"frozenDecision": null
 	},
 	{
 		"file": "08-relier_D_plaque_micro-2-3-2.wav",
@@ -164,7 +170,7 @@
 		"previous": [7, 7, 5],
 		"beatSec": 0.4,
 		"expect": "frozen",
-		"frozenDecision": "11,10,10"
+		"frozenDecision": null
 	},
 	{
 		"file": "12-relier_Ab_plaque_di-8-9-8.wav",

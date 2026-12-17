@@ -3,7 +3,7 @@ import { COMB_MAX_HZ, MIN_HZ, NOTE_HI, NOTE_LO, PRESENCE_RATIO } from './constan
 import { noteComb } from './comb';
 import { nnls } from './nnls';
 import { whiteningGains } from './whitening';
-import type { JudgeVariant } from './variants';
+import { thresholdAt, type JudgeVariant } from './variants';
 
 const SCORE_DECIMALS = 4;
 
@@ -27,13 +27,16 @@ function round(value: number): number {
  * How well each candidate explains a peak-held spectrum, for one variant: the spectrum is
  * whitened, each candidate's notes are fitted as harmonic combs with non-negative weights, and
  * the score is the explained energy, scaled down when one note carries too little of it. The
- * best candidate is retained when it reaches the threshold and leads the next by the margin.
+ * best candidate is retained when it reaches the threshold and leads the next by the margin. The
+ * reading's length `windowMs` resolves the variant's threshold when it is a function of the
+ * window; the variant's own bar decides otherwise.
  */
 export function judgeWindow(
 	pooled: Float64Array,
 	sampleRate: number,
 	candidates: readonly ChordCandidate[],
-	variant: JudgeVariant
+	variant: JudgeVariant,
+	windowMs?: number
 ): ChordVariantReport {
 	const bins = pooled.length;
 	const binHz = sampleRate / (2 * bins);
@@ -87,14 +90,22 @@ export function judgeWindow(
 		scores[candidate.id] = round(explained * Math.min(1, presence / PRESENCE_RATIO));
 	}
 
-	return { id: variant.id, decided: decidedOf(scores, variant), scores };
+	return { id: variant.id, decided: decidedOf(scores, variant, windowMs), scores };
 }
 
-/** The best candidate when it reaches the threshold and leads the next by the margin, else null. */
-export function decidedOf(scores: Record<string, number>, variant: JudgeVariant): string | null {
+/**
+ * The best candidate when it reaches the threshold and leads the next by the margin, else null.
+ * `windowMs` resolves the variant's threshold when it is a function of the reading's length.
+ */
+export function decidedOf(
+	scores: Record<string, number>,
+	variant: JudgeVariant,
+	windowMs?: number
+): string | null {
+	const threshold = thresholdAt(variant, windowMs);
 	const ranked = Object.entries(scores).sort(([, a], [, b]) => b - a);
 	const [best, second] = ranked;
-	return best && best[1] >= variant.threshold && best[1] - (second?.[1] ?? 0) >= variant.margin
+	return best && best[1] >= threshold && best[1] - (second?.[1] ?? 0) >= variant.margin
 		? best[0]
 		: null;
 }
@@ -169,16 +180,16 @@ export function judgeFrames(
 	sampleRate: number,
 	candidates: readonly ChordCandidate[],
 	variant: JudgeVariant,
-	options: { aggregation?: JudgeAggregation } = {}
+	options: { aggregation?: JudgeAggregation; windowMs?: number } = {}
 ): ChordVariantReport {
 	const perFrameScores: Record<string, number>[] = [];
 	for (const frame of frames) {
 		if (silentToJudge(frame, sampleRate)) continue;
-		perFrameScores.push(judgeWindow(frame, sampleRate, candidates, variant).scores);
+		perFrameScores.push(judgeWindow(frame, sampleRate, candidates, variant, options.windowMs).scores);
 	}
 	const scores =
 		options.aggregation === 'max'
 			? maxScoresOf(perFrameScores)
 			: medianScoresOf(perFrameScores);
-	return { id: variant.id, decided: decidedOf(scores, variant), scores };
+	return { id: variant.id, decided: decidedOf(scores, variant, options.windowMs), scores };
 }

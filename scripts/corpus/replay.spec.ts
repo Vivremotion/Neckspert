@@ -51,33 +51,45 @@ function expectationOf(event: TakeEvent) {
 }
 
 describe('the production judge replayed on frozen corpus fixtures', () => {
-	it('decides the expected candidate on a final reading of the plaqué D fixture', () => {
-		const wav = readWavFile(fixture('01-relier_D_plaque_di-2-3-2.wav'));
-		const event = eventOf('D', 'major', 'B', [2, 3, 2], [57, 62, 66]);
+	it('decides the expected candidate on a final reading of the plaqué G fixture', () => {
+		const wav = readWavFile(fixture('02-relier_G_plaque_di-4-3-3.wav'));
+		const event = eventOf('G', 'major', 'E', [4, 3, 3], [59, 62, 67]);
 		const expectation = expectationOf(event);
 		expect(expectation.candidates.find((candidate) => candidate.kind === 'expected')?.id).toBe(
-			'2,3,2'
+			'4,3,3'
 		);
 		const reports = replay(wav.samples, wav.sampleRate, [expectation], [DEFAULT_VARIANT]);
 		const finals = reports.filter((report: ChordReport) => report.final);
 		expect(finals.length).toBeGreaterThanOrEqual(1);
 		const last = finals[finals.length - 1];
-		expect(last.decided).toBe('2,3,2');
-		// An expected decision is final at the first reading (250 ms): the frozen verifier stops
-		// the window as soon as it holds the expected candidate (NnlsChordVerifier.spec.ts).
+		expect(last.decided).toBe('4,3,3');
+		// An expected decision is final at the first reading (200 ms): the verifier stops the
+		// window as soon as it holds the expected candidate (NnlsChordVerifier.spec.ts).
 		expect(last.windowMs).toBeGreaterThanOrEqual(FIRST_READING_MS);
 	});
 
-	it('decides the expected candidate on a final window of at least 500 ms when the chord needs longer', () => {
+	it('reads the re-blessed plaqué D fixture as its frozen verdict: nothing decided', () => {
+		// The author's T9 sign-off (DECISION.md): under the adopted per-frame@200 · (a) · 0.4/0.1
+		// the plaqué D recording no longer reaches the bar — its frozen decision is null, and the
+		// replay reads exactly that.
+		const wav = readWavFile(fixture('01-relier_D_plaque_di-2-3-2.wav'));
+		const event = eventOf('D', 'major', 'B', [2, 3, 2], [57, 62, 66]);
+		const reports = replay(wav.samples, wav.sampleRate, [expectationOf(event)], [DEFAULT_VARIANT]);
+		const finals = reports.filter((report: ChordReport) => report.final);
+		expect(finals.length).toBeGreaterThanOrEqual(1);
+		expect(finals.every((report) => report.decided === null)).toBe(true);
+	});
+
+	it('reads the re-blessed arpeggio fixture as its frozen verdict: nothing decided', () => {
+		// The arpeggio's later attacks hold the whole chord, but under the adopted configuration
+		// the reading never clears the 0.4/0.1 bar: the frozen decision (T9 sign-off) is null at
+		// every final window, the readings the threshold sweep weighs.
 		const wav = readWavFile(fixture('04-relier_A_arpege_di-2-2-0.wav'));
 		const event = eventOf('A', 'major', 'G', [2, 2, 0], [57, 61, 64]);
 		const reports = replay(wav.samples, wav.sampleRate, [expectationOf(event)], [DEFAULT_VARIANT]);
 		const finals = reports.filter((report: ChordReport) => report.final);
-		// The arpeggio's later attacks hold the whole chord: a final window of 500 ms and more
-		// still decides the expected candidate — the reading the threshold sweep weighs.
-		expect(finals.some((report) => report.windowMs >= 500 && report.decided === '2,2,0')).toBe(
-			true
-		);
+		expect(finals.some((report) => report.windowMs >= 500)).toBe(true);
+		expect(finals.every((report) => report.decided === null)).toBe(true);
 	});
 });
 

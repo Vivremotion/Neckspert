@@ -67,11 +67,12 @@ const KEPT_DIGITS = 4;
 
 /**
  * How a window pools the spectra since its attack into the spectrum it is judged on. `'max'` is
- * the production default; `'median'` the per-bin median; `'flatness'` the max over the frames
+ * the spike's original; `'median'` the per-bin median; `'flatness'` the max over the frames
  * flatter than FLATNESS_GATE; `'flatness-median'` the per-bin median over those gated frames
  * (the gate drops the noisy frames FIRST, then the median pools the survivors); `'per-frame'`
- * judges each frame on its own; `'flatness-per-frame'` the same per-frame judging over the
- * gated frames only.
+ * judges each frame on its own — the production default, the retained rejection policy
+ * (DECISION.md, piste B); `'flatness-per-frame'` the same per-frame judging over the gated
+ * frames only.
  */
 export type Pooling = 'max' | 'median' | 'flatness' | 'flatness-median' | 'per-frame' | 'flatness-per-frame';
 
@@ -122,6 +123,8 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 	private readonly aggregation: PoolAggregation;
 	/** Length in ms of a window's first reading, ahead of FIRST_READING_MS when set earlier. */
 	private readonly firstReadingMs: number;
+	/** A reading that still recognizes nothing at this length is final (the NOTHING_FINAL_MS default). */
+	private readonly nothingFinalMs: number;
 	private readonly diagnostics: DiagnosticSink | undefined;
 	private readonly onPooled?: (reading: PooledReading) => void;
 	private readonly listeners = new Set<(report: ChordReport) => void>();
@@ -145,33 +148,43 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 			variants?: readonly JudgeVariant[];
 			active?: string;
 			/**
-			 * How a window pools the spectra since its attack: `'max'` keeps each bin's peak (the
-			 * default), `'median'` the per-bin median over the frames, `'flatness'` the max over
-			 * the frames flatter than FLATNESS_GATE, `'flatness-median'` the per-bin median over
-			 * those gated frames (gate first, then median), `'per-frame'` judges each frame on
-			 * its own — a candidate scores the median of its per-frame scores, silent frames (no
-			 * energy over the bins the judge keeps) left out of it — and `'flatness-per-frame'`
-			 * the same per-frame judging over the gated frames only.
+			 * How a window pools the spectra since its attack: `'per-frame'` judges each frame
+			 * on its own — a candidate scores the median of its per-frame scores, silent
+			 * frames (no energy over the bins the judge keeps) left out of it — and is the
+			 * production default (the retained rejection policy, DECISION.md piste B);
+			 * `'max'` keeps each bin's peak (the spike's original), `'median'` the per-bin
+			 * median over the frames, `'flatness'` the max over the frames flatter than
+			 * FLATNESS_GATE, `'flatness-median'` the per-bin median over those gated frames
+			 * (gate first, then median), and `'flatness-per-frame'` the per-frame judging
+			 * over the gated frames only. Every measured policy stays a callable option.
 			 */
 			pooling?: Pooling;
 			/**
 			 * How a per-frame window's per-frame scores aggregate into the record the decision
-			 * rule reads (plan T8): `'median'` (the default) or `'max'` — accept if any single
-			 * frame's score clears the bar. Shared by `'per-frame'` and `'flatness-per-frame'`;
-			 * the gate sits before it, the aggregation switch after it, same as plain per-frame.
+			 * rule reads (plan T8): `'median'` (the default, and the adopted aggregation) or
+			 * `'max'` — accept if any single frame's score clears the bar. Shared by
+			 * `'per-frame'` and `'flatness-per-frame'`; the gate sits before it, the
+			 * aggregation switch after it, same as plain per-frame.
 			 */
 			aggregation?: PoolAggregation;
 			/** The first reading's length in ms, earlier than FIRST_READING_MS when set so. */
 			firstReadingMs?: number;
+			/**
+			 * A reading that still recognizes nothing at this length is final (plan T9, the
+			 * author-approved additive option). Absent, NOTHING_FINAL_MS holds — the current
+			 * behavior; the option only makes the constant tunable.
+			 */
+			nothingFinalMs?: number;
 			/** Gets each expectation and each report whole, with its spectrum, when enabled. */
 			diagnostics?: DiagnosticSink;
 			/** Gets each reading's spectrum(s), when the offline derivation replays once. */
 			onPooled?: (reading: PooledReading) => void;
 		} = {}
 	) {
-		this.pooling = options.pooling ?? 'max';
+		this.pooling = options.pooling ?? 'per-frame';
 		this.aggregation = options.aggregation ?? 'median';
 		this.firstReadingMs = options.firstReadingMs ?? FIRST_READING_MS;
+		this.nothingFinalMs = options.nothingFinalMs ?? NOTHING_FINAL_MS;
 		this.diagnostics = options.diagnostics;
 		this.onPooled = options.onPooled;
 		this.variants = options.variants ?? [DEFAULT_VARIANT];
@@ -304,14 +317,16 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 		const started = journal ? performance.now() : 0;
 		// Under the per-frame policies the frames are judged one by one and the scores aggregated
 		// per candidate (median or max, before the decision rule reads them); the other policies
-		// judge the pool.
+		// judge the pool. The reading's length goes along either way: the variant's threshold
+		// resolves from it when it is a function of the window.
 		const perFrame = this.pooling === 'per-frame' || this.pooling === 'flatness-per-frame';
 		const variants = this.variants.map((variant) =>
 			perFrame
 				? judgeFrames(w.frames, this.rate, expectation.candidates, variant, {
-						aggregation: this.aggregation
+						aggregation: this.aggregation,
+						windowMs
 					})
-				: judgeWindow(pooled, this.rate, expectation.candidates, variant)
+				: judgeWindow(pooled, this.rate, expectation.candidates, variant, windowMs)
 		);
 		const judgeMs = journal ? performance.now() - started : 0;
 		const decided = variants.find((v) => v.id === this.active)?.decided ?? null;
@@ -329,7 +344,7 @@ export class NnlsChordVerifier implements ChordVerifierPort {
 			last ||
 			(decided !== null && expectation.expected.includes(decided)) ||
 			(decided !== null && w.sameCount >= STABLE_READINGS) ||
-			(decided === null && windowMs >= NOTHING_FINAL_MS);
+			(decided === null && windowMs >= this.nothingFinalMs);
 		const report: ChordReport = { time: w.attack, windowMs, decided, final, variants };
 		const spectrum =
 			final || SPECTRUM_POINTS_MS.includes(windowMs) ? { spectrum: this.keptSpectrum(pooled) } : {};

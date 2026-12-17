@@ -169,7 +169,7 @@ describe('NnlsChordVerifier', () => {
 		attacks.emit({ time: 1.003, strength: 1 });
 		source.playUntil();
 		expect(reports.map((r) => [r.time, r.windowMs, r.final, r.decided])).toEqual([
-			[1.003, 250, true, '2,3,2']
+			[1.003, 200, true, '2,3,2']
 		]);
 	});
 
@@ -194,10 +194,10 @@ describe('NnlsChordVerifier', () => {
 		verifier.expect(expectation(0.9));
 		source.playUntil(1.1);
 		attacks.emit({ time: 1.0, strength: 1 });
-		source.playUntil(1.0 + 0.25 + ATTACK_NOTICE_S - 0.02);
+		source.playUntil(1.0 + 0.2 + ATTACK_NOTICE_S - 0.02);
 		expect(reports).toEqual([]);
-		source.playUntil(1.0 + 0.25 + ATTACK_NOTICE_S + 0.02);
-		expect(reports.map((r) => r.windowMs)).toEqual([250]);
+		source.playUntil(1.0 + 0.2 + ATTACK_NOTICE_S + 0.02);
+		expect(reports.map((r) => r.windowMs)).toEqual([200]);
 	});
 
 	for (const db of [-10, -20]) {
@@ -225,11 +225,11 @@ describe('NnlsChordVerifier', () => {
 		expect(Math.abs(second[0].time - 1.75)).toBeLessThan(0.015);
 	});
 
-	it('reads a strummed chord from 250 ms on and stops once it is final', () => {
+	it('reads a strummed chord from 200 ms on and stops once it is final', () => {
 		const { source, verifier, reports } = setup();
 		verifier.expect(expectation(0.9));
 		source.playUntil();
-		expect(reports.map((r) => [r.windowMs, r.final, r.decided])).toEqual([[250, true, '2,3,2']]);
+		expect(reports.map((r) => [r.windowMs, r.final, r.decided])).toEqual([[200, true, '2,3,2']]);
 		expect(Math.abs(reports[0].time - 1.0)).toBeLessThan(0.015);
 		expect(reports.every((r) => !('spectrum' in r))).toBe(true);
 	});
@@ -239,7 +239,7 @@ describe('NnlsChordVerifier', () => {
 		verifier.expect(expectation(0.9, ['0,1,0']));
 		source.playUntil();
 		expect(reports.map((r) => [r.windowMs, r.final, r.decided])).toEqual([
-			[250, false, '2,3,2'],
+			[200, false, '2,3,2'],
 			[300, false, '2,3,2'],
 			[400, true, '2,3,2']
 		]);
@@ -250,7 +250,7 @@ describe('NnlsChordVerifier', () => {
 		verifier.expect(expectation(0.9));
 		source.playUntil();
 		expect(reports.every((r) => r.decided === null)).toBe(true);
-		expect(reports.map((r) => r.windowMs)).toEqual([250, 300, 400, 500, 600, 700, 800, 900, 1000]);
+		expect(reports.map((r) => r.windowMs)).toEqual([200, 300, 400, 500, 600, 700, 800, 900, 1000]);
 		expect(reports.map((r) => r.final)).toEqual([...Array(8).fill(false), true]);
 	});
 
@@ -308,7 +308,12 @@ describe('NnlsChordVerifier', () => {
 			const firstFinal = reports.filter((r) => r.time === first && r.final);
 			expect(Math.abs(first - 1.0)).toBeLessThan(0.015);
 			expect(firstFinal).toHaveLength(1);
-			expect(firstFinal[0].decided).toBe('2,3,2');
+			// Not cut: the first window runs its whole grid to the nothing-final reading at
+			// 1000 ms (a cut by a later attack would finalize it before). Under the adopted
+			// per-frame@200 · (a) · 0.4/0.1 the partial-chord frames never clear the bar
+			// (DECISION.md), so the window's final decision is null.
+			expect(firstFinal[0].windowMs).toBe(1000);
+			expect(firstFinal[0].decided).toBeNull();
 		});
 	}
 
@@ -422,16 +427,17 @@ describe('NnlsChordVerifier', () => {
 			const flatMedian = readingsUnder(signal, 'flatness-median');
 			// The plain median: the transient's level sits IN the pool, nothing decides while it
 			// holds the majority.
-			const pooledMedian250 = median.pooleds.find((p) => p.windowMs === 250)!.pooled;
+			const pooledMedianFirst = median.pooleds.find((p) => p.windowMs === 200)!.pooled;
 			for (const bin of NOISE_BINS) {
-				expect(pooledMedian250[bin]).toBeGreaterThan(5);
+				expect(pooledMedianFirst[bin]).toBeGreaterThan(5);
 			}
 			expect(median.reports.filter((r) => r.windowMs <= 400).every((r) => r.decided === null)).toBe(true);
-			// The gate-then-median: the transient's frames never enter the pool.
+			// The gate-then-median: the transient's frames never enter the pool, so its first
+			// pool exists only once the tenue's frames arrive — at the 400 ms reading.
 			const firstFlat = flatMedian.pooleds[0];
-			expect(firstFlat.windowMs).toBeGreaterThan(250);
+			expect(firstFlat.windowMs).toBe(400);
 			for (const bin of NOISE_BINS) {
-				expect(firstFlat.pooled[bin]).toBeLessThan(pooledMedian250[bin] / 5);
+				expect(firstFlat.pooled[bin]).toBeLessThan(pooledMedianFirst[bin] / 5);
 			}
 			expect(flatMedian.reports.find((r) => r.final)?.decided).toBe('2,3,2');
 		});
@@ -447,7 +453,7 @@ describe('NnlsChordVerifier', () => {
 				perFrame.reports.filter((r) => r.windowMs <= 400).every((r) => r.decided === null)
 			).toBe(true);
 			const firstFlat = flatPerFrame.pooleds[0];
-			expect(firstFlat.windowMs).toBeGreaterThan(250);
+			expect(firstFlat.windowMs).toBe(400);
 			// At the same reading the gated policy has judged fewer frames: the transient's are
 			// out (here at the flat policy's first reading, the plain policy still carries them).
 			const perFrameSame = perFrame.pooleds.find((p) => p.windowMs === firstFlat.windowMs)!;
@@ -492,11 +498,11 @@ describe('NnlsChordVerifier', () => {
 		}
 
 		it('judges each frame and decides the expected chord where the pooled max keeps the transient', () => {
-			// The transient spans 60 of the first reading's ~400 ms: minority frames, but every bin
+			// The transient spans 60 of the first reading's frames: minority frames, but every bin
 			// they touch sits at the transient's level in the max pool, and the fit finds nothing.
 			const max = readingsOf('max');
 			expect(max.reports.map((r) => [r.windowMs, r.final, r.decided])).toEqual([
-				[250, false, null],
+				[200, false, null],
 				[300, false, null],
 				[400, false, null],
 				[500, false, null],
@@ -506,17 +512,19 @@ describe('NnlsChordVerifier', () => {
 				[900, false, null],
 				[1000, true, null]
 			]);
-			// Judged per frame, the transient's frames are minority: the median reads the tenue.
+			// Judged per frame, the transient's frames are minority: the median reads the tenue —
+			// not at 200 ms (the first window holds the transient's single frame), from 300 ms on.
 			const perFrame = readingsOf('per-frame');
 			expect(perFrame.reports).toEqual([
-				expect.objectContaining({ windowMs: 250, final: true, decided: '2,3,2' })
+				expect.objectContaining({ windowMs: 200, final: false, decided: null }),
+				expect.objectContaining({ windowMs: 300, final: true, decided: '2,3,2' })
 			]);
 		});
 
 		it('aggregates the exact median of the per-frame scores', () => {
 			const { pooleds, reports } = readingsOf('per-frame');
-			const reading = pooleds.find((p) => p.windowMs === 250)!;
-			const report = reports.find((r) => r.windowMs === 250)!;
+			const reading = pooleds.find((p) => p.windowMs === 300)!;
+			const report = reports.find((r) => r.windowMs === 300)!;
 			const frames = reading.frames!;
 			expect(frames.length).toBeGreaterThan(1);
 			// The reported scores are the per-candidate median over the frames judged one by one.
@@ -549,7 +557,7 @@ describe('NnlsChordVerifier', () => {
 
 		it('leaves a silent frame out of the median', () => {
 			const { pooleds } = readingsOf('per-frame');
-			const frames = pooleds.find((p) => p.windowMs === 250)!.frames!;
+			const frames = pooleds.find((p) => p.windowMs === 300)!.frames!;
 			const withSilent = [...frames.slice(0, 3), new Float64Array(frames[0].length), ...frames.slice(3)];
 			const without = judgeFrames(frames, 48000, dCandidates(), DEFAULT_VARIANT);
 			const judged = judgeFrames(withSilent, 48000, dCandidates(), DEFAULT_VARIANT);
@@ -559,7 +567,7 @@ describe('NnlsChordVerifier', () => {
 
 		it('decides nothing on a window of only silent frames, without NaN', () => {
 			const { pooleds } = readingsOf('per-frame');
-			const length = pooleds.find((p) => p.windowMs === 250)!.frames![0].length;
+			const length = pooleds.find((p) => p.windowMs === 300)!.frames![0].length;
 			const judged = judgeFrames(
 				[new Float64Array(length), new Float64Array(length)],
 				48000,
@@ -572,7 +580,7 @@ describe('NnlsChordVerifier', () => {
 
 		it('judges a single-frame window as that frame, no NaN', () => {
 			const { pooleds } = readingsOf('per-frame');
-			const frame = pooleds.find((p) => p.windowMs === 250)!.frames![0];
+			const frame = pooleds.find((p) => p.windowMs === 300)!.frames![0];
 			const single = judgeFrames([frame], 48000, dCandidates(), DEFAULT_VARIANT);
 			const direct = judgeWindow(frame, 48000, dCandidates(), DEFAULT_VARIANT);
 			expect(single.scores).toEqual(direct.scores);
@@ -608,7 +616,7 @@ describe('NnlsChordVerifier', () => {
 
 		it("judgeFrames aggregates by median by default and by max when asked, on the same frames", () => {
 			const { pooleds } = readingsOf('per-frame');
-			const frames = pooleds.find((p) => p.windowMs === 250)!.frames!;
+			const frames = pooleds.find((p) => p.windowMs === 300)!.frames!;
 			const perFrameScores = frames.map(
 				(frame) => judgeWindow(frame, 48000, dCandidates(), DEFAULT_VARIANT).scores
 			);
@@ -624,14 +632,16 @@ describe('NnlsChordVerifier', () => {
 		});
 
 		it("aggregation 'max' decides where the median does not, on both per-frame variants", () => {
-			// An arpeggio whose notes land one by one inside the first reading: most of its frames
-			// hold partial chords (their scores sit under the threshold, and a partial-chord
-			// candidate wins the median), a few late frames hold the whole chord. The median over
-			// the frames does not produce the expected decision; the best frame does. This is the
-			// author's per-frame@max proposal measured honestly: max succeeds here.
+			// An arpeggio whose notes land one by one inside the first readings: most of its
+			// frames hold partial chords (their scores sit under the threshold, and a
+			// partial-chord candidate wins the median), a few late frames hold the whole chord.
+			// The median over the frames does not produce the expected decision; the best frame
+			// does. This is the author's per-frame@max proposal measured honestly: max succeeds
+			// here. (At the 200 ms reading the window holds a single frame — median and max read
+			// the same — so the discrimination is read at the 300 ms one.)
 			const signal = arpeggioSignal(0.1);
 			const firstOf = (run: ReturnType<typeof readingsUnder>) =>
-				run.reports.find((report) => report.windowMs === 250)!;
+				run.reports.find((report) => report.windowMs === 300)!;
 			const median = firstOf(readingsUnder(signal, 'per-frame', { expected: ['2,3,2'] }));
 			const max = firstOf(
 				readingsUnder(signal, 'per-frame', { expected: ['2,3,2'], aggregation: 'max' })
@@ -651,14 +661,21 @@ describe('NnlsChordVerifier', () => {
 		verifier.expect(expectation(0.9));
 		source.playUntil();
 		// 150 ms itself cannot hold a pooled spectrum (a spectrum spans about 171 ms and settles
-		// ATTACK_NOTICE_S after its end): the window reads at the next grid step, 200 ms, ahead
-		// of the 250 ms default.
+		// ATTACK_NOTICE_S after its end): the window reads at the next grid step, 200 ms — the
+		// adopted default first reading, the earliest reading the physics allows.
 		expect(reports[0]?.windowMs).toBe(200);
 		expect(reports[0]?.decided).toBe('2,3,2');
 	});
 
 	it('reads identically with the default options said and with none', () => {
-		const said = setup(48000, D_232, { pooling: 'max', firstReadingMs: 250 });
+		// The defaults said one by one — the adopted configuration (DECISION.md): per-frame at
+		// the median aggregation, first reading 200 ms, nothing final at NOTHING_FINAL_MS.
+		const said = setup(48000, D_232, {
+			pooling: 'per-frame',
+			aggregation: 'median',
+			firstReadingMs: 200,
+			nothingFinalMs: 1000
+		});
 		const silent = setup(48000, D_232);
 		said.verifier.expect(expectation(0.9, ['0,1,0']));
 		silent.verifier.expect(expectation(0.9, ['0,1,0']));
@@ -701,7 +718,7 @@ describe('NnlsChordVerifier', () => {
 			expect(Math.abs(expectations[1].audioTime - 0.6)).toBeLessThan(512 / 48000);
 		});
 
-		it('writes every report, with the spectrum only at 250, 500, 1000, 2000 ms and when final', () => {
+		it('writes every report, with the spectrum only at the SPECTRUM_POINTS_MS readings on the grid and when final', () => {
 			const diagnostics = new FakeDiagnosticSink();
 			const { source, verifier, reports } = setup(48000, [60, 64, 67], { diagnostics });
 			verifier.expect(expectation(0.9));
@@ -709,7 +726,10 @@ describe('NnlsChordVerifier', () => {
 			const written = diagnostics.events.filter((e) => e.kind === 'chord.report');
 			expect(written).toHaveLength(reports.length);
 			const withSpectrum = written.filter((e) => 'spectrum' in (e.data as object));
-			expect(withSpectrum.map((e) => (e.data as ChordReport).windowMs)).toEqual([250, 500, 1000]);
+			// The grid reads 200, 300 … 1000 (nothing-final): 250 is off the grid since the
+			// adopted first reading of 200 ms, and 2000 is never reached — the spectrum goes
+			// with the 500 and 1000 ms readings, and the final one (1000 ms, already listed).
+			expect(withSpectrum.map((e) => (e.data as ChordReport).windowMs)).toEqual([500, 1000]);
 			written.forEach((event, i) => {
 				const data = event.data as ChordReport & { judgeMs: number };
 				expect(event.audioTime).toBe(reports[i].time);

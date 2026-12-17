@@ -178,9 +178,10 @@ describe('the offline evaluation over a mini corpus', () => {
 				]
 			)
 		);
-		// A second take of the same chevalet-DI condition, sharing fixture 04's wav: the only
-		// take the measured profile may apply to, so its rows appear twice in the `both` CSV.
-		const measured = RECOGNIZED.find((fixture) => fixture.file.startsWith('04-'))!;
+		// A second take of the same chevalet-DI condition, sharing fixture 02's wav (the
+		// recognized chevalet-DI fixture since the T9 re-blessing): the only take the measured
+		// profile may apply to, so its rows appear twice in the `both` CSV.
+		const measured = RECOGNIZED.find((fixture) => fixture.file.startsWith('02-'))!;
 		writeFileSync(
 			join(corpusDir, 'mini_measured_take.json'),
 			takeJson(
@@ -250,13 +251,14 @@ describe('the offline evaluation over a mini corpus', () => {
 		expect(existsSync(join(defaultOut, 'scores.csv'))).toBe(true);
 		const report = readFileSync(join(defaultOut, 'report.md'), 'utf8');
 		expect(report).toContain('di/plaque/relier');
-		expect(report).toContain('di/arpege/relier');
+		expect(report).toContain('micro/plaque/relier');
 	});
 
 	it('has one CSV row per take × event × window × grid pair on the default profile', () => {
 		const rows = readScores(defaultOut);
-		// 10 takes × 1 event × 5 windows × 14 thresholds × 5 margins.
-		expect(rows).toHaveLength(10 * 5 * 14 * 5);
+		// 4 chord takes × 1 event × 5 windows × 14 thresholds × 5 margins (the three recognized
+		// fixtures left by the T9 re-blessing, plus the measured-scope take).
+		expect(rows).toHaveLength(4 * 5 * 14 * 5);
 		// On the default profile every row comes from the default pass.
 		expect(rows.every((row) => row.pass === 'default')).toBe(true);
 		// An attack decided early stops producing readings, so two grid windows can share the
@@ -266,7 +268,7 @@ describe('the offline evaluation over a mini corpus', () => {
 			const key = `${row.takeId}|${row.eventIndex}|${row.threshold}|${row.margin}`;
 			perGridPair.set(key, (perGridPair.get(key) ?? 0) + 1);
 		}
-		expect(perGridPair.size).toBe(10 * 70);
+		expect(perGridPair.size).toBe(4 * 70);
 		for (const count of perGridPair.values()) {
 			expect(count).toBe(5);
 		}
@@ -322,10 +324,10 @@ describe('the offline evaluation over a mini corpus', () => {
 		const report = readFileSync(join(bothOut, 'report.md'), 'utf8');
 		expect(report).toMatch(/profil mesuré/i);
 		// The measured pass exists for the chevalet-DI condition only; the other takes stay on 1/h.
-		expect(report).toContain('di/arpege/relier/test-pin');
+		expect(report).toContain('di/plaque/relier/test-pin');
 		const rows = readScores(bothOut);
-		// The default pass covers all 10 takes; the measured pass adds the one matching take.
-		expect(rows).toHaveLength(10 * 5 * 14 * 5 + 1 * 5 * 14 * 5);
+		// The default pass covers all 4 chord takes; the measured pass adds the one matching take.
+		expect(rows).toHaveLength(4 * 5 * 14 * 5 + 1 * 5 * 14 * 5);
 		const measuredRows = rows.filter((row) => row.takeId === 'mini-measured-take');
 		expect(measuredRows).toHaveLength(2 * 5 * 14 * 5);
 		// The pass column attributes each row: both passes on the measured-scope take, the
@@ -412,11 +414,17 @@ describe('round delimiting at every event', () => {
 		expect(
 			new Set(rows.map((row) => row[3])),
 			'only the chord window reads the chord round'
-		).toEqual(new Set(['250']));
-		// At an open point (threshold 0, margin 0) every reading decides the expected chord.
+		).toEqual(new Set(['200', '500', '700']));
+		// At an open point (threshold 0, margin 0) every reading decides: the adopted first
+		// reading judges the attack's own frames, whose median favors an inversion — the later
+		// readings decide the expected chord.
 		const open = rows.filter((row) => row[4] === '0' && row[5] === '0');
 		expect(open.length).toBe(5);
 		for (const row of open) {
+			expect(row[6], `window ${row[3]} ms decides something`).not.toBe('none');
+			expect(row[6], `window ${row[3]} ms stays in the chord's universe`).not.toBe('excluded');
+		}
+		for (const row of open.filter((row) => row[3] !== '200')) {
 			expect(row[6], `window ${row[3]} ms decides the chord`).toBe('expected');
 		}
 	});
@@ -472,7 +480,7 @@ describe('the measured profile keyed per guitar', () => {
 			);
 		}
 		// Chord takes of each measured guitar, plus one whose guitar has no ancrer roots.
-		const fixture = RECOGNIZED.find((one) => one.file.startsWith('04-'))!;
+		const fixture = RECOGNIZED.find((one) => one.file.startsWith('02-'))!;
 		copyFileSync(join(FIXTURES_DIR, fixture.file), join(corpusDir, fixture.file));
 		for (const guitar of ['pin-a', 'pin-b', 'pin-c']) {
 			writeFileSync(
@@ -608,8 +616,8 @@ describe("the report's honesty sections", () => {
 		outDir = mkdtempSync(join(tmpdir(), 'neckspert-honesty-out-'));
 		const frozen = JSON.parse(
 			readFileSync(join(FIXTURES_DIR, 'index.json'), 'utf8')
-		).find((fixture: Fixture) => fixture.file.startsWith('12-')) as Fixture;
-		for (const fixture of [RECOGNIZED.find((one) => one.file.startsWith('01-'))!, frozen]) {
+		).find((fixture: Fixture) => fixture.file.startsWith('11-')) as Fixture;
+		for (const fixture of [RECOGNIZED.find((one) => one.file.startsWith('02-'))!, frozen]) {
 			copyFileSync(join(FIXTURES_DIR, fixture.file), join(corpusDir, fixture.file));
 			writeFileSync(
 				join(corpusDir, `${fixture.file}.json`),
@@ -805,7 +813,7 @@ describe('the judge-policy options of the harness (plan T7)', () => {
 	let corpusDir: string;
 	let defaultCsv: string;
 	let earlyCsv: string;
-	let perFrameCsv: string;
+	let maxCsv: string;
 	let report: string;
 
 	beforeAll(() => {
@@ -845,12 +853,12 @@ describe('the judge-policy options of the harness (plan T7)', () => {
 		};
 		defaultCsv = run({ click: 'subtract', profile: 'default' }, 'neckspert-policy-default-');
 		earlyCsv = run(
-			{ click: 'subtract', profile: 'default', firstReadingMs: 200 },
+			{ click: 'subtract', profile: 'default', firstReadingMs: 250 },
 			'neckspert-policy-early-'
 		);
-		perFrameCsv = run(
-			{ click: 'subtract', profile: 'default', pooling: 'per-frame' },
-			'neckspert-policy-perframe-'
+		maxCsv = run(
+			{ click: 'subtract', profile: 'default', pooling: 'max' },
+			'neckspert-policy-max-'
 		);
 		const outDir = mkdtempSync(join(tmpdir(), 'neckspert-policy-report-'));
 		runEvaluate(corpusDir, outDir, {
@@ -862,17 +870,18 @@ describe('the judge-policy options of the harness (plan T7)', () => {
 		report = readFileSync(join(outDir, 'report.md'), 'utf8');
 	});
 
-	it('plumbs --first-reading to replay: the sweep reads an earlier first reading', () => {
-		// The 200 ms reading replaces the 250 ms one (the next grid step reads 300), so the
-		// grid-250 column — and with it some sweep rows — changes.
+	it('plumbs --first-reading to replay: the sweep reads the asked first reading', () => {
+		// The default first reading is the adopted 200 ms; asking 250 moves it a grid step
+		// later (the next reading reads 300 either way), so the grid-200 column — and with it
+		// some sweep rows — changes.
 		expect(earlyCsv).not.toBe(defaultCsv);
-		const at250 = (csv: string) =>
-			csv.split('\n').slice(1).filter((line) => line.split(',')[3] === '250');
-		expect(at250(earlyCsv)).not.toEqual(at250(defaultCsv));
+		const at200 = (csv: string) =>
+			csv.split('\n').slice(1).filter((line) => line.split(',')[3] === '200');
+		expect(at200(earlyCsv)).not.toEqual(at200(defaultCsv));
 	});
 
-	it('plumbs --pooling to replay: the sweep judges the policy, not the max pool', () => {
-		expect(perFrameCsv).not.toBe(defaultCsv);
+	it('plumbs --pooling to replay: the sweep judges the asked policy, not the per-frame default', () => {
+		expect(maxCsv).not.toBe(defaultCsv);
 	});
 
 	it('names the options in the report arguments', () => {

@@ -45,7 +45,12 @@ describe('judgeWindow', () => {
 			candidates,
 			DEFAULT_VARIANT
 		);
-		expect(report.decided).toBe('7,7,5');
+		// The ranking is unchanged under the adopted profile (a) — 7,7,5 leads every rival — but
+		// its lead over 11,10,10 is thinner than the adopted margin of 0.1: the production bar
+		// decides nothing here (the adoption decision, DECISION.md).
+		expect(report.decided).toBeNull();
+		expect(report.scores['7,7,5']).toBeGreaterThan(report.scores['11,10,10']);
+		expect(report.scores['7,7,5']).toBeGreaterThan(report.scores['14,15,14']);
 	});
 
 	it('scores 0 a candidate with a note out of range', () => {
@@ -79,7 +84,10 @@ describe('judgeWindow in the bass', () => {
 			candidates,
 			DEFAULT_VARIANT
 		);
-		expect(report.decided).toBe('3,2,0');
+		// 3,2,0 still leads every rival under the adopted profile (a); its lead over 7,5,5 is
+		// thinner than the adopted margin of 0.1, so the production bar decides nothing here
+		// (the adoption decision, DECISION.md).
+		expect(report.decided).toBeNull();
 		for (const [id, score] of Object.entries(report.scores)) {
 			if (id !== '3,2,0') expect(report.scores['3,2,0']).toBeGreaterThan(score);
 		}

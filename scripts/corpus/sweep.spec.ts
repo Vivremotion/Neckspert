@@ -179,11 +179,12 @@ describe('outcomesOf', () => {
 
 /**
  * The production reading grid (`NnlsChordVerifier`'s scheduler): the first reading at
- * FIRST_READING_MS, then every multiple of JUDGE_EVERY_MS up to LAST_READING_MS — 250, 300,
- * 400 … 2000. A reading at 350 never occurs (250 steps to 300, 300 to 400).
+ * FIRST_READING_MS, then every multiple of JUDGE_EVERY_MS up to LAST_READING_MS — 200, 300,
+ * 400 … 2000 (the adopted first reading, DECISION.md). A reading at 350 never occurs (300
+ * steps to 400).
  */
 const GRID: readonly number[] = [
-	250, 300, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800,
+	200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800,
 	1900, 2000
 ];
 
@@ -217,8 +218,9 @@ describe('readingsOf', () => {
 });
 
 describe('firstFinalOutcomesOf', () => {
-	it('replays production finality: decided expected at 250 ms is final, cause expected', () => {
-		// The expected chord decided at the very first reading: production finalizes at once.
+	it('replays production finality: decided expected at the first reading is final, cause expected', () => {
+		// The expected chord decided at the very first reading (200 ms, the adopted first
+		// reading): production finalizes at once.
 		const readings = readingsOf(GRID.map((ms) => reportOf(ms, false, { exp: 0.32, other: 0.1 })));
 		const outcome = firstFinalOutcomesOf(readings, EVENT, CANDIDATES, 'take-1', 'di_plaque');
 		const at = firstFinalAt(outcome, 0.25, 0);
