@@ -63,6 +63,8 @@ export interface EvaluateOptions {
 	profile: 'measured' | 'default' | 'both';
 	/** Also run a pass whose variant gates on note presence (presence.ts) before fitting. */
 	presence?: boolean;
+	/** Also run a pass judged by the standalone detect lib (PresenceChordVerifier / chordMatcher). */
+	matcher?: boolean;
 }
 
 export interface EvaluateSummary {
@@ -77,12 +79,14 @@ export interface EvaluateSummary {
 
 /** One replay pass over every take: a candidate universe and the variant to judge with. */
 interface PassDef {
-	id: 'default' | 'measured' | 'wide' | 'presence';
+	id: 'default' | 'measured' | 'wide' | 'presence' | 'matcher';
 	universe: 'production' | 'wide';
 	/** Whether this pass carries the measured profile (only matching-condition takes run it). */
 	measured: boolean;
 	/** Whether this pass's variant gates on note presence before fitting combs. */
 	presence?: boolean;
+	/** Judge with the detect lib's PresenceChordVerifier instead of the NNLS comb judge. */
+	verifierKind?: 'nnls' | 'presence';
 }
 
 /** Sweep grid pairs per window: `outcomesOf` yields them in `WINDOWS_MS` order. */
@@ -409,6 +413,14 @@ export function runEvaluate(
 	if (options.presence) {
 		passes.push({ id: 'presence', universe: 'production', measured: false, presence: true });
 	}
+	if (options.matcher) {
+		passes.push({
+			id: 'matcher',
+			universe: 'production',
+			measured: false,
+			verifierKind: 'presence'
+		});
+	}
 
 	// outcomes[passId][windowIndex] — the window index follows WINDOWS_MS's order.
 	const outcomes = new Map<string, Outcome[][]>();
@@ -482,7 +494,13 @@ export function runEvaluate(
 					style: styles
 				};
 			});
-			const reports = replay(samples, sampleRate, expectations, [variant]);
+			const reports = replay(
+				samples,
+				sampleRate,
+				expectations,
+				[variant],
+				pass.verifierKind ?? 'nnls'
+			);
 			const rounds = groupByRound(reports, allOpensAts);
 			take.events.forEach((event, i) => {
 				if (!event.ok || event.kind !== 'chord') return;
@@ -569,7 +587,9 @@ export function runEvaluate(
 				? 'univers élargi du spike (accord précédent + triades voisines), variante 1/h — colonnes de comparaison seulement, hors `scores.csv`'
 				: pass.id === 'measured'
 					? 'univers de production, variante à profil mesuré — prises de la condition chevalet DI seulement'
-					: 'univers de production, variante 1/h';
+					: pass.id === 'matcher'
+						? 'univers de production, juge = lib detect (noteTracker + chordMatcher)'
+						: 'univers de production, variante 1/h';
 		report.push(`## Passe \`${pass.id}\` — ${description}`);
 		report.push('');
 		WINDOWS_MS.forEach((window, w) => {
@@ -724,6 +744,8 @@ export function parseCli(argv: readonly string[]): {
 	for (const arg of argv) {
 		if (arg === '--presence') {
 			options.presence = true;
+		} else if (arg === '--matcher') {
+			options.matcher = true;
 		} else if (arg.startsWith('--click=')) {
 			const value = arg.slice('--click='.length);
 			if (value !== 'subtract' && value !== 'gate')
@@ -741,7 +763,7 @@ export function parseCli(argv: readonly string[]): {
 	}
 	if (positional.length !== 2) {
 		throw new Error(
-			'Usage: node --experimental-transform-types scripts/corpus/evaluate.ts <corpusDir> <outDir> [--click=subtract|gate] [--profile=measured|default|both] [--presence]'
+			'Usage: node --experimental-transform-types scripts/corpus/evaluate.ts <corpusDir> <outDir> [--click=subtract|gate] [--profile=measured|default|both] [--presence] [--matcher]'
 		);
 	}
 	return { corpusDir: positional[0], outDir: positional[1], options };
