@@ -1,6 +1,8 @@
 import type { ChordCandidate, ChordReport } from '../../src/lib/application/ports';
 import { WebAudioAttackDetector } from '../../src/lib/infrastructure/audio/attacks';
 import { NnlsChordVerifier } from '../../src/lib/infrastructure/audio/chords/NnlsChordVerifier';
+import { PresenceChordVerifier } from '../../src/lib/infrastructure/audio/chords/PresenceChordVerifier';
+import type { ChordVerifierPort } from '../../src/lib/application/ports';
 import { FakeFrameSource } from '../../src/lib/infrastructure/audio/chords/testing/frames';
 import type { JudgeVariant } from '../../src/lib/infrastructure/audio/chords/variants';
 
@@ -30,13 +32,15 @@ export function replay(
 	samples: Float32Array,
 	sampleRate: number,
 	expectations: readonly ReplayExpectation[],
-	variants: readonly JudgeVariant[]
+	variants: readonly JudgeVariant[],
+	verifierKind: 'nnls' | 'presence' = 'nnls'
 ): ChordReport[] {
 	const source = new FakeFrameSource(sampleRate, samples);
-	const verifier = new NnlsChordVerifier(source, new WebAudioAttackDetector(source), {
-		variants,
-		active: variants[0]?.id
-	});
+	const attacks = new WebAudioAttackDetector(source);
+	const verifier: ChordVerifierPort =
+		verifierKind === 'presence'
+			? new PresenceChordVerifier(source, attacks)
+			: new NnlsChordVerifier(source, attacks, { variants, active: variants[0]?.id });
 	const reports: ChordReport[] = [];
 	verifier.onReport((report) => reports.push(report));
 	expectations.forEach((expectation, i) => {
