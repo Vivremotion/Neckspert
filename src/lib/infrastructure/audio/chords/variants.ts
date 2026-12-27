@@ -1,5 +1,5 @@
 import { COMB_HARMONICS } from './constants';
-import type { PresenceOptions } from './presence';
+import type { PresenceOptions } from '$lib/detect/presence';
 
 /**
  * One way of judging: a timbre profile (amplitudes of harmonics 1..n relative to the

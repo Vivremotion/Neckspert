@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { COMB_MAX_HZ, MIN_HZ, NOTE_HI, NOTE_LO } from './constants';
+import { MAX_HZ, MIN_HZ, NOTE_HI, NOTE_LO } from './pitch';
 import { estimateNoiseFloorDb, notePresences } from './presence';
-import { synthChordSpectrum } from './testing/synthChord';
+import { synthChordSpectrum } from '$lib/infrastructure/audio/chords/testing/synthChord';
 
 const RATE = 48000;
 const A3 = 57;
@@ -14,11 +14,7 @@ describe('estimateNoiseFloorDb', () => {
 		const binHz = RATE / (2 * spectrum.length);
 		let meanDb = 0;
 		let count = 0;
-		for (
-			let k = Math.ceil(MIN_HZ / binHz);
-			k < Math.min(spectrum.length, COMB_MAX_HZ / binHz);
-			k++
-		) {
+		for (let k = Math.ceil(MIN_HZ / binHz); k < Math.min(spectrum.length, MAX_HZ / binHz); k++) {
 			meanDb += 10 * Math.log10(spectrum[k] * spectrum[k] + 1e-20);
 			count++;
 		}

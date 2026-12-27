@@ -6,4 +6,4 @@ export {
 	notePresences,
 	type NotePresence,
 	type PresenceOptions
-} from './presence';
+} from '$lib/detect/presence';

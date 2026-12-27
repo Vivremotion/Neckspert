@@ -2,7 +2,7 @@ import type { ChordCandidate, ChordVariantReport } from '$lib/application/ports'
 import { COMB_MAX_HZ, MIN_HZ, NOTE_HI, NOTE_LO, PRESENCE_RATIO } from './constants';
 import { noteComb } from './comb';
 import { nnls } from './nnls';
-import { notePresences } from './presence';
+import { notePresences } from '$lib/detect/presence';
 import { whiteningGains } from './whitening';
 import type { JudgeVariant } from './variants';
 
