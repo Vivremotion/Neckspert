@@ -23,7 +23,13 @@ export interface NoteTrackerParams {
 	fundamentalGateDb?: number;
 	/** Hysteresis: a note turns off `hysteresisDb` below the on gate (default 6) — no flapping. */
 	hysteresisDb?: number;
-	/** Consecutive frames above the gate before a note is confirmed on (default 2). */
+	/**
+	 * A sounding note turns off after this many consecutive frames not present (default 8, ≈170 ms
+	 * at the default hop) — the release detector. The floor-relative gate alone never fires on real
+	 * recordings, where the per-frame floor sits far below a ringing note.
+	 */
+	offFrames?: number;
+	/** Consecutive frames present before a note is confirmed on (default 3). */
 	minConfidenceFrames?: number;
 	/** Note range considered (default the judge's B1..C6). */
 	noteLo?: number;
@@ -67,7 +73,8 @@ export interface NoteTracker {
 
 interface NoteState {
 	peakDb: number; // max-hold of dbAboveFloor since reset
-	above: number; // consecutive frames above the gate
+	above: number; // consecutive present frames
+	below: number; // consecutive not-present frames
 	on: boolean;
 	onTime: number;
 	pitchHz: number;
@@ -90,7 +97,8 @@ export function createNoteTracker(params: NoteTrackerParams): NoteTracker {
 		gateDb = 10,
 		fundamentalGateDb = 15,
 		hysteresisDb = 6,
-		minConfidenceFrames = 2,
+		offFrames = 8,
+		minConfidenceFrames = 3,
 		noteLo = NOTE_LO,
 		noteHi = NOTE_HI,
 		presence: emitPresence = false
@@ -104,7 +112,7 @@ export function createNoteTracker(params: NoteTrackerParams): NoteTracker {
 	const stateOf = (midi: number): NoteState => {
 		let s = states.get(midi);
 		if (!s) {
-			s = { peakDb: -Infinity, above: 0, on: false, onTime: 0, pitchHz: midiToHz(midi) };
+			s = { peakDb: -Infinity, above: 0, below: 0, on: false, onTime: 0, pitchHz: midiToHz(midi) };
 			states.set(midi, s);
 		}
 		return s;
@@ -128,6 +136,7 @@ export function createNoteTracker(params: NoteTrackerParams): NoteTracker {
 			s.peakDb = Math.max(s.peakDb, above); // max-hold
 			if (p.present) {
 				s.above++;
+				s.below = 0;
 				// Refine pitch from the fundamental bin's peak.
 				const center = midiToHz(p.midi) / binHz;
 				const lo = Math.max(1, Math.floor(center - 2));
@@ -151,26 +160,29 @@ export function createNoteTracker(params: NoteTrackerParams): NoteTracker {
 						})
 					);
 				}
-			} else if (s.on && above < gateDb - hysteresisDb) {
-				s.on = false;
-				s.above = 0;
-				noteListeners.forEach((fn) =>
-					fn({
-						on: false,
-						time,
-						midi: p.midi,
-						pitchHz: s.pitchHz,
-						velocity: Math.min(1, s.peakDb / DB_RANGE),
-						pressure: Math.min(1, above / DB_RANGE),
-						brightness: brightnessOf(spectrum, p.midi),
-						confidence: 0,
-						duration: time - s.onTime
-					})
-				);
-			} else if (s.on) {
-				s.above++;
 			} else {
-				s.above = 0;
+				s.below++;
+				// Release: absent for offFrames consecutive frames, or fallen under the floor gate.
+				if (s.on && (s.below >= offFrames || above < gateDb - hysteresisDb)) {
+					s.on = false;
+					s.above = 0;
+					s.below = 0;
+					noteListeners.forEach((fn) =>
+						fn({
+							on: false,
+							time,
+							midi: p.midi,
+							pitchHz: s.pitchHz,
+							velocity: Math.min(1, s.peakDb / DB_RANGE),
+							pressure: Math.min(1, above / DB_RANGE),
+							brightness: brightnessOf(spectrum, p.midi),
+							confidence: 0,
+							duration: time - s.onTime
+						})
+					);
+				} else if (!s.on) {
+					s.above = 0;
+				}
 			}
 		}
 	}

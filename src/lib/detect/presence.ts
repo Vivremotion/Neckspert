@@ -206,7 +206,7 @@ export function notePresences(
 		const sum = sums.get(midi) ?? 0;
 		if (10 * Math.log10(sum + 1e-20) - floorDb < opts.gateDb) continue;
 		present.add(midi);
-		// Mark this note's partials as explained.
+		// Mark this note's partials as explained, so they cannot make higher notes present.
 		const f0 = midiToHz(midi);
 		for (let h = 1; h <= opts.harmonics; h++) {
 			const f = h * f0 * Math.sqrt(1 + opts.inharmonicity * h * h);

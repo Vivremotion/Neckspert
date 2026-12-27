@@ -48,6 +48,16 @@ describe('noteTracker', () => {
 		for (const off of offs) expect(off.duration).toBeGreaterThan(0.2);
 	});
 
+	it('turns a decaying note off via the relative drop, without trailing silence', () => {
+		// The synth string decays exponentially; the note must turn off once it has fallen
+		// offDropDb below its own peak, even though the noise floor never rises.
+		const { notes } = collect(synthChordSignal([A3], RATE, { durationS: 8 }));
+		const off = notes.find((n) => !n.on && n.midi === A3);
+		expect(off).toBeDefined();
+		expect(off!.duration).toBeGreaterThan(1);
+		expect(off!.duration).toBeLessThan(8);
+	});
+
 	it('reports a pitch close to the played fundamental', () => {
 		const { notes } = collect(synthChordSignal([A3], RATE, { durationS: 0.6 }));
 		const on = notes.find((n) => n.on && n.midi === A3);
