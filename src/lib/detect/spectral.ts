@@ -34,9 +34,10 @@ export class FrameSlicer {
 		for (let i = 0; i < samples.length; i++) this.buffer.push(samples[i]);
 		const out: Float64Array[] = [];
 		while (this.buffer.length >= this.fftSize) {
+			// The frame is taken from the front of the buffer: successive frames advance by one
+			// hop and come out oldest first.
 			const frame = new Float64Array(this.fftSize);
-			const start = this.buffer.length - this.fftSize;
-			for (let i = 0; i < this.fftSize; i++) frame[i] = this.buffer[start + i] * this.window[i];
+			for (let i = 0; i < this.fftSize; i++) frame[i] = this.buffer[i] * this.window[i];
 			out.push(magnitudeSpectrum(frame));
 			this.buffer.splice(0, this.hop);
 		}
