@@ -18,7 +18,7 @@ export interface NoteTrackerParams {
 	gateDb?: number;
 	/**
 	 * …and its fundamental is a local spectral peak this many dB above its neighbourhood
-	 * (default 20). This is what rejects noise, sub-octaves and semitone skirts of loud notes.
+	 * (default 15). This is what rejects noise, sub-octaves and semitone skirts of loud notes.
 	 */
 	fundamentalGateDb?: number;
 	/** Hysteresis: a note turns off `hysteresisDb` below the on gate (default 6) — no flapping. */
@@ -88,7 +88,7 @@ export function createNoteTracker(params: NoteTrackerParams): NoteTracker {
 		hopMs = 21,
 		floorDb = 'auto',
 		gateDb = 10,
-		fundamentalGateDb = 20,
+		fundamentalGateDb = 15,
 		hysteresisDb = 6,
 		minConfidenceFrames = 2,
 		noteLo = NOTE_LO,

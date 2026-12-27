@@ -6,6 +6,7 @@ import {
 	NOTE_HI,
 	NOTE_LO,
 	WIDTH_BINS,
+	hzToMidi,
 	midiToHz
 } from './pitch';
 
@@ -31,12 +32,18 @@ export interface PresenceOptions {
 	/** A note is present when its harmonic sum is this many dB above the floor. */
 	gateDb?: number;
 	/**
-	 * …and when its fundamental peak is a local maximum in the spectrum standing this many dB
-	 * above the median of its ±8-bin neighbourhood (the peak excluded). Without it, a played
-	 * note's even partials make its sub-octave look present (A3 played, A2 "heard"), and the
-	 * Hann skirts of a loud chord make its semitone neighbours look present.
+	 * …and when its fundamental is a spectral peak standing this many dB above the median of
+	 * its ±8-bin neighbourhood. Without it, noise and the sub-octaves of played notes (A3
+	 * played, A2 "heard") look present.
 	 */
 	fundamentalGateDb?: number;
+	/**
+	 * A fundamental peak must also stand within this many dB of the strongest in-range peak
+	 * (default 40): partials of a loud note are strong in absolute terms but not fundamentals.
+	 * Peaks explained as partials of an already-accepted lower note never count anyway — see
+	 * {@link notePresences}.
+	 */
+	peakRangeDb?: number;
 	/** Percentile of the in-range bin powers (dB) taken as the noise floor. */
 	floorPercentile?: number;
 }
@@ -54,16 +61,13 @@ function noteSums(
 	pooled: Float64Array,
 	sampleRate: number,
 	opts: Required<PresenceOptions>
-): { midi: number; sum: number; fundamentalBin: number; fundamentalCenter: number }[] {
+): { midi: number; sum: number }[] {
 	const bins = pooled.length;
 	const binHz = sampleRate / (2 * bins);
-	const out: { midi: number; sum: number; fundamentalBin: number; fundamentalCenter: number }[] =
-		[];
+	const out: { midi: number; sum: number }[] = [];
 	for (let midi = opts.noteLo; midi <= opts.noteHi; midi++) {
 		const f0 = midiToHz(midi);
 		let sum = 0;
-		let fundamentalBin = 0;
-		let fundamentalCenter = 0;
 		for (let h = 1; h <= opts.harmonics; h++) {
 			const f = h * f0 * Math.sqrt(1 + opts.inharmonicity * h * h);
 			if (f > opts.maxHz) break;
@@ -71,19 +75,10 @@ function noteSums(
 			const lo = Math.max(0, Math.floor(center - opts.widthBins));
 			const hi = Math.min(bins - 1, Math.ceil(center + opts.widthBins));
 			let peak = 0;
-			let peakBin = lo;
-			for (let k = lo; k <= hi; k++)
-				if (pooled[k] > peak) {
-					peak = pooled[k];
-					peakBin = k;
-				}
-			if (h === 1) {
-				fundamentalBin = peakBin;
-				fundamentalCenter = center;
-			}
+			for (let k = lo; k <= hi; k++) if (pooled[k] > peak) peak = pooled[k];
 			sum += peak * peak;
 		}
-		out.push({ midi, sum, fundamentalBin, fundamentalCenter });
+		out.push({ midi, sum });
 	}
 	return out;
 }
@@ -96,7 +91,8 @@ const DEFAULTS = {
 	inharmonicity: INHARMONICITY,
 	maxHz: MAX_HZ,
 	gateDb: 10,
-	fundamentalGateDb: 20,
+	fundamentalGateDb: 15,
+	peakRangeDb: 40,
 	floorPercentile: 25
 } as const;
 
@@ -136,12 +132,48 @@ function medianPower(values: number[]): number {
 	return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
+/** All local-maximum peaks of the in-range spectrum, ascending by bin. */
+function spectralPeaks(
+	pooled: Float64Array,
+	sampleRate: number,
+	opts: Required<PresenceOptions>
+): { bin: number; power: number }[] {
+	const bins = pooled.length;
+	const binHz = sampleRate / (2 * bins);
+	const kMin = Math.max(1, Math.ceil(MIN_HZ / binHz));
+	const kMax = Math.min(bins - 2, Math.floor(opts.maxHz / binHz));
+	const peaks: { bin: number; power: number }[] = [];
+	for (let k = kMin; k <= kMax; k++) {
+		if (pooled[k] < pooled[k - 1] || pooled[k] < pooled[k + 1]) continue;
+		peaks.push({ bin: k, power: pooled[k] * pooled[k] });
+	}
+	return peaks;
+}
+
+/** dB of a peak above the median power of its ±8-bin neighbourhood (the peak excluded). */
+function localContrastDb(pooled: Float64Array, bin: number): number {
+	const bins = pooled.length;
+	const lo = Math.max(1, bin - 8);
+	const hi = Math.min(bins - 1, bin + 8);
+	const neighbors: number[] = [];
+	for (let k = lo; k <= hi; k++) {
+		if (Math.abs(k - bin) > 2) neighbors.push(pooled[k] * pooled[k]);
+	}
+	return (
+		10 * Math.log10(pooled[bin] * pooled[bin] + 1e-20) -
+		10 * Math.log10(medianPower(neighbors) + 1e-20)
+	);
+}
+
 /**
- * Presence of every note in range: for each MIDI note, the spectrum is peak-picked in
- * `widthBins` around each partial's inharmonic frequency and the partial powers are summed. The
- * note is present when that sum clears the noise floor by `gateDb`, and its fundamental is a
- * sharp local peak (`fundamentalGateDb` above the median of its ±8-bin neighbourhood) — so
- * leakage skirts and sub-octaves of played notes do not pass.
+ * Presence of every note in range, by greedy harmonic explanation: the in-range spectral peaks
+ * are scanned from the lowest frequency up; a peak that is still strong (`peakRangeDb` under the
+ * strongest peak), sharp (`fundamentalGateDb` over its neighbourhood — not noise, not a Hann
+ * skirt) and whose note's harmonic sum clears the noise floor by `gateDb` is accepted as that
+ * note's fundamental, and its partials are marked explained so they cannot make higher notes
+ * present. One string therefore yields one note, not a chord of its partials; the known cost is
+ * a note whose fundamental coincides with a stronger note's partial (the fifth of a power
+ * chord), exactly as in MIDI Guitar 3.
  */
 export function notePresences(
 	pooled: Float64Array,
@@ -158,37 +190,35 @@ export function notePresences(
 		opts.maxHz,
 		opts.floorPercentile
 	);
-	return noteSums(pooled, sampleRate, opts).map(
-		({ midi, sum, fundamentalBin, fundamentalCenter }) => {
-			const db = 10 * Math.log10(sum + 1e-20);
-			// The fundamental peak must sit at the note's own nominal frequency — not on a stronger
-			// neighbour's peak that the pick window reaches at low frequencies, where a semitone is
-			// only ~2 bins away — and it must be a local maximum, which a Hann skirt is not.
-			const nearCenter = Math.abs(fundamentalBin - fundamentalCenter) <= opts.widthBins;
-			const localMax =
-				fundamentalBin > 0 &&
-				fundamentalBin < bins - 1 &&
-				pooled[fundamentalBin] >= pooled[fundamentalBin - 1] &&
-				pooled[fundamentalBin] >= pooled[fundamentalBin + 1];
-			const center = fundamentalBin;
-			const lo = Math.max(1, center - 8);
-			const hi = Math.min(bins - 1, center + 8);
-			const neighbors: number[] = [];
-			for (let k = lo; k <= hi; k++) {
-				if (Math.abs(k - center) > 2) neighbors.push(pooled[k] * pooled[k]);
+	const sums = new Map(noteSums(pooled, sampleRate, opts).map((s) => [s.midi, s.sum]));
+	const peaks = spectralPeaks(pooled, sampleRate, opts);
+	const maxPower = peaks.reduce((m, p) => Math.max(m, p.power), 0);
+	const minPower = maxPower * Math.pow(10, -opts.peakRangeDb / 10);
+	const explained = new Uint8Array(bins);
+	const present = new Set<number>();
+	for (const peak of peaks) {
+		// Peaks ascend by frequency, not power: a weak peak is skipped, scanning continues.
+		if (peak.power < minPower) continue;
+		if (explained[peak.bin]) continue;
+		const midi = Math.round(hzToMidi(peak.bin * binHz));
+		if (midi < opts.noteLo || midi > opts.noteHi || present.has(midi)) continue;
+		if (localContrastDb(pooled, peak.bin) < opts.fundamentalGateDb) continue;
+		const sum = sums.get(midi) ?? 0;
+		if (10 * Math.log10(sum + 1e-20) - floorDb < opts.gateDb) continue;
+		present.add(midi);
+		// Mark this note's partials as explained.
+		const f0 = midiToHz(midi);
+		for (let h = 1; h <= opts.harmonics; h++) {
+			const f = h * f0 * Math.sqrt(1 + opts.inharmonicity * h * h);
+			if (f > opts.maxHz) break;
+			const center = Math.round(f / binHz);
+			for (let k = Math.max(0, center - 2); k <= Math.min(bins - 1, center + 2); k++) {
+				explained[k] = 1;
 			}
-			const localDb = 10 * Math.log10(medianPower(neighbors) + 1e-20);
-			const fundamentalDb =
-				10 * Math.log10(pooled[fundamentalBin] * pooled[fundamentalBin] + 1e-20);
-			return {
-				midi,
-				db,
-				present:
-					nearCenter &&
-					localMax &&
-					db - floorDb >= opts.gateDb &&
-					fundamentalDb - localDb >= opts.fundamentalGateDb
-			};
 		}
-	);
+	}
+	return [...sums.keys()].map((midi) => {
+		const sum = sums.get(midi) ?? 0;
+		return { midi, db: 10 * Math.log10(sum + 1e-20), present: present.has(midi) };
+	});
 }
