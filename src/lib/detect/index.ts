@@ -29,4 +29,12 @@ export {
 	type NoteTrackerParams,
 	type PresenceEvent
 } from './noteTracker';
+export {
+	createChordMatcher,
+	type ChordDecision,
+	type ChordMatcher,
+	type ChordMatcherCandidate,
+	type ChordMatcherParams,
+	type ChordScore
+} from './chordMatcher';
 export { fftSizeForMs, FrameSlicer, hannWindow } from './spectral';

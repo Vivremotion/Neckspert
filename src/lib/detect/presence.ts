@@ -228,14 +228,21 @@ export function notePresences(
 	}
 	return [...sums.keys()].map((midi) => {
 		const sum = sums.get(midi) ?? 0;
-		// Graded fundamental signal for every note, present or not: the strongest local peak in
-		// the note's pick window and its contrast over the neighbourhood median.
+		// Graded fundamental signal for every note, present or not: the strongest *local maximum*
+		// in the note's pick window and its contrast over the neighbourhood median. A Hann skirt
+		// (a neighbour note's peak bleeding into the window) is not a local maximum, so it earns
+		// no contrast — only a real peak does, which is what separates a crushed partial (a local
+		// maximum explained away) from a mere skirt.
 		const center = midiToHz(midi) / binHz;
 		const lo = Math.max(1, Math.floor(center - opts.widthBins));
 		const hi = Math.min(bins - 1, Math.ceil(center + opts.widthBins));
-		let peakBin = lo;
-		for (let k = lo; k <= hi; k++) if (pooled[k] > pooled[peakBin]) peakBin = k;
-		const contrastDb = localContrastDb(pooled, peakBin);
+		let peakBin = -1;
+		for (let k = lo; k <= hi; k++) {
+			if (pooled[k] >= pooled[k - 1] && pooled[k] >= pooled[k + 1]) {
+				if (peakBin < 0 || pooled[k] > pooled[peakBin]) peakBin = k;
+			}
+		}
+		const contrastDb = peakBin < 0 ? -Infinity : localContrastDb(pooled, peakBin);
 		return { midi, db: 10 * Math.log10(sum + 1e-20), contrastDb, present: present.has(midi) };
 	});
 }
