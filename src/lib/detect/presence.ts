@@ -52,7 +52,15 @@ export interface NotePresence {
 	midi: number;
 	/** 10·log10 of the harmonic-sum power. */
 	db: number;
-	/** db − floor ≥ gateDb. */
+	/**
+	 * dB of the strongest local peak near the note's fundamental above the median of its ±8-bin
+	 * neighbourhood — a graded signal, reported for every note. A "crushed" note (fundamental
+	 * strong but explained as a partial of a lower accepted note) keeps a high contrastDb while
+	 * present=false, which is exactly what a chord matcher needs to tell "crushed fifth" apart
+	 * from "never played".
+	 */
+	contrastDb: number;
+	/** Accepted as a played note this frame (gate + sharp unexplained fundamental). */
 	present: boolean;
 }
 
@@ -219,6 +227,14 @@ export function notePresences(
 	}
 	return [...sums.keys()].map((midi) => {
 		const sum = sums.get(midi) ?? 0;
-		return { midi, db: 10 * Math.log10(sum + 1e-20), present: present.has(midi) };
+		// Graded fundamental signal for every note, present or not: the strongest local peak in
+		// the note's pick window and its contrast over the neighbourhood median.
+		const center = midiToHz(midi) / binHz;
+		const lo = Math.max(1, Math.floor(center - opts.widthBins));
+		const hi = Math.min(bins - 1, Math.ceil(center + opts.widthBins));
+		let peakBin = lo;
+		for (let k = lo; k <= hi; k++) if (pooled[k] > pooled[peakBin]) peakBin = k;
+		const contrastDb = localContrastDb(pooled, peakBin);
+		return { midi, db: 10 * Math.log10(sum + 1e-20), contrastDb, present: present.has(midi) };
 	});
 }

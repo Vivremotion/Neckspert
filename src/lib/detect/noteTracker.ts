@@ -61,7 +61,7 @@ export interface NoteEvent {
 /** Per-frame presence map: what the tracker hears, note by note. */
 export interface PresenceEvent {
 	time: number;
-	notes: { midi: number; dbAboveFloor: number; present: boolean }[];
+	notes: { midi: number; dbAboveFloor: number; contrastDb: number; present: boolean }[];
 }
 
 export interface NoteTracker {
@@ -126,7 +126,12 @@ export function createNoteTracker(params: NoteTrackerParams): NoteTracker {
 			presenceListeners.forEach((fn) =>
 				fn({
 					time,
-					notes: all.map((p) => ({ midi: p.midi, dbAboveFloor: p.db - floor, present: p.present }))
+					notes: all.map((p) => ({
+						midi: p.midi,
+						dbAboveFloor: p.db - floor,
+						contrastDb: p.contrastDb,
+						present: p.present
+					}))
 				})
 			);
 		}
