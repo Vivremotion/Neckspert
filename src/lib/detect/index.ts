@@ -13,7 +13,8 @@ export {
 	NOTE_LO,
 	WIDTH_BINS,
 	hzToMidi,
-	midiToHz
+	midiToHz,
+	partialHz
 } from './pitch';
 export {
 	estimateNoiseFloorDb,

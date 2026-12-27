@@ -7,7 +7,8 @@ import {
 	NOTE_LO,
 	WIDTH_BINS,
 	hzToMidi,
-	midiToHz
+	midiToHz,
+	partialHz
 } from './pitch';
 
 /**
@@ -77,7 +78,7 @@ function noteSums(
 		const f0 = midiToHz(midi);
 		let sum = 0;
 		for (let h = 1; h <= opts.harmonics; h++) {
-			const f = h * f0 * Math.sqrt(1 + opts.inharmonicity * h * h);
+			const f = partialHz(f0, h, opts.inharmonicity);
 			if (f > opts.maxHz) break;
 			const center = f / binHz;
 			const lo = Math.max(0, Math.floor(center - opts.widthBins));
@@ -217,7 +218,7 @@ export function notePresences(
 		// Mark this note's partials as explained, so they cannot make higher notes present.
 		const f0 = midiToHz(midi);
 		for (let h = 1; h <= opts.harmonics; h++) {
-			const f = h * f0 * Math.sqrt(1 + opts.inharmonicity * h * h);
+			const f = partialHz(f0, h, opts.inharmonicity);
 			if (f > opts.maxHz) break;
 			const center = Math.round(f / binHz);
 			for (let k = Math.max(0, center - 2); k <= Math.min(bins - 1, center + 2); k++) {

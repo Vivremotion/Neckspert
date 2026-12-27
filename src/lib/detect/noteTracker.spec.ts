@@ -48,9 +48,10 @@ describe('noteTracker', () => {
 		for (const off of offs) expect(off.duration).toBeGreaterThan(0.2);
 	});
 
-	it('turns a decaying note off via the relative drop, without trailing silence', () => {
+	it('turns a decaying note off once it stops being present for offFrames frames', () => {
 		// The synth string decays exponentially; the note must turn off once it has fallen
-		// offDropDb below its own peak, even though the noise floor never rises.
+		// under the gate for offFrames consecutive frames, even though the noise floor
+		// never rises.
 		const { notes } = collect(synthChordSignal([A3], RATE, { durationS: 8 }));
 		const off = notes.find((n) => !n.on && n.midi === A3);
 		expect(off).toBeDefined();

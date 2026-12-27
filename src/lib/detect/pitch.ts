@@ -3,9 +3,17 @@ export function midiToHz(midi: number): number {
 	return 440 * 2 ** ((midi - 69) / 12);
 }
 
-/** Frequency of a MIDI note, rounded to an integer note (fractional pitch → nearest). */
+/** Frequency of a MIDI note (fractional); round at the call site for a note number. */
 export function hzToMidi(hz: number): number {
 	return 69 + 12 * Math.log2(hz / 440);
+}
+
+/**
+ * Frequency of partial `h` of a note at `f0` Hz, stretched by the string inharmonicity
+ * coefficient `B`: h·f0·√(1+B·h²). The one place the partial series is computed.
+ */
+export function partialHz(f0: number, h: number, inharmonicity: number): number {
+	return h * f0 * Math.sqrt(1 + inharmonicity * h * h);
 }
 
 /** Judge's note range: B1 to C6. */

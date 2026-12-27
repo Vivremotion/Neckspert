@@ -4,6 +4,7 @@ import { midiToHz } from './comb';
 import { judgeWindow } from './judge';
 import { DEFAULT_VARIANT, presenceVariant } from './variants';
 import { dCandidates, synthChordSpectrum, triadCandidates } from './testing/synthChord';
+import type { ChordCandidate } from '$lib/application/ports';
 
 const RATE = 48000;
 const A3 = 57;
@@ -126,6 +127,41 @@ describe('judgeWindow with note presence (MIDI Guitar 3 style gate)', () => {
 
 	it('decides nothing on pure noise', () => {
 		const report = judgeWindow(synthChordSpectrum([], RATE), RATE, candidates, variant);
+		expect(report.decided).toBeNull();
+	});
+});
+
+describe('judgeWindow presence gate vs the crushed octave', () => {
+	const RATE_48 = 48000;
+	// D3 A3 D4 F#4: a voicing that doubles its root an octave up. The greedy harmonic
+	// explanation marks D4 absent (its fundamental is D3's second partial) with a contrast
+	// around 50 dB — the recovery must let it through the gate.
+	const octaveCandidate: ChordCandidate = {
+		id: 'octave-daf',
+		kind: 'expected',
+		notes: [50, 57, 62, 66].map((midi, i) => ({ string: (6 - i) as never, fret: 0, midi }))
+	};
+
+	it('does not veto the doubled root with the recovery: the crushed octave passes', () => {
+		const report = judgeWindow(
+			synthChordSpectrum([50, 57, 62, 66], RATE_48),
+			RATE_48,
+			[octaveCandidate],
+			presenceVariant(DEFAULT_VARIANT, {}, 20)
+		);
+		expect(report.scores['octave-daf']).toBeGreaterThan(DEFAULT_VARIANT.threshold);
+		expect(report.decided).toBe('octave-daf');
+	});
+
+	it('vetoes the doubled root without recovery (the known cost, documented)', () => {
+		const strict = presenceVariant();
+		const report = judgeWindow(
+			synthChordSpectrum([50, 57, 62, 66], RATE_48),
+			RATE_48,
+			[octaveCandidate],
+			strict
+		);
+		expect(report.scores['octave-daf']).toBe(0);
 		expect(report.decided).toBeNull();
 	});
 });

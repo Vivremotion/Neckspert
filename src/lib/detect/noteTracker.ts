@@ -1,6 +1,14 @@
 import { estimateNoiseFloorDb, notePresences, type PresenceOptions } from './presence';
 import { FrameSlicer } from './spectral';
-import { NOTE_HI, NOTE_LO, midiToHz } from './pitch';
+import {
+	HARMONICS,
+	INHARMONICITY,
+	NOTE_HI,
+	NOTE_LO,
+	WIDTH_BINS,
+	midiToHz,
+	partialHz
+} from './pitch';
 
 /** Parameters of {@link createNoteTracker}; every value has a measured default. */
 export interface NoteTrackerParams {
@@ -36,6 +44,8 @@ export interface NoteTrackerParams {
 	noteHi?: number;
 	/** Emit a per-frame presence map on the 'presence' event. */
 	presence?: boolean;
+	/** Frames above the gate at which confidence reaches 1 (default 5). */
+	confidenceFrames?: number;
 }
 
 /** One note event: on at confirmation, off when it falls back under the gate. */
@@ -52,7 +62,7 @@ export interface NoteEvent {
 	pressure: number;
 	/** Share of the note's energy in its upper partials, 0..1 (bright attack vs palm mute). */
 	brightness: number;
-	/** Consecutive frames above the gate, capped at 1 (default 5 frames). */
+	/** Consecutive frames above the gate, capped at 1 (at `confidenceFrames` frames). */
 	confidence: number;
 	/** Sounded duration in s, on off events only. */
 	duration?: number;
@@ -101,7 +111,8 @@ export function createNoteTracker(params: NoteTrackerParams): NoteTracker {
 		minConfidenceFrames = 3,
 		noteLo = NOTE_LO,
 		noteHi = NOTE_HI,
-		presence: emitPresence = false
+		presence: emitPresence = false,
+		confidenceFrames = 5
 	} = params;
 	const slicer = new FrameSlicer(sampleRate, windowMs, hopMs);
 	const binHz = sampleRate / slicer.fftSize;
@@ -161,7 +172,7 @@ export function createNoteTracker(params: NoteTrackerParams): NoteTracker {
 							velocity: Math.min(1, s.peakDb / DB_RANGE),
 							pressure: Math.min(1, above / DB_RANGE),
 							brightness: brightnessOf(spectrum, p.midi),
-							confidence: Math.min(1, s.above / 5)
+							confidence: Math.min(1, s.above / confidenceFrames)
 						})
 					);
 				}
@@ -199,12 +210,16 @@ export function createNoteTracker(params: NoteTrackerParams): NoteTracker {
 		const f0 = midiToHz(midi);
 		let low = 0;
 		let high = 0;
-		for (let h = 1; h <= 10; h++) {
-			const f = h * f0 * Math.sqrt(1 + 1e-4 * h * h);
+		for (let h = 1; h <= HARMONICS; h++) {
+			const f = partialHz(f0, h, INHARMONICITY);
 			if (f > nyquist) break;
-			const k = Math.round(f / binHz);
-			if (k < 1 || k >= spectrum.length) continue;
-			const p = spectrum[k] * spectrum[k];
+			// Peak-pick around the partial, the way notePresences sums them.
+			const center = f / binHz;
+			const lo = Math.max(1, Math.floor(center - WIDTH_BINS));
+			const hi = Math.min(spectrum.length - 1, Math.ceil(center + WIDTH_BINS));
+			let peak = 0;
+			for (let k = lo; k <= hi; k++) if (spectrum[k] > peak) peak = spectrum[k];
+			const p = peak * peak;
 			if (h <= 2) low += p;
 			else high += p;
 		}

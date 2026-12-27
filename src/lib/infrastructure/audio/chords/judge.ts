@@ -43,12 +43,17 @@ export function judgeWindow(
 	const gains = whiteningGains(pooled, sampleRate);
 	// Note-first gate (MIDI Guitar 3 style): with `presence` set, a candidate missing a present
 	// note scores 0 — the recognizer names a note only when its partials clear the floor in dB.
-	const present =
+	// A note that is not present still passes when its fundamental contrast clears
+	// `presenceRecoveryDb`: the octave of a played note is never `present` (its fundamental is
+	// the played note's second partial) but keeps a high contrast — without the recovery the
+	// gate vetoes every voicing that doubles its root an octave up.
+	const gate =
 		variant.presence !== undefined
-			? new Set(
-					notePresences(pooled, sampleRate, variant.presence)
-						.filter((p) => p.present)
-						.map((p) => p.midi)
+			? new Map(
+					notePresences(pooled, sampleRate, variant.presence).map((p) => [
+						p.midi,
+						p.present || p.contrastDb >= (variant.presenceRecoveryDb ?? Infinity)
+					])
 				)
 			: null;
 	const target = new Float64Array(bins);
@@ -82,7 +87,7 @@ export function judgeWindow(
 			scores[candidate.id] = 0;
 			continue;
 		}
-		if (present && !midis.every((midi) => present.has(midi))) {
+		if (gate && !midis.every((midi) => gate.get(midi) === true)) {
 			scores[candidate.id] = 0;
 			continue;
 		}
