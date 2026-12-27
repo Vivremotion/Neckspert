@@ -242,7 +242,13 @@ export function notePresences(
 				if (peakBin < 0 || pooled[k] > pooled[peakBin]) peakBin = k;
 			}
 		}
-		const contrastDb = peakBin < 0 ? -Infinity : localContrastDb(pooled, peakBin);
+		// The peak belongs to the nearest note (as the greedy scan assigns it): a semitone
+		// neighbour whose pick window reaches the peak must not be credited for it — at low
+		// frequencies a semitone is barely two bins wide and the windows overlap.
+		const contrastDb =
+			peakBin < 0 || Math.round(hzToMidi(peakBin * binHz)) !== midi
+				? -Infinity
+				: localContrastDb(pooled, peakBin);
 		return { midi, db: 10 * Math.log10(sum + 1e-20), contrastDb, present: present.has(midi) };
 	});
 }

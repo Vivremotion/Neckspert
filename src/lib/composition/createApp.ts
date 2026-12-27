@@ -11,7 +11,7 @@ import { WebAudioNoteDetector } from '$lib/infrastructure/audio/detection';
 import { WebAudioAttackDetector } from '$lib/infrastructure/audio/attacks';
 import { TakeBuffer, WebAudioInput } from '$lib/infrastructure/audio/input';
 import { WebAudioSoundScheduler } from '$lib/infrastructure/audio/sounds';
-import { NnlsChordVerifier } from '$lib/infrastructure/audio/chords';
+import { NnlsChordVerifier, PresenceChordVerifier } from '$lib/infrastructure/audio/chords';
 import {
 	buildDiagnosticArchive,
 	buildOracleArchive,
@@ -39,6 +39,11 @@ export interface CreateAppOptions {
 	databaseName?: string;
 	/** Injected in tests. Production uses `neckspert-play-diagnostics`. */
 	diagnosticsDatabaseName?: string;
+	/**
+	 * Which chord verifier answers the 'chord' sensor: 'presence' (the standalone detect lib:
+	 * noteTracker + chordMatcher, default) or 'nnls' (the harmonic-comb judge).
+	 */
+	chordVerifier?: 'presence' | 'nnls';
 }
 
 /**
@@ -82,7 +87,10 @@ export function createApp(options: CreateAppOptions = {}): AppServices {
 	const input = new WebAudioInput(context, { resume: () => clock.resume(), diagnostics: journal });
 	const attacks = new WebAudioAttackDetector(input, { diagnostics: journal });
 	const detector = new WebAudioNoteDetector(context, { input, attacks });
-	const chords = new NnlsChordVerifier(input, attacks, { diagnostics: journal });
+	const chords =
+		options.chordVerifier === 'nnls'
+			? new NnlsChordVerifier(input, attacks, { diagnostics: journal })
+			: new PresenceChordVerifier(input, attacks);
 	// The input of the last run of a rhythm exercise, kept in memory to be heard again.
 	const takes = new TakeBuffer(input, context);
 	journalNotes(journal, detector);
