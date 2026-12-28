@@ -28,6 +28,8 @@ describe('PresenceNoteDetector', () => {
 		source.playUntil();
 		const on = notes.find((n) => n.midi === A3);
 		expect(on).toBeDefined();
+		// Calibration contract: a note takes its attack's time (notes pair with attacks within 30 ms).
+		expect(on!.time).toBeCloseTo(1.003, 3);
 		expect(Math.abs(on!.time - 1.0)).toBeLessThan(0.4);
 		expect(Math.abs(on!.frequencyHz - 220)).toBeLessThan(12); // within ~2 bins
 		expect(on!.clarity).toBeGreaterThan(0);

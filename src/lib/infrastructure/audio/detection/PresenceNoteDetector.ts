@@ -43,7 +43,7 @@ export class PresenceNoteDetector implements NoteDetectorPort {
 	/** Attacks told, waiting to see whether a note comes out of them. */
 	private readonly pendingAttacks: number[] = [];
 	/** Note-ons not yet told, waiting for the attack they answer (the sensor tells attacks late). */
-	private readonly pendingOns: NoteOnset[] = [];
+	private readonly pendingOns: { onset: NoteOnset; heardAt: number }[] = [];
 
 	constructor(
 		private readonly input: NoteDetectorInput,
@@ -74,20 +74,30 @@ export class PresenceNoteDetector implements NoteDetectorPort {
 			// a string left ringing) is present from the start and would otherwise be told as played
 			// before anything was. The sensor tells attacks late (ATTACK_NOTICE_S), so an ON may
 			// precede its attack: it waits in pendingOns until the attack answers it.
-			const onset: NoteOnset = {
-				time: event.time,
-				midi: event.midi,
-				frequencyHz: event.pitchHz,
-				clarity: event.confidence
-			};
 			const attackIndex = this.pendingAttacks.findIndex(
 				(time) => Math.abs(time - event.time) <= REJECTION_WINDOW_S
 			);
 			if (attackIndex >= 0) {
+				// A note takes its attack's time (the calibration pairs notes with attacks within
+				// 30 ms); the pitch is the tracker's reading of the window after the attack.
+				const attackTime = this.pendingAttacks[attackIndex];
 				this.pendingAttacks.splice(attackIndex, 1);
-				this.tellNote(onset);
+				this.tellNote({
+					time: attackTime,
+					midi: event.midi,
+					frequencyHz: event.pitchHz,
+					clarity: event.confidence
+				});
 			} else {
-				this.pendingOns.push(onset);
+				this.pendingOns.push({
+					onset: {
+						time: event.time,
+						midi: event.midi,
+						frequencyHz: event.pitchHz,
+						clarity: event.confidence
+					},
+					heardAt: event.time
+				});
 			}
 		});
 		this.tracker = tracker;
@@ -129,7 +139,7 @@ export class PresenceNoteDetector implements NoteDetectorPort {
 		tracker?.push(samples, frameTime);
 		// Note-ons too old to be answered by an attack are dropped, not told.
 		for (let i = this.pendingOns.length - 1; i >= 0; i--) {
-			if (end - this.pendingOns[i].time > REJECTION_WINDOW_S) this.pendingOns.splice(i, 1);
+			if (end - this.pendingOns[i].heardAt > REJECTION_WINDOW_S) this.pendingOns.splice(i, 1);
 		}
 		// Attacks whose window passed without a note coming out of them are no-pitch rejections.
 		for (let i = this.pendingAttacks.length - 1; i >= 0; i--) {
@@ -150,10 +160,10 @@ export class PresenceNoteDetector implements NoteDetectorPort {
 	private onAttack(time: number): void {
 		if (!this.tracker) return;
 		this.pendingAttacks.push(time);
-		// A note-on heard just before the attack was told answers it.
+		// A note-on heard just before the attack was told answers it; it is dated at the attack.
 		for (let i = this.pendingOns.length - 1; i >= 0; i--) {
-			if (Math.abs(this.pendingOns[i].time - time) <= REJECTION_WINDOW_S) {
-				this.tellNote(this.pendingOns[i]);
+			if (Math.abs(this.pendingOns[i].heardAt - time) <= REJECTION_WINDOW_S) {
+				this.tellNote({ ...this.pendingOns[i].onset, time });
 				this.pendingOns.splice(i, 1);
 			}
 		}
