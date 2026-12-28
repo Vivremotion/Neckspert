@@ -1,3 +1,9 @@
 export { NnlsChordVerifier } from './NnlsChordVerifier';
 export type { FrameSource } from '../input/WebAudioInput';
-export { DEFAULT_VARIANT, type JudgeVariant } from './variants';
+export { DEFAULT_VARIANT, presenceVariant, type JudgeVariant } from './variants';
+export {
+	estimateNoiseFloorDb,
+	notePresences,
+	type NotePresence,
+	type PresenceOptions
+} from '$lib/detect/presence';

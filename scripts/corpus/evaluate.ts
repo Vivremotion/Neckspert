@@ -32,7 +32,10 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { NOTE_HI, NOTE_LO } from '../../src/lib/infrastructure/audio/chords/constants.ts';
 import type { ChordReport } from '../../src/lib/application/ports/ChordVerifierPort.ts';
-import { DEFAULT_VARIANT } from '../../src/lib/infrastructure/audio/chords/variants.ts';
+import {
+	DEFAULT_VARIANT,
+	presenceVariant
+} from '../../src/lib/infrastructure/audio/chords/variants.ts';
 import { clickTemplate, removeClicks } from './click.ts';
 import { productionCandidates, wideCandidates } from './candidates.ts';
 import {
@@ -58,6 +61,8 @@ import { MARGINS, THRESHOLDS, WINDOWS_MS, outcomesOf } from './sweep.ts';
 export interface EvaluateOptions {
 	click: 'subtract' | 'gate';
 	profile: 'measured' | 'default' | 'both';
+	/** Also run a pass whose variant gates on note presence (presence.ts) before fitting. */
+	presence?: boolean;
 }
 
 export interface EvaluateSummary {
@@ -72,10 +77,12 @@ export interface EvaluateSummary {
 
 /** One replay pass over every take: a candidate universe and the variant to judge with. */
 interface PassDef {
-	id: 'default' | 'measured' | 'wide';
+	id: 'default' | 'measured' | 'wide' | 'presence';
 	universe: 'production' | 'wide';
 	/** Whether this pass carries the measured profile (only matching-condition takes run it). */
 	measured: boolean;
+	/** Whether this pass's variant gates on note presence before fitting combs. */
+	presence?: boolean;
 }
 
 /** Sweep grid pairs per window: `outcomesOf` yields them in `WINDOWS_MS` order. */
@@ -399,6 +406,9 @@ export function runEvaluate(
 		passes.push({ id: 'measured', universe: 'production', measured: true });
 	}
 	passes.push({ id: 'wide', universe: 'wide', measured: false });
+	if (options.presence) {
+		passes.push({ id: 'presence', universe: 'production', measured: false, presence: true });
+	}
 
 	// outcomes[passId][windowIndex] — the window index follows WINDOWS_MS's order.
 	const outcomes = new Map<string, Outcome[][]>();
@@ -454,7 +464,9 @@ export function runEvaluate(
 						DEFAULT_VARIANT.threshold,
 						DEFAULT_VARIANT.margin
 					)
-				: DEFAULT_VARIANT;
+				: pass.presence
+					? presenceVariant()
+					: DEFAULT_VARIANT;
 			const expectations = take.events.map((event) => {
 				const opensAt = Math.max(0, event.timeSec - cutStart - OPENS_BEFORE_BEAT_S);
 				if (!event.ok || event.kind !== 'chord') {
@@ -710,7 +722,9 @@ export function parseCli(argv: readonly string[]): {
 	const positional: string[] = [];
 	const options: EvaluateOptions = { click: 'subtract', profile: 'default' };
 	for (const arg of argv) {
-		if (arg.startsWith('--click=')) {
+		if (arg === '--presence') {
+			options.presence = true;
+		} else if (arg.startsWith('--click=')) {
 			const value = arg.slice('--click='.length);
 			if (value !== 'subtract' && value !== 'gate')
 				throw new Error(`Unknown --click mode: ${value}`);
@@ -727,7 +741,7 @@ export function parseCli(argv: readonly string[]): {
 	}
 	if (positional.length !== 2) {
 		throw new Error(
-			'Usage: node --experimental-transform-types scripts/corpus/evaluate.ts <corpusDir> <outDir> [--click=subtract|gate] [--profile=measured|default|both]'
+			'Usage: node --experimental-transform-types scripts/corpus/evaluate.ts <corpusDir> <outDir> [--click=subtract|gate] [--profile=measured|default|both] [--presence]'
 		);
 	}
 	return { corpusDir: positional[0], outDir: positional[1], options };
