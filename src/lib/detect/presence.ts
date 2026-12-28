@@ -24,6 +24,12 @@ export interface PresenceOptions {
 	noteHi?: number;
 	/** Partials summed per note. */
 	harmonics?: number;
+	/**
+	 * Optional measured timbre profile: relative power of partials h1..hN (h1 = 1.0 reference),
+	 * weighting each partial in the harmonic sum. Unset: equal weights (profile-free, MIDI Guitar 3
+	 * style). Measured per guitar/input by the caller — the lib never measures it.
+	 */
+	profile?: readonly number[];
 	/** Peak-pick half-width around each partial, in bins. */
 	widthBins?: number;
 	/** String inharmonicity coefficient B: partial h sits at h·f0·√(1+B·h²). */
@@ -69,7 +75,7 @@ export interface NotePresence {
 function noteSums(
 	pooled: Float64Array,
 	sampleRate: number,
-	opts: Required<PresenceOptions>
+	opts: ResolvedOptions
 ): { midi: number; sum: number }[] {
 	const bins = pooled.length;
 	const binHz = sampleRate / (2 * bins);
@@ -85,12 +91,17 @@ function noteSums(
 			const hi = Math.min(bins - 1, Math.ceil(center + opts.widthBins));
 			let peak = 0;
 			for (let k = lo; k <= hi; k++) if (pooled[k] > peak) peak = pooled[k];
-			sum += peak * peak;
+			const weight = opts.profile ? (opts.profile[h - 1] ?? 0) : 1;
+			sum += weight * peak * peak;
 		}
 		out.push({ midi, sum });
 	}
 	return out;
 }
+
+/** Options with every scalar resolved; `profile` stays optional (unset = profile-free). */
+type ResolvedOptions = Required<Omit<PresenceOptions, 'profile'>> &
+	Pick<PresenceOptions, 'profile'>;
 
 const DEFAULTS = {
 	noteLo: NOTE_LO,
@@ -145,7 +156,7 @@ function medianPower(values: number[]): number {
 function spectralPeaks(
 	pooled: Float64Array,
 	sampleRate: number,
-	opts: Required<PresenceOptions>
+	opts: ResolvedOptions
 ): { bin: number; power: number }[] {
 	const bins = pooled.length;
 	const binHz = sampleRate / (2 * bins);

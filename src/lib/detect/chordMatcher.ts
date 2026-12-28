@@ -39,9 +39,10 @@ export interface ChordMatcherParams {
 	/** …and beats the runner-up by this much (default 0.1). */
 	margin?: number;
 	/**
-	 * The contrast scale: a note's `contrastDb` maps linearly to 0..1 over this many dB (default 30).
+	 * The contrast scale: a note's `contrastDb` maps linearly to 0..1 over this many dB (default 40).
 	 * Measured on real DI: detected notes ~41 dB, crushed notes (a power chord's fifth) ~33 dB,
-	 * never-played notes ~7 dB — so 30 dB separates "crushed but there" from "absent".
+	 * never-played notes ~7 dB — so the 30–40 dB band separates "crushed but there" from
+	 * "absent"; 40 measured best on corpus/raw (87.5% vs 84.4% at 30).
 	 */
 	contrastScaleDb?: number;
 	/**
@@ -72,7 +73,7 @@ const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
  * hears.
  */
 export function createChordMatcher(params: ChordMatcherParams = {}): ChordMatcher {
-	const { threshold = 0.66, margin = 0.1, contrastScaleDb = 30, poolMs = 250 } = params;
+	const { threshold = 0.66, margin = 0.1, contrastScaleDb = 40, poolMs = 250 } = params;
 	let candidates: ChordMatcherCandidate[] = [];
 	const listeners = new Set<(d: ChordDecision) => void>();
 	/** Frames of the pool, oldest first. */
