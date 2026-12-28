@@ -7,7 +7,7 @@ import type { AppServices } from '$lib/application/app';
 import { createDefinitionsService } from '$lib/application/definitions/service';
 import { WebAudioClock } from '$lib/infrastructure/audio/clock';
 import { CalibrationService, REFERENCE_ATTACK_CONFIG } from '$lib/infrastructure/audio/calibration';
-import { WebAudioNoteDetector } from '$lib/infrastructure/audio/detection';
+import { PresenceNoteDetector, WebAudioNoteDetector } from '$lib/infrastructure/audio/detection';
 import { WebAudioAttackDetector } from '$lib/infrastructure/audio/attacks';
 import { TakeBuffer, WebAudioInput } from '$lib/infrastructure/audio/input';
 import { WebAudioSoundScheduler } from '$lib/infrastructure/audio/sounds';
@@ -44,6 +44,11 @@ export interface CreateAppOptions {
 	 * noteTracker + chordMatcher, default) or 'nnls' (the harmonic-comb judge).
 	 */
 	chordVerifier?: 'presence' | 'nnls';
+	/**
+	 * Which note detector answers the 'note' sensor: 'tracker' (the standalone detect lib's
+	 * noteTracker, default) or 'legacy' (attack + pitch windows).
+	 */
+	noteDetector?: 'tracker' | 'legacy';
 }
 
 /**
@@ -86,7 +91,10 @@ export function createApp(options: CreateAppOptions = {}): AppServices {
 	const journal = createDiagnosticJournal(settings, { name: options.diagnosticsDatabaseName });
 	const input = new WebAudioInput(context, { resume: () => clock.resume(), diagnostics: journal });
 	const attacks = new WebAudioAttackDetector(input, { diagnostics: journal });
-	const detector = new WebAudioNoteDetector(context, { input, attacks });
+	const detector =
+		options.noteDetector === 'legacy'
+			? new WebAudioNoteDetector(context, { input, attacks })
+			: new PresenceNoteDetector(input, attacks);
 	const chords =
 		options.chordVerifier === 'nnls'
 			? new NnlsChordVerifier(input, attacks, { diagnostics: journal })
