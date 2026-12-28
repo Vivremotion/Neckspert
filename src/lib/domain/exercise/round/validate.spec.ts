@@ -130,6 +130,29 @@ describe('roundProblem', () => {
 		expect(roundProblem(LOCATE_NECK)).toBeNull();
 	});
 
+	it('accepts optional detection settings on an expectation, and refuses unknown or out-of-range ones', () => {
+		const withDetection = withRound(LOCATE_NECK, (t) => {
+			t.expectations[0].detection = {
+				poolMs: 200,
+				threshold: 0.5,
+				margin: 0.2,
+				contrastScaleDb: 40
+			};
+			return t;
+		});
+		expect(roundProblem(withDetection)).toBeNull();
+		const unknownKey = withRound(LOCATE_NECK, (t) => {
+			t.expectations[0].detection = { pool: 200 } as never;
+			return t;
+		});
+		expect(roundProblem(unknownKey)).toMatch(/round\.expectations\[0\]\.detection/);
+		const outOfRange = withRound(LOCATE_NECK, (t) => {
+			t.expectations[0].detection = { threshold: 2 };
+			return t;
+		});
+		expect(roundProblem(outOfRange)).toMatch(/detection\.threshold .*between 0 and 1/);
+	});
+
 	it('refuses a span ending before it starts', () => {
 		const backwards = withRound(TRIADS_ANCHOR, (t) => {
 			t.expectations[1].until = { beats: 1 };

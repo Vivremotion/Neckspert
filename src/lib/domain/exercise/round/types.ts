@@ -3,6 +3,7 @@
  * how long it lasts. `compileRound` turns it into a `RoundPlan` for one item. Pure data, JSON as is.
  */
 import type { Accompaniment } from '../../time/accompaniment';
+import type { DetectionSettings } from '../../time/plan';
 import type { SelectionTemplate } from '../selection/types';
 
 /** A number: written, read in the item's resolved params by path, or measured on the item. */
@@ -40,6 +41,11 @@ export interface PointExpectationTemplate {
 	 */
 	content: { from: string } | SelectionTemplate | null;
 	window: WindowTemplate;
+	/**
+	 * Optional detection settings for this expectation's sensor (e.g. the chord matcher's
+	 * poolMs/threshold/margin/contrastScaleDb); absent: the adapter's defaults. Opaque to the core.
+	 */
+	detection?: DetectionSettings;
 	bar?: number;
 }
 
@@ -64,6 +70,8 @@ export interface FigureExpectationTemplate {
 	 */
 	content: null | DerivedContentTemplate;
 	window: WindowTemplate;
+	/** Optional detection settings for this expectation's sensor; absent: adapter defaults. */
+	detection?: DetectionSettings;
 }
 
 export type ExpectationTemplate = PointExpectationTemplate | FigureExpectationTemplate;

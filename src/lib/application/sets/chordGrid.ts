@@ -85,7 +85,17 @@ function expectationOf(
 	anywhere: boolean
 ): { chord?: ChordExpectation } {
 	const content = chordContent(round);
-	return content ? { chord: changeExpectation(content, line, anywhere, round.opensAt) } : {};
+	return content
+		? {
+				chord: changeExpectation(
+					content,
+					line,
+					anywhere,
+					round.opensAt,
+					round.expectations.find((e) => e.sensor === 'chord')?.detection
+				)
+			}
+		: {};
 }
 
 type ChangesPresenter<I> = SetPresenter<I, ChordReading> &

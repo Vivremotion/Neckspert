@@ -313,6 +313,7 @@ function expectationOf(
 				? selectionOf(context, `${field}.content`, template.content)
 				: contentOf(context, `${field}.content`, template.content.from)),
 		window: windowOf(context, `${field}.window`, template.window),
+		detection: template.detection,
 		bar: template.bar ?? 0
 	};
 }
@@ -478,7 +479,8 @@ function figureEntryOf(
 			startBar,
 			sensor: template.sensor,
 			window,
-			content
+			content,
+			detection: template.detection
 		});
 	} catch (error) {
 		// Only the figure's own refusals are told here; a content that fails already names its field.

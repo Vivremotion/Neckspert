@@ -37,7 +37,7 @@ export interface StagePlace {
  */
 export interface PresentedRound {
 	passage?: PlannedPassage | null;
-	expectations: readonly Pick<Expectation, 'sensor' | 'content'>[];
+	expectations: readonly Pick<Expectation, 'sensor' | 'content' | 'detection'>[];
 	params?: Readonly<Record<string, unknown>>;
 }
 

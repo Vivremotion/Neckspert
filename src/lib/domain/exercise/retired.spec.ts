@@ -26,9 +26,7 @@ describe('retiredProblem', () => {
 	});
 
 	it('names the level of a ladder of params.ladders that writes aided, the same way', () => {
-		expect(
-			retiredProblem({ params: { ladders: { locate: ladder({ aided: true }) } } })
-		).toBe(
+		expect(retiredProblem({ params: { ladders: { locate: ladder({ aided: true }) } } })).toBe(
 			'params.ladders.locate[1].params.aided is no longer read: write what the level shows in the level, e.g. "presentation.detail" or "presentation.picture"'
 		);
 	});

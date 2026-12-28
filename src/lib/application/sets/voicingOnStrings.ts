@@ -59,8 +59,13 @@ function closeInversions(voicing: Voicing): Voicing[] | null {
 function chordExpectation(
 	voicing: Voicing,
 	admitted: readonly ChordShape[],
-	round: { opensAt: number; previous: PlannedItem | null }
+	round: {
+		opensAt: number;
+		previous: PlannedItem | null;
+		expectations?: readonly Pick<Expectation, 'sensor' | 'detection'>[];
+	}
 ): ChordExpectation {
+	const detection = round.expectations?.find((e) => e.sensor === 'chord')?.detection;
 	const inversions = closeInversions(voicing);
 	// As the lowest shape is drawn: a shape on open strings only when no other is admitted.
 	const centre =
@@ -80,7 +85,8 @@ function chordExpectation(
 		opensAt: round.opensAt,
 		expected: candidates.filter((c) => c.kind === 'expected').map((c) => c.id),
 		candidates,
-		style: 'unknown'
+		style: 'unknown',
+		...(detection ? { detection } : {})
 	};
 }
 
