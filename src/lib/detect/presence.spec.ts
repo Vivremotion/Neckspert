@@ -62,21 +62,6 @@ describe('notePresences', () => {
 		expect(all.every((p) => !p.present)).toBe(true);
 	});
 
-	it('weights partials by the measured profile when one is given', () => {
-		const spectrum = synthChordSpectrum([A3], RATE);
-		const def = notePresences(spectrum, RATE).find((x) => x.midi === A3)!;
-		// Profile that only keeps the fundamental: the harmonic sum drops.
-		const fundamentalOnly = notePresences(spectrum, RATE, {
-			profile: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-		}).find((x) => x.midi === A3)!;
-		expect(fundamentalOnly.db).toBeLessThan(def.db);
-		// A profile boosting the upper partials raises it (the synth's partials decay as 1/h).
-		const bright = notePresences(spectrum, RATE, {
-			profile: [1, 4, 9, 16, 25, 36, 49, 64, 81, 100]
-		}).find((x) => x.midi === A3)!;
-		expect(bright.db).toBeGreaterThan(def.db);
-	});
-
 	it('gates by dB above the floor: a quiet note under the gate is absent, a loud one present', () => {
 		const loud = synthChordSpectrum([A3], RATE);
 		const floor = estimateNoiseFloorDb(loud, RATE);

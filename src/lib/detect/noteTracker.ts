@@ -29,11 +29,6 @@ export interface NoteTrackerParams {
 	 * (default 15). This is what rejects noise, sub-octaves and semitone skirts of loud notes.
 	 */
 	fundamentalGateDb?: number;
-	/**
-	 * Optional measured timbre profile (relative partial powers, h1 = 1.0), weighting the harmonic
-	 * sum. Measured and persisted per input by the caller; the tracker never measures it.
-	 */
-	profile?: readonly number[];
 	/** Hysteresis: a note turns off `hysteresisDb` below the on gate (default 6) — no flapping. */
 	hysteresisDb?: number;
 	/**
@@ -111,7 +106,6 @@ export function createNoteTracker(params: NoteTrackerParams): NoteTracker {
 		floorDb = 'auto',
 		gateDb = 10,
 		fundamentalGateDb = 15,
-		profile,
 		hysteresisDb = 6,
 		offFrames = 8,
 		minConfidenceFrames = 3,
@@ -137,7 +131,7 @@ export function createNoteTracker(params: NoteTrackerParams): NoteTracker {
 
 	function frame(spectrum: Float64Array, time: number): void {
 		const floor = floorDb === 'auto' ? estimateNoiseFloorDb(spectrum, sampleRate) : floorDb;
-		const opts: PresenceOptions = { noteLo, noteHi, gateDb, fundamentalGateDb, profile };
+		const opts: PresenceOptions = { noteLo, noteHi, gateDb, fundamentalGateDb };
 		const all = notePresences(spectrum, sampleRate, opts);
 		if (emitPresence) {
 			presenceListeners.forEach((fn) =>
