@@ -32,6 +32,7 @@ export type {
 } from './repositories';
 export type {
 	ChordCandidate,
+	ChordDetectionOptions,
 	ChordExpectation,
 	ChordReport,
 	ChordVariantReport,

@@ -41,8 +41,8 @@ const ROUND_KEYS = [
 	'countEndsOn',
 	'accompaniment'
 ];
-const EXPECTATION_KEYS = ['at', 'until', 'role', 'sensor', 'content', 'window', 'bar'];
-const FIGURE_ENTRY_KEYS = ['figure', 'at', 'sensor', 'content', 'window'];
+const EXPECTATION_KEYS = ['at', 'until', 'role', 'sensor', 'content', 'window', 'detection', 'bar'];
+const FIGURE_ENTRY_KEYS = ['figure', 'at', 'sensor', 'content', 'window', 'detection'];
 const FIGURE_REF_KEYS = ['id', 'param', 'item'];
 const POLICY_KEYS = ['unit', 'verdict', 'correction', 'pairing'];
 const LENGTH_KEYS = ['bars', 'beats', 'breath'];
@@ -363,6 +363,34 @@ function windowProblem(check: Check, field: string, window: unknown): string | n
 	return null;
 }
 
+const DETECTION_KEYS = ['poolMs', 'threshold', 'margin', 'contrastScaleDb'];
+
+/** Why `detection` cannot be read: unknown key, or a number out of its range. */
+function detectionProblem(check: Check, field: string, detection: unknown): string | null {
+	if (detection === undefined || detection === null) return null;
+	if (!isRecord(detection)) return at(field, 'must be an object');
+	const unknown = unknownKey(detection, DETECTION_KEYS, field);
+	if (unknown !== null) return unknown;
+	const ranges: Record<string, [number, number]> = {
+		poolMs: [50, 2000],
+		threshold: [0, 1],
+		margin: [0, 1],
+		contrastScaleDb: [5, 80]
+	};
+	for (const key of DETECTION_KEYS) {
+		const value = detection[key];
+		if (value === undefined) continue;
+		const [lo, hi] = ranges[key];
+		if (typeof value !== 'number' || !Number.isFinite(value) || value < lo || value > hi) {
+			return at(
+				`${field}.${key}`,
+				`must be a number between ${lo} and ${hi}, got ${JSON.stringify(value)}`
+			);
+		}
+	}
+	return null;
+}
+
 /** Why a sensor cannot be heard, when the session's sensors are known. */
 function sensorProblem(check: Check, field: string, sensor: unknown): string | null {
 	if (typeof sensor !== 'string') return at(field, 'must name a sensor');
@@ -525,6 +553,8 @@ function figureEntryProblem(check: Check, template: Record_, field: string): str
 	if (content !== null) return content;
 	const window = windowProblem(check, `${field}.window`, template.window);
 	if (window !== null) return window;
+	const detection = detectionProblem(check, `${field}.detection`, template.detection);
+	if (detection !== null) return detection;
 	if (template.at === null || template.at === undefined)
 		return at(`${field}.at`, 'must place the figure');
 	const start = positionOf(check, `${field}.at`, template.at);
@@ -552,6 +582,8 @@ function expectationProblem(check: Check, template: unknown, i: number): string 
 	if (content !== null) return content;
 	const window = windowProblem(check, `${field}.window`, template.window);
 	if (window !== null) return window;
+	const detection = detectionProblem(check, `${field}.detection`, template.detection);
+	if (detection !== null) return detection;
 	if (template.at === null) {
 		return template.until === undefined
 			? null

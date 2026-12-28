@@ -65,6 +65,17 @@ describe('PresenceChordVerifier', () => {
 		expect(finals.length).toBeGreaterThan(0);
 	});
 
+	it("applies the expectation's detection settings to the matcher", () => {
+		// D without its fifth (66): the expected candidate scores ~0.67 — decided at the default
+		// threshold 0.66, not at a round that asks for 0.9.
+		const { source, attacks, verifier, reports } = setup([57, 62]);
+		verifier.expect({ ...expectation(0.9), detection: { threshold: 0.9 } });
+		source.playUntil(1.0 + ATTACK_NOTICE_S);
+		attacks.emit({ time: 1.003, strength: 1 });
+		source.playUntil(2.5);
+		expect(reports.filter((r) => r.final).every((r) => r.decided === null)).toBe(true);
+	});
+
 	it('carries the matcher scores as its single variant', () => {
 		const { source, attacks, verifier, reports } = setup(D_232);
 		verifier.expect(expectation(0.9));

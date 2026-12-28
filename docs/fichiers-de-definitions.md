@@ -56,6 +56,25 @@ Tout le reste doit déjà être du JSON simple : nombres, textes, listes, objets
 
 **Un exercice de figure doit nommer sa vue** : `"view": "figure"`. Sans elle, un exercice qui écrit une présentation serait dessiné sur la piste (`lane`), qui ne dessine pas de figure.
 
+**Régler la détection d'une attente : `detection`.** Toute attente de `round.expectations` accepte un objet facultatif `detection`, que seul le capteur nommé par `sensor` lit (opaque pour le moteur) ; absent, les défauts de l'adaptateur s'appliquent. Aujourd'hui seul le capteur `"chord"` le lit (le `chordMatcher` de `src/lib/detect`) :
+
+```jsonc
+{
+	"at": { "beats": 0 },
+	"sensor": "chord",
+	"content": { "family": "chord-shapes" },
+	"window": { "ms": 300 },
+	"detection": { "poolMs": 200, "threshold": 0.5, "margin": 0.1, "contrastScaleDb": 40 }
+}
+```
+
+- `poolMs` (50–2000, défaut 250) : combien de ms de présence sont poolées par note avant de décider. Plus court = décision plus rapide et moins polluée par la résonance de l'accord précédent — à baisser pour du jeu « melange »/arpégé rapide.
+- `threshold` (0–1, défaut 0.66) : score moyen minimum des notes du candidat pour décider. Plus bas = exo plus indulgent (débutant) ; plus haut = plus strict.
+- `margin` (0–1, défaut 0.1) : avance requise sur le groupe candidat suivant.
+- `contrastScaleDb` (5–80, défaut 40) : contraste du pic de fondamentale (en dB) compté comme note pleine. Plus haut = les notes « écrasées » (ex. quinte d'un power chord, confondue avec un partiel du root) comptent plus.
+
+Toute autre clé, ou une valeur hors plage, refuse l'exercice en nommant `round.expectations[<i>].detection.<clé>`.
+
 ## Exemple : arpèges de triades
 
 Trois triades majeures sur les cordes 3-2-1, arpégées sur une figure de noires puis de croches, ♩ = 60. Le niveau 1 écrit la tablature sous la figure. Le fichier entier :

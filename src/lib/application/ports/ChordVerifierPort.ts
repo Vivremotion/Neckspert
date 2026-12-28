@@ -9,6 +9,18 @@ export interface ChordCandidate {
 	notes: readonly { string: StringNumber; fret: number; midi: Midi }[];
 }
 
+/**
+ * Optional detection settings for this round (the chord matcher's poolMs/threshold/margin/
+ * contrastScaleDb, from the exercise's `detection` field); absent: the verifier's defaults.
+ * Read only by the verifier adapter.
+ */
+export interface ChordDetectionOptions {
+	poolMs?: number;
+	threshold?: number;
+	margin?: number;
+	contrastScaleDb?: number;
+}
+
 /** What a round listens for: the expected candidate among the known ones. */
 export interface ChordExpectation {
 	/** Audio time (s) the round opens at. */
@@ -17,6 +29,8 @@ export interface ChordExpectation {
 	expected: readonly string[];
 	candidates: readonly ChordCandidate[];
 	style: 'strummed' | 'arpeggiated' | 'mixed' | 'unknown';
+	/** Optional per-round detection settings; absent: the verifier's defaults. */
+	detection?: ChordDetectionOptions;
 }
 
 /** One judge variant's view of a window. */
