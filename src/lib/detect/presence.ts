@@ -92,10 +92,6 @@ function noteSums(
 	return out;
 }
 
-/** Options with every scalar resolved; `profile` stays optional (unset = profile-free). */
-type ResolvedOptions = Required<Omit<PresenceOptions, 'profile'>> &
-	Pick<PresenceOptions, 'profile'>;
-
 const DEFAULTS = {
 	noteLo: NOTE_LO,
 	noteHi: NOTE_HI,
