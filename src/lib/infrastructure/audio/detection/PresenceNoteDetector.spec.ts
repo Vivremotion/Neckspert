@@ -45,10 +45,40 @@ describe('PresenceNoteDetector', () => {
 		);
 	});
 
-	it('tells a note even when no attack was told (legato, slide: heard without an attack)', () => {
+	it('tells nothing when no attack was told, even with a note ringing', () => {
 		const { source, notes, rejections } = setup([A3]);
 		source.playUntil();
-		expect(notes.some((n) => n.midi === A3)).toBe(true);
+		expect(notes).toEqual([]);
 		expect(rejections).toEqual([]);
+	});
+
+	it('does not tell a constant background (mains hum) as played, even with an attack told', () => {
+		// 50 Hz hum + harmonics at 100/150/200/250 Hz land on note frequencies; the tracker hears
+		// them from the start. With no attack told, nothing may be told; an attack told for no
+		// played note comes out as a rejection, never as a note.
+		const rate = 48000;
+		const n = 3 * rate;
+		const hum = new Float32Array(n);
+		for (let i = 0; i < n; i++) {
+			const t = i / rate;
+			hum[i] =
+				0.2 * Math.sin(2 * Math.PI * 50 * t) +
+				0.1 * Math.sin(2 * Math.PI * 100 * t) +
+				0.06 * Math.sin(2 * Math.PI * 150 * t) +
+				0.04 * Math.sin(2 * Math.PI * 200 * t) +
+				0.02 * Math.sin(2 * Math.PI * 250 * t);
+		}
+		const source = new FakeFrameSource(rate, hum);
+		const attacks = new FakeAttackDetector();
+		const detector = new PresenceNoteDetector(source, attacks);
+		const notes: NoteOnset[] = [];
+		const rejections: NoteRejection[] = [];
+		detector.onNote((x) => notes.push(x));
+		detector.onRejected((x) => rejections.push(x));
+		source.playUntil(1.0 + ATTACK_NOTICE_S);
+		attacks.emit({ time: 1.003, strength: 1 });
+		source.playUntil();
+		expect(notes).toEqual([]);
+		expect(rejections.some((r) => r.reason === 'no-pitch')).toBe(true);
 	});
 });
