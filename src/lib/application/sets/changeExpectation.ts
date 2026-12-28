@@ -1,4 +1,8 @@
-import type { ChordCandidate, ChordExpectation } from '$lib/application/ports';
+import type {
+	ChordCandidate,
+	ChordDetectionOptions,
+	ChordExpectation
+} from '$lib/application/ports';
 import {
 	chordShapes,
 	type ChordShape,
@@ -56,7 +60,8 @@ export function changeExpectation(
 	content: MemberContent,
 	changes: readonly { symbol: string }[],
 	anywhere: boolean,
-	opensAt: number
+	opensAt: number,
+	detection?: ChordDetectionOptions
 ): ChordExpectation {
 	const index = content.index as ChordShapesIndex;
 	const ringing = content.previous ? occurrenceOfId(content.previous) : null;
@@ -107,6 +112,7 @@ export function changeExpectation(
 		opensAt,
 		expected: expected.map(occurrenceId),
 		candidates: [...candidates.values()],
-		style: 'unknown'
+		style: 'unknown',
+		...(detection ? { detection } : {})
 	};
 }

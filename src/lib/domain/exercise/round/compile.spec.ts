@@ -187,6 +187,20 @@ describe('compileRound', () => {
 		);
 	});
 
+	it("carries an expectation's detection settings into the compiled plan", () => {
+		const round: RoundTemplate = structuredClone(GRID_ROUND);
+		round.expectations[0].detection = { poolMs: 200, threshold: 0.5 };
+		const plan = compileRound(
+			definition('change', round, { strings: [3, 2, 1] }),
+			planned('change', { grid: 'iohefy-a', index: 1 }, null),
+			meter,
+			{ previewBeats: PREVIEW, fromRunStart: null }
+		);
+		const chordExpectations = plan.expectations.filter((e) => e.sensor === 'chord');
+		expect(chordExpectations.length).toBeGreaterThan(0);
+		for (const e of chordExpectations) expect(e.detection).toEqual({ poolMs: 200, threshold: 0.5 });
+	});
+
 	it('compiles a locate template to the beat plan', () => {
 		const item = { string: 3, pitch: 'F' };
 		const plan = compileRound(

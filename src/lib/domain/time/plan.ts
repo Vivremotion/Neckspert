@@ -5,6 +5,22 @@ import { barLength } from './meter';
 /** How far from an expectation an attack still counts: absolute, or a share of the local gap. */
 export type ExpectationWindow = { ms: number } | { ofGap: Fraction };
 
+/**
+ * Optional per-expectation detection settings, read only by the sensor's adapter (e.g. the chord
+ * matcher's pooling/decision params). Opaque to the core and to the other sensors; absent: the
+ * adapter's defaults. Written in the exercise's data so a round can tune its own listening.
+ */
+export interface DetectionSettings {
+	/** Chord matcher: ms of presence frames pooled per note (default 250). */
+	poolMs?: number;
+	/** Chord matcher: min mean note score to decide (default 0.66). */
+	threshold?: number;
+	/** Chord matcher: required lead over the runner-up group (default 0.1). */
+	margin?: number;
+	/** Chord matcher: dB of fundamental contrast mapped to full note score (default 40). */
+	contrastScaleDb?: number;
+}
+
 /** What the judge listens for at one position of a round. */
 export interface Expectation {
 	/** Position in the round, as a fraction of a whole note from its start; null: free time. */
@@ -18,6 +34,8 @@ export interface Expectation {
 	/** What must be played; null in pure rhythm. */
 	content: ExpectedContent | null;
 	window: ExpectationWindow;
+	/** Optional detection settings for this expectation's sensor; absent: adapter defaults. */
+	detection?: DetectionSettings;
 	/** Bar of the cycle, from 0: the muted-bar bookkeeping reads it. */
 	bar: number;
 }
@@ -154,8 +172,9 @@ export function figureExpectations(input: {
 	sensor: string;
 	window: ExpectationWindow;
 	content: (k: number, note: FigureNote) => ExpectedContent | null;
+	detection?: DetectionSettings;
 }): Expectation[] {
-	const { figure, at, length, startBar, sensor, window, content } = input;
+	const { figure, at, length, startBar, sensor, window, content, detection } = input;
 	const problem = validateFigure(figure);
 	if (problem) throw new RangeError(`invalid figure: ${problem}`);
 	if (length.compare(Fraction.ZERO) <= 0) {
@@ -182,6 +201,7 @@ export function figureExpectations(input: {
 				span: 'point',
 				role: 'target',
 				sensor,
+				detection,
 				content: content(expectations.length, attack.note),
 				window: { ...window },
 				bar: Math.floor(place.div(bar).toNumber())

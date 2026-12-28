@@ -48,7 +48,8 @@ function pcGroup(midis: readonly number[]): string {
  * so the session core does not care which verifier answers.
  */
 export class PresenceChordVerifier implements ChordVerifierPort {
-	private readonly matcher;
+	private readonly baseMatcherParams: ChordMatcherParams;
+	private matcher;
 	private tracker: NoteTracker | null = null;
 	private rate = 0;
 	private readonly listeners = new Set<(report: ChordReport) => void>();
@@ -63,17 +64,29 @@ export class PresenceChordVerifier implements ChordVerifierPort {
 		attacks: Pick<AttackDetectorPort, 'onAttack'>,
 		options: { matcher?: ChordMatcherParams } = {}
 	) {
-		this.matcher = createChordMatcher(options.matcher);
-		this.matcher.on('decision', (d) => {
-			this.lastDecision = d;
-		});
+		this.baseMatcherParams = options.matcher ?? {};
+		this.matcher = this.newMatcher();
 		input.onFrame((frame) => this.onFrame(frame));
 		attacks.onAttack(({ time, strength }) => this.onAttack(time, strength));
+	}
+
+	/** A matcher with the base params; the decision listener is re-attached by expect(). */
+	private newMatcher(params: ChordMatcherParams = this.baseMatcherParams) {
+		const matcher = createChordMatcher(params);
+		matcher.on('decision', (d) => {
+			this.lastDecision = d;
+		});
+		return matcher;
 	}
 
 	expect(expectation: ChordExpectation | null): void {
 		this.flushWindows();
 		this.expectation = expectation;
+		// Per-round detection settings (the exercise's `detection` field) override the defaults.
+		this.matcher = this.newMatcher({
+			...this.baseMatcherParams,
+			...(expectation?.detection ?? {})
+		});
 		this.matcher.candidates =
 			expectation?.candidates.map((c) => ({
 				id: c.id,
