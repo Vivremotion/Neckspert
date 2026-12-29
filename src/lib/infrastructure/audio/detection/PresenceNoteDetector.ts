@@ -191,10 +191,11 @@ export class PresenceNoteDetector implements NoteDetectorPort {
 		for (const p of answering) this.pendingOns.splice(p.i, 1);
 		if (answering.length > 0) {
 			// The played note is the one that starts at the attack: among the answering onsets,
-			// prefer those not already ringing, then the strongest.
+			// prefer those not already ringing, then the LOWEST midi — partials sit above the
+			// fundamental, so the strongest is often a partial, not the played string.
 			const fresh = answering.filter((p) => !this.onNotes.has(p.onset.midi));
 			const pool = fresh.length > 0 ? fresh : answering;
-			const best = pool.reduce((a, b) => (b.velocity > a.velocity ? b : a));
+			const best = pool.reduce((a, b) => (b.onset.midi < a.onset.midi ? b : a));
 			this.onNotes.add(best.onset.midi);
 			this.tellNote({ ...best.onset, time });
 		}
