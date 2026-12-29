@@ -42,8 +42,16 @@ export class PresenceNoteDetector implements NoteDetectorPort {
 	private readonly rejectionListeners = new Set<(rejection: NoteRejection) => void>();
 	/** Attacks told, waiting to see whether a note comes out of them. */
 	private readonly pendingAttacks: number[] = [];
-	/** Note-ons not yet told, waiting for the attack they answer (the sensor tells attacks late). */
-	private readonly pendingOns: { onset: NoteOnset; heardAt: number }[] = [];
+	/**
+	 * Note-ons not yet told, waiting for the attack they answer (the sensor tells attacks late).
+	 * An attack transient can turn several notes on at once (partials of the played string):
+	 * one attack tells one note — the strongest.
+	 */
+	private readonly pendingOns: { onset: NoteOnset; heardAt: number; velocity: number }[] = [];
+	/** Attacks that already got their note: one attack tells one note, never two. */
+	private readonly answeredAttacks: number[] = [];
+	/** Notes currently on (ringing): a note already on is not re-told as newly played. */
+	private readonly onNotes = new Set<number>();
 
 	constructor(
 		private readonly input: NoteDetectorInput,
@@ -69,19 +77,28 @@ export class PresenceNoteDetector implements NoteDetectorPort {
 		this.rate = this.input.sampleRate;
 		const tracker = createNoteTracker({ sampleRate: this.rate, ...this.trackerParams });
 		tracker.on('note', (event) => {
-			if (!event.on || this.tracker === null) return;
+			if (this.tracker === null) return;
+			if (!event.on) {
+				this.onNotes.delete(event.midi);
+				return;
+			}
+			if (this.onNotes.has(event.midi)) return; // already ringing: not a new played note
 			// A note counts only when an attack was told for it: constant background (mains hum,
 			// a string left ringing) is present from the start and would otherwise be told as played
 			// before anything was. The sensor tells attacks late (ATTACK_NOTICE_S), so an ON may
 			// precede its attack: it waits in pendingOns until the attack answers it.
 			const attackIndex = this.pendingAttacks.findIndex(
-				(time) => Math.abs(time - event.time) <= REJECTION_WINDOW_S
+				(time) =>
+					Math.abs(time - event.time) <= REJECTION_WINDOW_S &&
+					!this.answeredAttacks.some((a) => Math.abs(a - time) < 0.001)
 			);
 			if (attackIndex >= 0) {
 				// A note takes its attack's time (the calibration pairs notes with attacks within
 				// 30 ms); the pitch is the tracker's reading of the window after the attack.
 				const attackTime = this.pendingAttacks[attackIndex];
 				this.pendingAttacks.splice(attackIndex, 1);
+				this.answeredAttacks.push(attackTime);
+				this.onNotes.add(event.midi);
 				this.tellNote({
 					time: attackTime,
 					midi: event.midi,
@@ -96,7 +113,8 @@ export class PresenceNoteDetector implements NoteDetectorPort {
 						frequencyHz: event.pitchHz,
 						clarity: event.confidence
 					},
-					heardAt: event.time
+					heardAt: event.time,
+					velocity: event.velocity
 				});
 			}
 		});
@@ -141,6 +159,9 @@ export class PresenceNoteDetector implements NoteDetectorPort {
 		for (let i = this.pendingOns.length - 1; i >= 0; i--) {
 			if (end - this.pendingOns[i].heardAt > REJECTION_WINDOW_S) this.pendingOns.splice(i, 1);
 		}
+		for (let i = this.answeredAttacks.length - 1; i >= 0; i--) {
+			if (end - this.answeredAttacks[i] > REJECTION_WINDOW_S) this.answeredAttacks.splice(i, 1);
+		}
 		// Attacks whose window passed without a note coming out of them are no-pitch rejections.
 		for (let i = this.pendingAttacks.length - 1; i >= 0; i--) {
 			if (end - this.pendingAttacks[i] > REJECTION_WINDOW_S) {
@@ -159,13 +180,23 @@ export class PresenceNoteDetector implements NoteDetectorPort {
 
 	private onAttack(time: number): void {
 		if (!this.tracker) return;
+		if (this.answeredAttacks.some((a) => Math.abs(a - time) < 0.001)) return; // already answered
 		this.pendingAttacks.push(time);
-		// A note-on heard just before the attack was told answers it; it is dated at the attack.
-		for (let i = this.pendingOns.length - 1; i >= 0; i--) {
-			if (Math.abs(this.pendingOns[i].heardAt - time) <= REJECTION_WINDOW_S) {
-				this.tellNote({ ...this.pendingOns[i].onset, time });
-				this.pendingOns.splice(i, 1);
-			}
+		// Note-ons heard just before the attack was told answer it, dated at the attack. An attack
+		// transient can turn several notes on at once (partials of the played string): one attack
+		// tells one note, the strongest.
+		const answering = this.pendingOns
+			.map((p, i) => ({ ...p, i }))
+			.filter((p) => Math.abs(p.heardAt - time) <= REJECTION_WINDOW_S);
+		for (const p of answering) this.pendingOns.splice(p.i, 1);
+		if (answering.length > 0) {
+			// The played note is the one that starts at the attack: among the answering onsets,
+			// prefer those not already ringing, then the strongest.
+			const fresh = answering.filter((p) => !this.onNotes.has(p.onset.midi));
+			const pool = fresh.length > 0 ? fresh : answering;
+			const best = pool.reduce((a, b) => (b.velocity > a.velocity ? b : a));
+			this.onNotes.add(best.onset.midi);
+			this.tellNote({ ...best.onset, time });
 		}
 	}
 
