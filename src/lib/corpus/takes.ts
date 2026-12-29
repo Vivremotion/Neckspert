@@ -3,6 +3,9 @@
 // corpus format. A take is one WAV plus one JSON sidecar.
 
 import {
+	GBE_OPEN_MIDI,
+	GBE_STRINGS,
+	MAX_FRET,
 	rootNote,
 	triadKey,
 	triadName,
@@ -13,19 +16,20 @@ import {
 } from './triads.ts';
 import { STANDARD_TUNING, pitchOfMidi, type StringNumber } from '../domain/music/index.ts';
 
-export type Script = 'ancrer' | 'relier' | 'noter';
+export type Script = 'ancrer' | 'relier' | 'noter' | 'forme';
 export type Style = 'plaque' | 'arpege' | 'seule';
 export type InputKind = 'di' | 'micro';
 /** What still sounds when the event is played. */
 export type Ringing = 'none' | 'root' | 'chord';
 
-export const SCRIPTS: readonly Script[] = ['relier', 'ancrer', 'noter'];
+export const SCRIPTS: readonly Script[] = ['relier', 'ancrer', 'noter', 'forme'];
 export const STYLES: readonly Style[] = ['plaque', 'arpege', 'seule'];
 
 export const SCRIPT_LABEL: Record<Script, string> = {
 	ancrer: 'Ancrer la fondamentale',
 	relier: 'Relier les formes',
-	noter: 'Matrice de notes'
+	noter: 'Matrice de notes',
+	forme: 'Run de forme (montée du manche)'
 };
 
 export const STYLE_LABEL: Record<Style, string> = {
@@ -40,11 +44,22 @@ export const COUNT_IN_BEATS = 4;
 /** Frets 0–15: the whole useful range of the judge, one bar each in the `noter` script. */
 export const MATRIX_FRETS = 16;
 
-/** What a script plays: a triad ('ancrer', 'relier') or one string ('noter'). */
+/**
+ * A movable chord shape on the G, B, E strings, as base frets (0 = open). The `forme` run plays it
+ * at every position from `fromFret` up the neck, one chord per 2 beats — shapes unknown to the
+ * protocol included.
+ */
+export interface ShapeSubject {
+	frets: [number, number, number];
+	fromFret?: number;
+}
+
+/** What a script plays: a triad ('ancrer', 'relier'), one string ('noter'), or a shape ('forme'). */
 export interface Subject {
 	triad?: Triad;
 	/** Guitar string number, 1 = high e … 6 = low E. */
 	string?: StringNumber;
+	shape?: ShapeSubject;
 }
 
 /** The single-note voicing of a `noter` event: the note alone, on its string. */
@@ -101,6 +116,11 @@ function requireTriad(subject: Subject): Triad {
 	return subject.triad;
 }
 
+function requireShape(subject: Subject): ShapeSubject {
+	if (!subject.shape) throw new Error('The forme script needs a shape (frets on G, B, E)');
+	return subject.shape;
+}
+
 function requireString(subject: Subject): StringNumber {
 	if (!subject.string || STANDARD_TUNING[subject.string] === undefined) {
 		throw new Error('The noter script needs a string (1–6)');
@@ -132,8 +152,43 @@ function noteMatrix(string: StringNumber): Plan {
 	return { events, cues: [], beats: MATRIX_FRETS * BEATS_PER_BAR };
 }
 
+/**
+ * The `forme` run: the shape played at every position from `fromFret` up to MAX_FRET (and within
+ * the judge's note range), one chord per 2 beats, each damped before the next. The chord label is
+ * derived from the lowest note at `fromFret` (best effort — the run measures detection of the
+ * shape, not the label).
+ */
+function shapeRun(shape: ShapeSubject): Plan {
+	const from = shape.fromFret ?? 1;
+	const base = shape.frets;
+	const events: PlannedEvent[] = [];
+	const cues: Cue[] = [];
+	for (let p = 0; from + p <= MAX_FRET; p++) {
+		const frets = base.map((f) => f + p) as [number, number, number];
+		const midi = frets.map((f, i) => GBE_OPEN_MIDI[GBE_STRINGS[i]] + f) as [number, number, number];
+		if (midi.some((m) => m > 84)) break; // NOTE_HI of the judge's range
+		const rootPc = midi[0] % 12;
+		const third = (midi[1] - midi[0] + 12) % 12;
+		const triad: Triad = {
+			root: pitchOfMidi(midi[0]),
+			quality: third === 3 ? 'minor' : 'major'
+		};
+		events.push({
+			beat: p * 2,
+			kind: 'chord',
+			voicing: { triad, rootString: 'G', frets, midi },
+			previous: null,
+			ringing: 'none'
+		});
+		cues.push({ beat: p * 2, text: `case ${from + p}` });
+	}
+	if (events.length === 0) throw new Error('The shape fits no position from this fret');
+	return { events, cues, beats: events.length * 2 };
+}
+
 export function planTake(script: Script, subject: Subject): Plan {
 	if (script === 'noter') return noteMatrix(requireString(subject));
+	if (script === 'forme') return shapeRun(requireShape(subject));
 	const triad = requireTriad(subject);
 	if (script === 'relier') return chordPerBar(linkedShapes(triad));
 	// ancrer: root alone on beat 1, the chord (strummed or arpeggiated) on beat 3.
@@ -165,6 +220,10 @@ export function takeKey(script: Script, subject: string, style: Style, input: In
 
 /** The subject part of the take key: the triad ('Fsm') or the string ('E'…'e'). */
 export function subjectKey(script: Script, subject: Subject): string {
+	if (script === 'forme') {
+		const shape = requireShape(subject);
+		return `forme_${shape.frets.join('-')}@${shape.fromFret ?? 1}`;
+	}
 	if (script === 'noter') {
 		const labels: Record<StringNumber, string> = { 6: 'E', 5: 'A', 4: 'D', 3: 'G', 2: 'B', 1: 'e' };
 		return labels[requireString(subject)];
@@ -216,6 +275,8 @@ export interface TakeFile {
 	style: Style;
 	/** Chord name of the take, or null. */
 	triad: string | null;
+	/** The run's shape, for `forme` takes; null otherwise. */
+	shape: ShapeSubject | null;
 	/** Chord names of the grid, or null — kept for v1 format compatibility, always null. */
 	grid: string[] | null;
 	input: {
