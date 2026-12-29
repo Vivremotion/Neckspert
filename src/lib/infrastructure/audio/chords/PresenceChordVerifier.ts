@@ -3,7 +3,8 @@ import type {
 	ChordExpectation,
 	ChordReport,
 	ChordVerifierPort,
-	ChordVariantReport
+	ChordVariantReport,
+	DiagnosticSink
 } from '$lib/application/ports';
 import {
 	createChordMatcher,
@@ -49,6 +50,7 @@ function pcGroup(midis: readonly number[]): string {
  */
 export class PresenceChordVerifier implements ChordVerifierPort {
 	private readonly baseMatcherParams: ChordMatcherParams;
+	private readonly diagnostics: DiagnosticSink | undefined;
 	private matcher;
 	private tracker: NoteTracker | null = null;
 	private rate = 0;
@@ -62,8 +64,9 @@ export class PresenceChordVerifier implements ChordVerifierPort {
 	constructor(
 		private readonly input: FrameSource,
 		attacks: Pick<AttackDetectorPort, 'onAttack'>,
-		options: { matcher?: ChordMatcherParams } = {}
+		options: { matcher?: ChordMatcherParams; diagnostics?: DiagnosticSink } = {}
 	) {
+		this.diagnostics = options.diagnostics;
 		this.baseMatcherParams = options.matcher ?? {};
 		this.matcher = this.newMatcher();
 		input.onFrame((frame) => this.onFrame(frame));
@@ -82,6 +85,10 @@ export class PresenceChordVerifier implements ChordVerifierPort {
 	expect(expectation: ChordExpectation | null): void {
 		this.flushWindows();
 		this.expectation = expectation;
+		if (this.diagnostics?.enabled) {
+			this.diagnostics.event('chord.expectation', this.lastFrameEnd, expectation);
+		}
+
 		// A new round pools from its first attack, not from the previous chord's ringing tail.
 		this.matcher.reset();
 		// Per-round detection settings (the exercise's `detection` field) override the defaults.
@@ -167,6 +174,7 @@ export class PresenceChordVerifier implements ChordVerifierPort {
 		for (const s of this.lastDecision?.scores ?? []) scores[s.id] = s.score;
 		const variant: ChordVariantReport = { id: 'presence', decided, scores };
 		const report: ChordReport = { time: w.attack, windowMs, decided, final, variants: [variant] };
+		this.diagnostics?.event('chord.report', report.time, report);
 		this.listeners.forEach((listener) => listener(report));
 		return final;
 	}
