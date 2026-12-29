@@ -63,6 +63,12 @@ export interface NotePresence {
 	contrastDb: number;
 	/** Accepted as a played note this frame (gate + sharp unexplained fundamental). */
 	present: boolean;
+	/**
+	 * MG3-style gate only: the mean-of-window harmonic sum clears the floor by `gateDb`, with no
+	 * local-maximum requirement. Noise (flat spectrum) fails it because its mean is far below its
+	 * peak; used for note on/off, while `present`/`contrastDb` stay strict for chord matching.
+	 */
+	strong: boolean;
 }
 
 /** Per note in range: the summed peak power of its partials and its fundamental peak bin. */
@@ -70,13 +76,14 @@ function noteSums(
 	pooled: Float64Array,
 	sampleRate: number,
 	opts: Required<PresenceOptions>
-): { midi: number; sum: number }[] {
+): { midi: number; sum: number; meanSum: number }[] {
 	const bins = pooled.length;
 	const binHz = sampleRate / (2 * bins);
-	const out: { midi: number; sum: number }[] = [];
+	const out: { midi: number; sum: number; meanSum: number }[] = [];
 	for (let midi = opts.noteLo; midi <= opts.noteHi; midi++) {
 		const f0 = midiToHz(midi);
 		let sum = 0;
+		let meanSum = 0;
 		for (let h = 1; h <= opts.harmonics; h++) {
 			const f = partialHz(f0, h, opts.inharmonicity);
 			if (f > opts.maxHz) break;
@@ -84,10 +91,15 @@ function noteSums(
 			const lo = Math.max(0, Math.floor(center - opts.widthBins));
 			const hi = Math.min(bins - 1, Math.ceil(center + opts.widthBins));
 			let peak = 0;
-			for (let k = lo; k <= hi; k++) if (pooled[k] > peak) peak = pooled[k];
+			let acc = 0;
+			for (let k = lo; k <= hi; k++) {
+				if (pooled[k] > peak) peak = pooled[k];
+				acc += pooled[k] * pooled[k];
+			}
 			sum += peak * peak;
+			meanSum += acc / (hi - lo + 1);
 		}
-		out.push({ midi, sum });
+		out.push({ midi, sum, meanSum });
 	}
 	return out;
 }
@@ -199,7 +211,9 @@ export function notePresences(
 		opts.maxHz,
 		opts.floorPercentile
 	);
-	const sums = new Map(noteSums(pooled, sampleRate, opts).map((s) => [s.midi, s.sum]));
+	const sumEntries = noteSums(pooled, sampleRate, opts);
+	const sums = new Map(sumEntries.map((s) => [s.midi, s.sum]));
+	const meanSums = new Map(sumEntries.map((s) => [s.midi, s.meanSum]));
 	const peaks = spectralPeaks(pooled, sampleRate, opts);
 	const maxPower = peaks.reduce((m, p) => Math.max(m, p.power), 0);
 	const minPower = maxPower * Math.pow(10, -opts.peakRangeDb / 10);
@@ -249,6 +263,13 @@ export function notePresences(
 			peakBin < 0 || Math.round(hzToMidi(peakBin * binHz)) !== midi
 				? -Infinity
 				: localContrastDb(pooled, peakBin);
-		return { midi, db: 10 * Math.log10(sum + 1e-20), contrastDb, present: present.has(midi) };
+		const meanSum = meanSums.get(midi) ?? 0;
+		return {
+			midi,
+			db: 10 * Math.log10(sum + 1e-20),
+			contrastDb,
+			present: present.has(midi),
+			strong: 10 * Math.log10(meanSum + 1e-20) - floorDb >= opts.gateDb
+		};
 	});
 }

@@ -133,6 +133,9 @@ export function createNoteTracker(params: NoteTrackerParams): NoteTracker {
 		const floor = floorDb === 'auto' ? estimateNoiseFloorDb(spectrum, sampleRate) : floorDb;
 		const opts: PresenceOptions = { noteLo, noteHi, gateDb, fundamentalGateDb };
 		const all = notePresences(spectrum, sampleRate, opts);
+		// Strict presence set, used to reject sub-octaves: a note whose octave/fifth above is
+		// strictly present and whose own fundamental is not a local peak is a sub-octave.
+		const strictPresent = new Set(all.filter((p) => p.present).map((p) => p.midi));
 		if (emitPresence) {
 			presenceListeners.forEach((fn) =>
 				fn({
