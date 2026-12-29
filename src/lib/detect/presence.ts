@@ -10,6 +10,7 @@ import {
 	midiToHz,
 	partialHz
 } from './pitch';
+import { parabolicPeakBin } from './spectral';
 
 /**
  * Note presence from a peak-held spectrum, the way MIDI Guitar 3's recognizer works (reverse
@@ -209,7 +210,7 @@ export function notePresences(
 		// Peaks ascend by frequency, not power: a weak peak is skipped, scanning continues.
 		if (peak.power < minPower) continue;
 		if (explained[peak.bin]) continue;
-		const midi = Math.round(hzToMidi(peak.bin * binHz));
+		const midi = Math.round(hzToMidi(parabolicPeakBin(pooled, peak.bin) * binHz));
 		if (midi < opts.noteLo || midi > opts.noteHi || present.has(midi)) continue;
 		if (localContrastDb(pooled, peak.bin) < opts.fundamentalGateDb) continue;
 		const sum = sums.get(midi) ?? 0;
@@ -246,7 +247,7 @@ export function notePresences(
 		// neighbour whose pick window reaches the peak must not be credited for it — at low
 		// frequencies a semitone is barely two bins wide and the windows overlap.
 		const contrastDb =
-			peakBin < 0 || Math.round(hzToMidi(peakBin * binHz)) !== midi
+			peakBin < 0 || Math.round(hzToMidi(parabolicPeakBin(pooled, peakBin) * binHz)) !== midi
 				? -Infinity
 				: localContrastDb(pooled, peakBin);
 		return { midi, db: 10 * Math.log10(sum + 1e-20), contrastDb, present: present.has(midi) };

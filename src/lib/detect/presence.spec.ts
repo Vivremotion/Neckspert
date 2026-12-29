@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { magnitudeSpectrum } from '$lib/infrastructure/audio/spectral/fft';
+import { hannWindow } from './spectral';
 import { MAX_HZ, MIN_HZ, NOTE_HI, NOTE_LO } from './pitch';
 import { estimateNoiseFloorDb, notePresences } from './presence';
 import { synthChordSpectrum } from '$lib/infrastructure/audio/chords/testing/synthChord';
@@ -54,6 +56,29 @@ describe('notePresences', () => {
 		const spectrum = synthChordSpectrum([A3], RATE);
 		const presence = new Map(notePresences(spectrum, RATE).map((p) => [p.midi, p]));
 		expect(presence.get(A3)!.db).toBeGreaterThan(presence.get(A3 + 12)!.db);
+	});
+
+	it('assigns a slightly detuned note to its own midi (parabolic peak), not the neighbour', () => {
+		// +30 cents: below one bin at low frequency, so the integer peak bin can round to the
+		// neighbour; the parabolic peak must keep it on the played note.
+		const rate = 48000;
+		const f0 = 220 * Math.pow(2, 30 / 1200); // A3 +30 cents
+		const n = 8192;
+		const signal = new Float32Array(rate); // 1 s of the detuned note
+		for (let i = 0; i < rate; i++) {
+			let v = 0;
+			for (let h = 1; h <= 10; h++) v += (1 / h) * Math.sin(2 * Math.PI * h * f0 * (i / rate));
+			signal[i] = v * 0.1;
+		}
+		const window = hannWindow(n);
+		const frame = new Float64Array(n);
+		for (let i = 0; i < n; i++) frame[i] = signal[i] * window[i];
+		const spectrum = magnitudeSpectrum(frame);
+		const present = notePresences(spectrum, rate)
+			.filter((p) => p.present)
+			.map((p) => p.midi);
+		expect(present).toContain(57); // A3, not 58
+		expect(present).not.toContain(58);
 	});
 
 	it('finds nothing present in pure noise at the default gate', () => {

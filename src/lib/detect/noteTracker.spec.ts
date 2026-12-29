@@ -59,6 +59,25 @@ describe('noteTracker', () => {
 		expect(off!.duration).toBeLessThan(8);
 	});
 
+	it('reports the right midi and a precise pitch for a slightly detuned note', () => {
+		// +30 cents at A3: below one bin at 48 kHz/8192, so the integer peak bin alone can round to
+		// the neighbour; the parabolic peak must keep midi 57 and a sub-bin pitch.
+		const rate = RATE;
+		const f0 = 220 * Math.pow(2, 30 / 1200);
+		const sig = new Float32Array(rate * 2);
+		for (let i = 0; i < sig.length; i++) {
+			let v = 0;
+			for (let h = 1; h <= 10; h++) v += (1 / h) * Math.sin(2 * Math.PI * h * f0 * (i / rate));
+			sig[i] = v * 0.1 * Math.min(1, i / 96);
+		}
+		const { notes } = collect(sig);
+		const on = notes.find((n) => n.on && n.midi === A3);
+		expect(on).toBeDefined();
+		expect(on!.pitchHz).toBeGreaterThan(222); // ~223.8 = 220·2^(30/1200)
+		expect(on!.pitchHz).toBeLessThan(228); // far from A#3 = 233.08
+		expect(notes.filter((n) => n.on && n.midi === A3 + 1).length).toBe(0);
+	});
+
 	it('reports a pitch close to the played fundamental', () => {
 		const { notes } = collect(synthChordSignal([A3], RATE, { durationS: 0.6 }));
 		const on = notes.find((n) => n.on && n.midi === A3);

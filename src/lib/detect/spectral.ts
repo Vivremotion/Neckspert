@@ -48,3 +48,19 @@ export class FrameSlicer {
 		this.buffer.length = 0;
 	}
 }
+
+/**
+ * Fractional bin of a spectral peak by parabolic interpolation of its three bins: at low
+ * frequencies a semitone is narrower than one bin, so the integer peak bin alone misassigns the
+ * note. Returns the bin position as a float (bin + delta, |delta| <= 0.5).
+ */
+export function parabolicPeakBin(spectrum: Float64Array, bin: number): number {
+	if (bin <= 0 || bin >= spectrum.length - 1) return bin;
+	const a = spectrum[bin - 1],
+		b = spectrum[bin],
+		c = spectrum[bin + 1];
+	const denom = a - 2 * b + c;
+	if (denom === 0) return bin;
+	const delta = (0.5 * (a - c)) / denom;
+	return bin + Math.max(-0.5, Math.min(0.5, delta));
+}

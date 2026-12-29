@@ -1,5 +1,5 @@
 import { estimateNoiseFloorDb, notePresences, type PresenceOptions } from './presence';
-import { FrameSlicer } from './spectral';
+import { FrameSlicer, parabolicPeakBin } from './spectral';
 import {
 	HARMONICS,
 	INHARMONICITY,
@@ -83,8 +83,11 @@ export interface NoteTracker {
 
 interface NoteState {
 	peakDb: number; // max-hold of dbAboveFloor since reset
-	above: number; // consecutive present frames
+	above: number; // present frames in the confidence window
 	below: number; // consecutive not-present frames
+	/** Ring of the last `confidenceFrames` present flags: the ON decision is a majority over the
+	 * window, not consecutive frames — an attack transient can blank one or two frames. */
+	recent: boolean[];
 	on: boolean;
 	onTime: number;
 	pitchHz: number;
@@ -123,7 +126,15 @@ export function createNoteTracker(params: NoteTrackerParams): NoteTracker {
 	const stateOf = (midi: number): NoteState => {
 		let s = states.get(midi);
 		if (!s) {
-			s = { peakDb: -Infinity, above: 0, below: 0, on: false, onTime: 0, pitchHz: midiToHz(midi) };
+			s = {
+				peakDb: -Infinity,
+				above: 0,
+				below: 0,
+				recent: [],
+				on: false,
+				onTime: 0,
+				pitchHz: midiToHz(midi)
+			};
 			states.set(midi, s);
 		}
 		return s;
@@ -151,7 +162,9 @@ export function createNoteTracker(params: NoteTrackerParams): NoteTracker {
 			const above = p.db - floor;
 			s.peakDb = Math.max(s.peakDb, above); // max-hold
 			if (p.present) {
-				s.above++;
+				s.recent.push(true);
+				if (s.recent.length > confidenceFrames) s.recent.shift();
+				s.above = s.recent.filter(Boolean).length;
 				s.below = 0;
 				// Refine pitch from the fundamental bin's peak.
 				const center = midiToHz(p.midi) / binHz;
@@ -159,7 +172,7 @@ export function createNoteTracker(params: NoteTrackerParams): NoteTracker {
 				const hi = Math.min(spectrum.length - 1, Math.ceil(center + 2));
 				let best = lo;
 				for (let k = lo; k <= hi; k++) if (spectrum[k] > spectrum[best]) best = k;
-				s.pitchHz = best * binHz;
+				s.pitchHz = parabolicPeakBin(spectrum, best) * binHz;
 				if (!s.on && s.above >= minConfidenceFrames) {
 					s.on = true;
 					s.onTime = time - (s.above - 1) * (hopMs / 1000);
@@ -177,12 +190,16 @@ export function createNoteTracker(params: NoteTrackerParams): NoteTracker {
 					);
 				}
 			} else {
+				s.recent.push(false);
+				if (s.recent.length > confidenceFrames) s.recent.shift();
+				s.above = s.recent.filter(Boolean).length;
 				s.below++;
 				// Release: absent for offFrames consecutive frames, or fallen under the floor gate.
 				if (s.on && (s.below >= offFrames || above < gateDb - hysteresisDb)) {
 					s.on = false;
 					s.above = 0;
 					s.below = 0;
+					s.recent = [];
 					noteListeners.forEach((fn) =>
 						fn({
 							on: false,

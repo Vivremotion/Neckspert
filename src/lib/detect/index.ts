@@ -37,4 +37,4 @@ export {
 	type ChordMatcherParams,
 	type ChordScore
 } from './chordMatcher';
-export { fftSizeForMs, FrameSlicer, hannWindow } from './spectral';
+export { fftSizeForMs, FrameSlicer, hannWindow, parabolicPeakBin } from './spectral';
