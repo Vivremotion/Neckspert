@@ -173,7 +173,7 @@ describe('encodeWav', () => {
 describe('forme run (shapeRun)', () => {
 	it('plays the shape at every position from fromFret up, one chord per 2 beats', () => {
 		// frets are per string 6..1, -1 = muted: [x,x,5,7,7,x] = A-shape barre on D,G,B
-		const plan = planTake('forme', { shape: { frets: [-1, -1, 5, 7, 7, -1], fromFret: 1 } });
+		const plan = planTake('forme', { shape: { frets: [-1, -1, 5, 7, 7, -1] } });
 		expect(plan.events.length).toBeGreaterThan(0);
 		plan.events.forEach((e, i) => {
 			expect(e.beat).toBe(i * 2);
@@ -185,13 +185,13 @@ describe('forme run (shapeRun)', () => {
 			expect(frets[2] - frets[0]).toBe(2);
 		});
 		for (const e of plan.events) for (const m of e.voicing.midi) expect(m).toBeLessThanOrEqual(84); // NOTE_HI
-		expect(plan.cues[0].text).toBe('case 1');
+		expect(plan.cues[0].text).toBe('case 5'); // the barre: lowest played fret
 	});
 
 	it('supports non-adjacent strings and muted strings', () => {
 		// open D + fretted A and high e (strings 4, 5... no: 4=D, 5=A, 1=e): [x,x,x,0,3,x] wait frets low->high = string6..1
 		// strings 4(D),2(B),1(e): frets array index: string6,5,4,3,2,1 -> [ -1,-1,0,-1,3,2 ]
-		const plan = planTake('forme', { shape: { frets: [-1, -1, 0, -1, 3, 2], fromFret: 0 } });
+		const plan = planTake('forme', { shape: { frets: [-1, -1, 0, -1, 3, 2] } });
 		const first = plan.events[0].voicing;
 		// played strings D(4), B(2), e(1): open 50, 59, 64 + frets 0,3,2 -> 50, 62, 66
 		expect(first.midi).toEqual([50, 62, 66]);
@@ -201,10 +201,10 @@ describe('forme run (shapeRun)', () => {
 	});
 
 	it('stops at MAX_FRET or the note range, whichever comes first', () => {
-		const low = planTake('forme', { shape: { frets: [-1, -1, 0, 0, 0, -1], fromFret: 1 } });
-		expect(low.events.length).toBe(15); // positions 1..15 (MAX_FRET)
-		const high = planTake('forme', { shape: { frets: [-1, -1, 12, 14, 14, -1], fromFret: 1 } });
-		expect(high.events.length).toBe(12); // cut by midi > 84 (B string 59+14+p > 84 at p=12)
+		const low = planTake('forme', { shape: { frets: [-1, -1, 0, 0, 0, -1] } });
+		expect(low.events.length).toBe(16); // positions 0..15 (MAX_FRET)
+		const high = planTake('forme', { shape: { frets: [-1, -1, 12, 14, 14, -1] } });
+		expect(high.events.length).toBe(4); // from=12 (the barre), MAX_FRET 15 -> positions 12..15
 	});
 
 	it('keys the run by shape and fromFret', () => {

@@ -14,6 +14,7 @@
 		STYLES,
 		corpusEvents,
 		encodeWav,
+		shapeStartFret,
 		planTake,
 		subjectKey,
 		takeKey,
@@ -108,7 +109,6 @@
 	 * Entered as played at the starting fret, then moved up the neck.
 	 */
 	let shapeFrets = $state<number[]>([-1, -1, 5, 7, 7, -1]);
-	let shapeFromFret = $state(1);
 
 	type Phase = 'idle' | 'recording' | 'review' | 'saving';
 	let phase = $state<Phase>('idle');
@@ -122,7 +122,7 @@
 	let stopTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const triad = $derived<Triad>(PROTOCOL_TRIADS[triadIndex]);
-	const shape = $derived<ShapeSubject>({ frets: shapeFrets, fromFret: shapeFromFret });
+	const shape = $derived<ShapeSubject>({ frets: shapeFrets });
 	/**
 	 * The style the take is filed under: the `noter` matrix always plays `seule` — and a chord
 	 * script never does, even if the shared state still carries `seule` from a noter cell.
@@ -506,14 +506,13 @@
 							<input type="number" min="-1" max="15" bind:value={shapeFrets[6 - n]} />
 						</label>
 					{/each}
-					<label>
-						<span>Case de départ</span>
-						<input type="number" min="0" max="15" bind:value={shapeFromFret} />
-					</label>
 				</fieldset>
 				<p class="meta">
-					Un accord toutes les 2 mesures (1,5 s à 80 BPM), de la case de départ jusqu'en haut du
-					manche. Cues : « case N » à chaque accord. ({subjectKey('forme', { shape })})
+					Un accord toutes les 2 mesures (1,5 s à 80 BPM), du barré (case la plus basse jouée : {shapeStartFret(
+						shape
+					)}) jusqu'en haut du manche. Cues : « case N » à chaque accord. ({subjectKey('forme', {
+						shape
+					})})
 				</p>
 			{:else}
 				<label class="row">

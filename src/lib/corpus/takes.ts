@@ -50,9 +50,20 @@ export const MATRIX_FRETS = 16;
  * any strings (adjacent or not), any count, shapes unknown to the protocol included.
  */
 export interface ShapeSubject {
-	/** Base frets, low string to high (string 6 … 1); -1 = muted. Entered as played at `fromFret`. */
+	/**
+	 * Base frets per string, low to high (string 6 … 1); -1 = muted, 0 = open. Entered **as played at
+	 * the starting position**: the run starts at the lowest played fret (the barre) and moves up.
+	 */
 	frets: number[];
+	/** Starting position; derived from the shape when absent (the lowest played fret). */
 	fromFret?: number;
+}
+
+/** The position a shape run starts at: the given `fromFret`, or the shape's lowest played fret. */
+export function shapeStartFret(shape: ShapeSubject): number {
+	if (shape.fromFret !== undefined) return shape.fromFret;
+	const played = shape.frets.filter((f) => f >= 0);
+	return Math.min(...played);
 }
 
 /** What a script plays: a triad ('ancrer', 'relier'), one string ('noter'), or a shape ('forme'). */
@@ -160,7 +171,7 @@ function noteMatrix(string: StringNumber): Plan {
  * shape, not the label).
  */
 function shapeRun(shape: ShapeSubject): Plan {
-	const from = shape.fromFret ?? 1;
+	const from = shapeStartFret(shape);
 	// frets[i] is string 6-i (low to high); -1 = muted. Played strings, low to high:
 	const played = shape.frets
 		.map((f, i) => ({ fret: f, string: (6 - i) as StringNumber }))
@@ -234,7 +245,7 @@ export function subjectKey(script: Script, subject: Subject): string {
 	if (script === 'forme') {
 		const shape = requireShape(subject);
 		const frets = shape.frets.map((f) => (f < 0 ? 'x' : String(f))).join('');
-		return `forme_${frets}@${shape.fromFret ?? 1}`;
+		return `forme_${frets}@${shapeStartFret(shape)}`;
 	}
 	if (script === 'noter') {
 		const labels: Record<StringNumber, string> = { 6: 'E', 5: 'A', 4: 'D', 3: 'G', 2: 'B', 1: 'e' };
