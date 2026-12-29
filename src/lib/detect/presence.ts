@@ -10,6 +10,7 @@ import {
 	midiToHz,
 	partialHz
 } from './pitch';
+import { parabolicPeakBin } from './spectral';
 
 /**
  * Note presence from a peak-held spectrum, the way MIDI Guitar 3's recognizer works (reverse
@@ -205,6 +206,22 @@ export function notePresences(
 	const minPower = maxPower * Math.pow(10, -opts.peakRangeDb / 10);
 	const explained = new Uint8Array(bins);
 	const present = new Set<number>();
+	/** Relaxation pass (test only): accept a note with no accepted local max when its harmonic
+	 * sum is well above the floor AND its fundamental window's max bin still shows local prominence
+	 * and the parabolic peak assigns it to this note (a semitone-neighbour skirt stays rejected). */
+	const relaxedGateDb = opts.gateDb + 6;
+	for (let midi = opts.noteLo; midi <= opts.noteHi; midi++) {
+		if (present.has(midi)) continue;
+		const sum = sums.get(midi) ?? 0;
+		if (10 * Math.log10(sum + 1e-20) - floorDb < relaxedGateDb) continue;
+		const center = midiToHz(midi) / binHz;
+		const lo = Math.max(1, Math.floor(center - opts.widthBins));
+		const hi = Math.min(bins - 1, Math.ceil(center + opts.widthBins));
+		let maxBin = lo;
+		for (let k = lo; k <= hi; k++) if (pooled[k] > pooled[maxBin]) maxBin = k;
+		if (Math.round(hzToMidi(parabolicPeakBin(pooled, maxBin) * binHz)) !== midi) continue;
+		if (localContrastDb(pooled, maxBin) >= opts.fundamentalGateDb / 2) present.add(midi);
+	}
 	for (const peak of peaks) {
 		// Peaks ascend by frequency, not power: a weak peak is skipped, scanning continues.
 		if (peak.power < minPower) continue;
