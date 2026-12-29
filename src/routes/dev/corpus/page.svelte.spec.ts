@@ -136,7 +136,7 @@ describe('/dev/corpus page', () => {
 		cleanup();
 	});
 
-	it('offers the three scripts and refuses to record while the guitar is unnamed', async () => {
+	it('offers the four scripts and refuses to record while the guitar is unnamed', async () => {
 		render(
 			TestHarness,
 			// The factory is the page's recorder seam: the fake replaces the real CorpusRecorder.
@@ -151,7 +151,7 @@ describe('/dev/corpus page', () => {
 		const options = [...screen.getByLabelText('Script').querySelectorAll('option')].map(
 			(o) => o.value
 		);
-		expect(options).toEqual(['relier', 'ancrer', 'noter']);
+		expect(options).toEqual(['relier', 'ancrer', 'noter', 'forme']);
 		const record = screen.getByRole('button', { name: 'Enregistrer' }) as HTMLButtonElement;
 		expect(record.disabled).toBe(true);
 		await fireEvent.input(screen.getByLabelText('Guitare'), { target: { value: '—' } });

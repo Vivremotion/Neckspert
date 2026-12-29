@@ -17,6 +17,7 @@
 		planTake,
 		subjectKey,
 		takeKey,
+		type ShapeSubject,
 		type CorpusEvent,
 		type InputKind,
 		type LoneVoicing,
@@ -65,7 +66,7 @@
 	const TAIL_BEATS = BEATS_PER_BAR;
 	const RELEASE_MS = 600;
 
-	const TRIAD_SCRIPTS = SCRIPTS.filter((s) => s !== 'noter');
+	const TRIAD_SCRIPTS = SCRIPTS.filter((s) => s !== 'noter' && s !== 'forme');
 	const STRINGS: readonly StringNumber[] = [1, 2, 3, 4, 5, 6];
 	/** The styles of the chord scripts; `seule` is reserved for the `noter` matrix. */
 	const CHORD_STYLES = STYLES.filter((st) => st !== 'seule');
@@ -103,6 +104,9 @@
 	let triadIndex = $state(0);
 	let stringNumber = $state<StringNumber>(1);
 	let style = $state<Style>('plaque');
+	/** The `forme` run's shape: base frets on the G, B, E strings, and the fret it starts at. */
+	let shapeFrets = $state<[number, number, number]>([5, 7, 7]);
+	let shapeFromFret = $state(1);
 
 	type Phase = 'idle' | 'recording' | 'review' | 'saving';
 	let phase = $state<Phase>('idle');
@@ -116,12 +120,19 @@
 	let stopTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const triad = $derived<Triad>(PROTOCOL_TRIADS[triadIndex]);
+	const shape = $derived<ShapeSubject>({ frets: shapeFrets, fromFret: shapeFromFret });
 	/**
 	 * The style the take is filed under: the `noter` matrix always plays `seule` — and a chord
 	 * script never does, even if the shared state still carries `seule` from a noter cell.
 	 */
 	const takeStyle = $derived<Style>(
-		script === 'noter' ? 'seule' : style === 'seule' ? 'plaque' : style
+		script === 'noter'
+			? 'seule'
+			: script === 'forme'
+				? 'plaque'
+				: style === 'seule'
+					? 'plaque'
+					: style
 	);
 	/** Free text, mandatory: never empty, the « — » placeholder, nor a comma (a CSV field). */
 	const guitarValid = $derived(
@@ -166,7 +177,9 @@
 	}
 
 	function subjectOf(s: Script): string {
-		return s === 'noter' ? subjectKey(s, { string: stringNumber }) : triadKey(triad);
+		if (s === 'noter') return subjectKey(s, { string: stringNumber });
+		if (s === 'forme') return subjectKey(s, { shape });
+		return triadKey(triad);
 	}
 
 	async function refreshDevices() {
@@ -237,6 +250,7 @@
 	 */
 	function onScriptChange() {
 		if (script !== 'noter' && style === 'seule') style = 'plaque';
+		if (script === 'forme') style = 'plaque';
 	}
 
 	function stamp(date: Date): string {
@@ -251,7 +265,9 @@
 			plan =
 				script === 'noter'
 					? planTake(script, { string: stringNumber })
-					: planTake(script, { triad });
+					: script === 'forme'
+						? planTake(script, { shape })
+						: planTake(script, { triad });
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 			return;
@@ -294,7 +310,8 @@
 				recordedAt: recordedAt.toISOString(),
 				script,
 				style: takeStyle,
-				triad: script === 'noter' ? null : triadName(triad),
+				triad: script === 'noter' || script === 'forme' ? null : triadName(triad),
+				shape: script === 'forme' ? $state.snapshot(shape) : null,
 				grid: null,
 				input: {
 					kind: inputKind,
@@ -478,6 +495,24 @@
 						{/each}
 					</select>
 				</label>
+			{:else if script === 'forme'}
+				<fieldset class="row">
+					<legend>Forme (cases G, B, E)</legend>
+					{#each [0, 1, 2] as i (i)}
+						<label>
+							<span>{['G', 'B', 'E'][i]}</span>
+							<input type="number" min="0" max="15" bind:value={shapeFrets[i]} />
+						</label>
+					{/each}
+					<label>
+						<span>Case de départ</span>
+						<input type="number" min="0" max="15" bind:value={shapeFromFret} />
+					</label>
+				</fieldset>
+				<p class="meta">
+					Un accord toutes les 2 mesures (1,5 s à 80 BPM), de la case de départ jusqu'en haut du
+					manche. Cues : « case N » à chaque accord. ({subjectKey('forme', { shape })})
+				</p>
 			{:else}
 				<label class="row">
 					<span>Triade</span>
@@ -488,7 +523,7 @@
 					</select>
 				</label>
 			{/if}
-			{#if script !== 'noter'}
+			{#if script !== 'noter' && script !== 'forme'}
 				<label class="row">
 					<span>Jeu</span>
 					<select bind:value={style}>
@@ -498,7 +533,11 @@
 					</select>
 				</label>
 			{:else}
-				<p class="meta">Jeu : {STYLE_LABEL.seule} (réservé à la matrice de notes).</p>
+				<p class="meta">
+					Jeu : {script === 'forme' ? STYLE_LABEL.plaque : STYLE_LABEL.seule}{script === 'forme'
+						? ' (run de forme)'
+						: ' (réservé à la matrice de notes)'}.
+				</p>
 			{/if}
 			<button type="button" class="primary" onclick={record} disabled={!opened || !guitarValid}>
 				Enregistrer
