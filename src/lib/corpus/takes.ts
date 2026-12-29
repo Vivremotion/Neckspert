@@ -52,6 +52,8 @@ export const MATRIX_FRETS = 16;
 export interface ShapeSubject {
 	frets: [number, number, number];
 	fromFret?: number;
+	/** The three adjacent strings the shape is played on, low to high (default G, B, E = 3, 2, 1). */
+	strings?: [StringNumber, StringNumber, StringNumber];
 }
 
 /** What a script plays: a triad ('ancrer', 'relier'), one string ('noter'), or a shape ('forme'). */
@@ -161,11 +163,12 @@ function noteMatrix(string: StringNumber): Plan {
 function shapeRun(shape: ShapeSubject): Plan {
 	const from = shape.fromFret ?? 1;
 	const base = shape.frets;
+	const strings = shape.strings ?? [3, 2, 1];
 	const events: PlannedEvent[] = [];
 	const cues: Cue[] = [];
 	for (let p = 0; from + p <= MAX_FRET; p++) {
 		const frets = base.map((f) => f + p) as [number, number, number];
-		const midi = frets.map((f, i) => GBE_OPEN_MIDI[GBE_STRINGS[i]] + f) as [number, number, number];
+		const midi = frets.map((f, i) => STANDARD_TUNING[strings[i]] + f) as [number, number, number];
 		if (midi.some((m) => m > 84)) break; // NOTE_HI of the judge's range
 		const rootPc = midi[0] % 12;
 		const third = (midi[1] - midi[0] + 12) % 12;
@@ -176,7 +179,7 @@ function shapeRun(shape: ShapeSubject): Plan {
 		events.push({
 			beat: p * 2,
 			kind: 'chord',
-			voicing: { triad, rootString: 'G', frets, midi },
+			voicing: { triad, rootString: strings[0], frets, midi },
 			previous: null,
 			ringing: 'none'
 		});
@@ -222,7 +225,8 @@ export function takeKey(script: Script, subject: string, style: Style, input: In
 export function subjectKey(script: Script, subject: Subject): string {
 	if (script === 'forme') {
 		const shape = requireShape(subject);
-		return `forme_${shape.frets.join('-')}@${shape.fromFret ?? 1}`;
+		const strings = shape.strings ?? [3, 2, 1];
+		return `forme_${shape.frets.join('-')}@${shape.fromFret ?? 1}s${strings.join('')}`;
 	}
 	if (script === 'noter') {
 		const labels: Record<StringNumber, string> = { 6: 'E', 5: 'A', 4: 'D', 3: 'G', 2: 'B', 1: 'e' };

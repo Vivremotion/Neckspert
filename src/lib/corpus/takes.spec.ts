@@ -201,7 +201,22 @@ describe('forme run (shapeRun)', () => {
 		expect(high.events.length).toBeLessThanOrEqual(9);
 	});
 
+	it('plays the shape on any group of three adjacent strings', () => {
+		// D,G,B = strings 4,3,2 (open 50,55,59); shape [0,2,2] as played at fromFret 3 -> midi 50,57,61
+		const plan = planTake('forme', {
+			shape: { frets: [0, 2, 2], fromFret: 3, strings: [4, 3, 2] }
+		});
+		const first = plan.events[0].voicing;
+		expect(first.midi).toEqual([50, 57, 61]);
+		expect(first.rootString).toBe(4);
+		expect(
+			subjectKey('forme', { shape: { frets: [0, 2, 2], fromFret: 3, strings: [4, 3, 2] } })
+		).toBe('forme_0-2-2@3s432');
+	});
+
 	it('keys the run by shape and fromFret', () => {
-		expect(subjectKey('forme', { shape: { frets: [5, 7, 7], fromFret: 1 } })).toBe('forme_5-7-7@1');
+		expect(subjectKey('forme', { shape: { frets: [5, 7, 7], fromFret: 1 } })).toBe(
+			'forme_5-7-7@1s321'
+		);
 	});
 });

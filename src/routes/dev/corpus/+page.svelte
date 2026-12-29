@@ -36,7 +36,6 @@
 		triadKey,
 		triadName,
 		voicingLabel,
-		type GbeString,
 		type Triad,
 		type Voicing
 	} from '$lib/corpus/triads';
@@ -107,6 +106,14 @@
 	/** The `forme` run's shape: base frets on the G, B, E strings, and the fret it starts at. */
 	let shapeFrets = $state<[number, number, number]>([5, 7, 7]);
 	let shapeFromFret = $state(1);
+	/** The three adjacent strings of the `forme` shape, low to high. */
+	let shapeStrings = $state<[StringNumber, StringNumber, StringNumber]>([3, 2, 1]);
+	const STRING_GROUPS: readonly [StringNumber, StringNumber, StringNumber][] = [
+		[6, 5, 4],
+		[5, 4, 3],
+		[4, 3, 2],
+		[3, 2, 1]
+	];
 
 	type Phase = 'idle' | 'recording' | 'review' | 'saving';
 	let phase = $state<Phase>('idle');
@@ -120,7 +127,11 @@
 	let stopTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const triad = $derived<Triad>(PROTOCOL_TRIADS[triadIndex]);
-	const shape = $derived<ShapeSubject>({ frets: shapeFrets, fromFret: shapeFromFret });
+	const shape = $derived<ShapeSubject>({
+		frets: shapeFrets,
+		fromFret: shapeFromFret,
+		strings: shapeStrings
+	});
 	/**
 	 * The style the take is filed under: the `noter` matrix always plays `seule` — and a chord
 	 * script never does, even if the shared state still carries `seule` from a noter cell.
@@ -497,10 +508,28 @@
 				</label>
 			{:else if script === 'forme'}
 				<fieldset class="row">
-					<legend>Forme (cases G, B, E)</legend>
+					<legend>Forme</legend>
+					<label>
+						<span>3 cordes</span>
+						<select
+							value={shapeStrings.join(',')}
+							onchange={(e) => {
+								const v = (e.currentTarget as HTMLSelectElement).value.split(',').map(Number) as [
+									StringNumber,
+									StringNumber,
+									StringNumber
+								];
+								shapeStrings = v;
+							}}
+						>
+							{#each STRING_GROUPS as g (g.join(','))}
+								<option value={g.join(',')}>{g.map((n) => `corde ${n}`).join(' · ')}</option>
+							{/each}
+						</select>
+					</label>
 					{#each [0, 1, 2] as i (i)}
 						<label>
-							<span>{['G', 'B', 'E'][i]}</span>
+							<span>case corde {shapeStrings[i]}</span>
 							<input type="number" min="0" max="15" bind:value={shapeFrets[i]} />
 						</label>
 					{/each}
@@ -642,7 +671,7 @@
 							<input type="checkbox" checked={event.ok} onchange={() => toggle(event)} />
 							{event.kind === 'root'
 								? `${event.voicing.root} seule (${event.note ? noteName(event.note.midi) : '—'})`
-								: `${event.voicing.chord} · fondamentale sur ${stringLabel(event.voicing.rootString as GbeString)}`}
+								: `${event.voicing.chord} · fondamentale sur ${stringLabel(event.voicing.rootString)}`}
 							{#if event.voicing.frets.length === 3}
 								— sol {event.voicing.frets[0]} · si {event.voicing.frets[1]} · mi
 								{event.voicing.frets[2]}

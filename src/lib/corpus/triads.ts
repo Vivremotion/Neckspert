@@ -4,6 +4,8 @@
 
 export type Quality = 'major' | 'minor';
 export type GbeString = 'G' | 'B' | 'E';
+/** Any string, by number (1 = high e … 6 = low E); GBE names still work. */
+export type AnyString = GbeString | 1 | 2 | 3 | 4 | 5 | 6;
 
 export interface Triad {
 	/** Spelled root: 'D', 'F#', 'Eb'. */
@@ -11,11 +13,11 @@ export interface Triad {
 	quality: Quality;
 }
 
-/** A close voicing, one note per string, low to high: G, B, E. */
+/** A close voicing, one note per string, low to high. */
 export interface Voicing {
 	triad: Triad;
-	/** The string carrying the root names the inversion. */
-	rootString: GbeString;
+	/** The string carrying the root names the inversion: a G/B/E name, or a string number (1 = high e). */
+	rootString: AnyString;
 	frets: [number, number, number];
 	midi: [number, number, number];
 }
@@ -99,9 +101,19 @@ export function noteName(midi: number): string {
 	return `${NOTE_NAMES[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`;
 }
 
-const STRING_FR: Record<GbeString, string> = { G: 'sol', B: 'si', E: 'mi' };
+const STRING_FR: Record<string, string> = {
+	G: 'sol',
+	B: 'si',
+	E: 'mi',
+	'1': 'mi',
+	'2': 'si',
+	'3': 'sol',
+	'4': 'ré',
+	'5': 'la',
+	'6': 'mi'
+};
 
-export function stringLabel(string: GbeString): string {
+export function stringLabel(string: AnyString): string {
 	return STRING_FR[string];
 }
 
@@ -155,8 +167,11 @@ export function meanFret(voicing: Voicing): number {
 	return (voicing.frets[0] + voicing.frets[1] + voicing.frets[2]) / 3;
 }
 
-/** The root note of the voicing, on its string. */
-export function rootNote(voicing: Voicing): { string: GbeString; fret: number; midi: number } {
-	const i = GBE_STRINGS.indexOf(voicing.rootString);
+/** The root note of the voicing, on its string (the lowest string of the shape). */
+export function rootNote(voicing: Voicing): { string: AnyString; fret: number; midi: number } {
+	const i =
+		typeof voicing.rootString === 'number'
+			? 3 - voicing.rootString
+			: GBE_STRINGS.indexOf(voicing.rootString as GbeString);
 	return { string: voicing.rootString, fret: voicing.frets[i], midi: voicing.midi[i] };
 }
