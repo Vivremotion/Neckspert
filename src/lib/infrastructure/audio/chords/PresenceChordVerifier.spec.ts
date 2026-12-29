@@ -87,3 +87,37 @@ describe('PresenceChordVerifier', () => {
 		expect(Object.keys(withScores!.variants[0].scores)).toContain('2,3,2');
 	});
 });
+
+describe('PresenceChordVerifier window pooling', () => {
+	it('does not read the previous chord into the next window', () => {
+		// D then A, the first damped when the second is struck: at A's first reading, the pooled
+		// presence must be A's, not D's.
+		const rate = 48000;
+		const a = synthChordSignal(D_232, rate, { durationS: 3.6, attackS: 1.0 });
+		const b = synthChordSignal([57, 61, 64], rate, { durationS: 3.6, attackS: 2.0 });
+		const damped = Math.floor(2.0 * rate);
+		const signal = b.map((v, i) => v + (i < damped ? a[i] : 0));
+		const source = new FakeFrameSource(rate, signal);
+		const attacks = new FakeAttackDetector();
+		const verifier = new PresenceChordVerifier(source, attacks);
+		const reports: ChordReport[] = [];
+		verifier.onReport((r) => reports.push(r));
+		verifier.expect({
+			opensAt: 0.9,
+			expected: ['2,3,2'],
+			candidates: dCandidates(),
+			style: 'strummed'
+		});
+		source.playUntil(1.0 + ATTACK_NOTICE_S);
+		attacks.emit({ time: 1.003, strength: 1 });
+		source.playUntil(2.0 + ATTACK_NOTICE_S);
+		attacks.emit({ time: 2.003, strength: 1 });
+		source.playUntil();
+		const aReadings = reports.filter((r) => r.time === 1.003 && r.windowMs <= 400);
+		const bFirst = reports.find((r) => r.time === 2.003 && r.windowMs === 250);
+		// A's early readings decide D; B's first reading must decide an A candidate, not D's.
+		expect(aReadings.some((r) => r.decided === '2,3,2')).toBe(true);
+		expect(bFirst).toBeDefined();
+		expect(bFirst!.decided).not.toBe('2,3,2');
+	});
+});
