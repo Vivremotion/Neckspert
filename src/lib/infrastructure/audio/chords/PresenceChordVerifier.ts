@@ -82,6 +82,8 @@ export class PresenceChordVerifier implements ChordVerifierPort {
 	expect(expectation: ChordExpectation | null): void {
 		this.flushWindows();
 		this.expectation = expectation;
+		// A new round pools from its first attack, not from the previous chord's ringing tail.
+		this.matcher.reset();
 		// Per-round detection settings (the exercise's `detection` field) override the defaults.
 		this.matcher = this.newMatcher({
 			...this.baseMatcherParams,
@@ -128,6 +130,9 @@ export class PresenceChordVerifier implements ChordVerifierPort {
 	private onAttack(attack: number, strength: number): void {
 		if (!this.expectation || attack < this.expectation.opensAt) return;
 		this.closeBefore(attack, strength);
+		// The new window pools presence from its own attack only: the previous chord's ringing
+		// tail must not leak into its first readings (it read as the wrong chord, played early).
+		this.matcher.reset();
 		this.windows.push({ attack, nextMs: FIRST_READING_MS, decided: undefined, sameCount: 0 });
 	}
 
