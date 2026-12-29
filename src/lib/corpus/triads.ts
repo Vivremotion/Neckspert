@@ -18,8 +18,12 @@ export interface Voicing {
 	triad: Triad;
 	/** The string carrying the root names the inversion: a G/B/E name, or a string number (1 = high e). */
 	rootString: AnyString;
-	frets: [number, number, number];
-	midi: [number, number, number];
+	/** Frets of the played strings, low to high; parallel to `midi`. */
+	frets: number[];
+	/** Midi of the played strings, low to high; parallel to `frets`. */
+	midi: number[];
+	/** The played strings (low to high), when not the G/B/E default. */
+	strings?: (1 | 2 | 3 | 4 | 5 | 6)[];
 }
 
 export const GBE_STRINGS: readonly GbeString[] = ['G', 'B', 'E'];
@@ -164,7 +168,7 @@ export function voicingsOf(triad: Triad): Voicing[] {
 }
 
 export function meanFret(voicing: Voicing): number {
-	return (voicing.frets[0] + voicing.frets[1] + voicing.frets[2]) / 3;
+	return voicing.frets.reduce((a, f) => a + f, 0) / voicing.frets.length;
 }
 
 /** The root note of the voicing, on its string (the lowest string of the shape). */

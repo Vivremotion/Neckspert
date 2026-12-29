@@ -103,17 +103,12 @@
 	let triadIndex = $state(0);
 	let stringNumber = $state<StringNumber>(1);
 	let style = $state<Style>('plaque');
-	/** The `forme` run's shape: base frets on the G, B, E strings, and the fret it starts at. */
-	let shapeFrets = $state<[number, number, number]>([5, 7, 7]);
+	/**
+	 * The `forme` run's shape: base frets per string, low to high (string 6 … 1); -1 = muted.
+	 * Entered as played at the starting fret, then moved up the neck.
+	 */
+	let shapeFrets = $state<number[]>([-1, -1, 5, 7, 7, -1]);
 	let shapeFromFret = $state(1);
-	/** The three adjacent strings of the `forme` shape, low to high. */
-	let shapeStrings = $state<[StringNumber, StringNumber, StringNumber]>([3, 2, 1]);
-	const STRING_GROUPS: readonly [StringNumber, StringNumber, StringNumber][] = [
-		[6, 5, 4],
-		[5, 4, 3],
-		[4, 3, 2],
-		[3, 2, 1]
-	];
 
 	type Phase = 'idle' | 'recording' | 'review' | 'saving';
 	let phase = $state<Phase>('idle');
@@ -127,11 +122,7 @@
 	let stopTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const triad = $derived<Triad>(PROTOCOL_TRIADS[triadIndex]);
-	const shape = $derived<ShapeSubject>({
-		frets: shapeFrets,
-		fromFret: shapeFromFret,
-		strings: shapeStrings
-	});
+	const shape = $derived<ShapeSubject>({ frets: shapeFrets, fromFret: shapeFromFret });
 	/**
 	 * The style the take is filed under: the `noter` matrix always plays `seule` — and a chord
 	 * script never does, even if the shared state still carries `seule` from a noter cell.
@@ -508,29 +499,11 @@
 				</label>
 			{:else if script === 'forme'}
 				<fieldset class="row">
-					<legend>Forme</legend>
-					<label>
-						<span>3 cordes</span>
-						<select
-							value={shapeStrings.join(',')}
-							onchange={(e) => {
-								const v = (e.currentTarget as HTMLSelectElement).value.split(',').map(Number) as [
-									StringNumber,
-									StringNumber,
-									StringNumber
-								];
-								shapeStrings = v;
-							}}
-						>
-							{#each STRING_GROUPS as g (g.join(','))}
-								<option value={g.join(',')}>{g.map((n) => `corde ${n}`).join(' · ')}</option>
-							{/each}
-						</select>
-					</label>
-					{#each [0, 1, 2] as i (i)}
+					<legend>Forme (cases par corde, grave → aigu ; -1 = muette)</legend>
+					{#each [6, 5, 4, 3, 2, 1] as n (n)}
 						<label>
-							<span>case corde {shapeStrings[i]}</span>
-							<input type="number" min="0" max="15" bind:value={shapeFrets[i]} />
+							<span>corde {n}</span>
+							<input type="number" min="-1" max="15" bind:value={shapeFrets[6 - n]} />
 						</label>
 					{/each}
 					<label>

@@ -172,51 +172,44 @@ describe('encodeWav', () => {
 
 describe('forme run (shapeRun)', () => {
 	it('plays the shape at every position from fromFret up, one chord per 2 beats', () => {
-		const plan = planTake('forme', { shape: { frets: [5, 7, 7], fromFret: 1 } });
-		// positions 1..? with base 5,7,7: max fret 15 -> p up to 8, but midi cap 84 cuts earlier
+		// frets are per string 6..1, -1 = muted: [x,x,5,7,7,x] = A-shape barre on D,G,B
+		const plan = planTake('forme', { shape: { frets: [-1, -1, 5, 7, 7, -1], fromFret: 1 } });
 		expect(plan.events.length).toBeGreaterThan(0);
 		plan.events.forEach((e, i) => {
 			expect(e.beat).toBe(i * 2);
 			expect(e.kind).toBe('chord');
 			expect(e.ringing).toBe('none');
-			const frets = e.voicing.frets as [number, number, number];
-			expect(frets[0] - 5).toBe(i + 1 - 1 + 0); // fromFret + p
+			const frets = e.voicing.frets;
+			expect(frets[0]).toBe(5 + i); // base fret at fromFret, moved up
 			expect(frets[1] - frets[0]).toBe(2);
 			expect(frets[2] - frets[0]).toBe(2);
 		});
-		// midi = open + fret, capped at the judge's NOTE_HI = 84
-		for (const e of plan.events) {
-			for (const m of e.voicing.midi as [number, number, number]) expect(m).toBeLessThanOrEqual(84);
-		}
-		// cues name each position
+		for (const e of plan.events) for (const m of e.voicing.midi) expect(m).toBeLessThanOrEqual(84); // NOTE_HI
 		expect(plan.cues[0].text).toBe('case 1');
 	});
 
-	it('stops at MAX_FRET or the note range, whichever comes first', () => {
-		const low = planTake('forme', { shape: { frets: [0, 0, 0], fromFret: 1 } });
-		// open G,B,E = 55,59,64; +p until any midi > 84: E 64+p > 84 -> p > 20, but MAX_FRET 15 caps at p=14
-		expect(low.events.length).toBe(15); // positions 1..15
-		const high = planTake('forme', { shape: { frets: [12, 14, 14], fromFret: 1 } });
-		// G 55+13=68, B 59+15=74, E 64+15=79 at p=2... all <= 84 until p where 64+12+p>84 -> p>8
-		expect(high.events.length).toBeLessThanOrEqual(9);
+	it('supports non-adjacent strings and muted strings', () => {
+		// open D + fretted A and high e (strings 4, 5... no: 4=D, 5=A, 1=e): [x,x,x,0,3,x] wait frets low->high = string6..1
+		// strings 4(D),2(B),1(e): frets array index: string6,5,4,3,2,1 -> [ -1,-1,0,-1,3,2 ]
+		const plan = planTake('forme', { shape: { frets: [-1, -1, 0, -1, 3, 2], fromFret: 0 } });
+		const first = plan.events[0].voicing;
+		// played strings D(4), B(2), e(1): open 50, 59, 64 + frets 0,3,2 -> 50, 62, 66
+		expect(first.midi).toEqual([50, 62, 66]);
+		expect((first as { strings?: number[] }).strings).toEqual([4, 2, 1]);
+		// an open string is barred along with the rest: the run goes up to MAX_FRET
+		expect(plan.events.length).toBe(16);
 	});
 
-	it('plays the shape on any group of three adjacent strings', () => {
-		// D,G,B = strings 4,3,2 (open 50,55,59); shape [0,2,2] as played at fromFret 3 -> midi 50,57,61
-		const plan = planTake('forme', {
-			shape: { frets: [0, 2, 2], fromFret: 3, strings: [4, 3, 2] }
-		});
-		const first = plan.events[0].voicing;
-		expect(first.midi).toEqual([50, 57, 61]);
-		expect(first.rootString).toBe(4);
-		expect(
-			subjectKey('forme', { shape: { frets: [0, 2, 2], fromFret: 3, strings: [4, 3, 2] } })
-		).toBe('forme_0-2-2@3s432');
+	it('stops at MAX_FRET or the note range, whichever comes first', () => {
+		const low = planTake('forme', { shape: { frets: [-1, -1, 0, 0, 0, -1], fromFret: 1 } });
+		expect(low.events.length).toBe(15); // positions 1..15 (MAX_FRET)
+		const high = planTake('forme', { shape: { frets: [-1, -1, 12, 14, 14, -1], fromFret: 1 } });
+		expect(high.events.length).toBe(12); // cut by midi > 84 (B string 59+14+p > 84 at p=12)
 	});
 
 	it('keys the run by shape and fromFret', () => {
-		expect(subjectKey('forme', { shape: { frets: [5, 7, 7], fromFret: 1 } })).toBe(
-			'forme_5-7-7@1s321'
+		expect(subjectKey('forme', { shape: { frets: [-1, -1, 5, 7, 7, -1], fromFret: 1 } })).toBe(
+			'forme_xx577x@1'
 		);
 	});
 });

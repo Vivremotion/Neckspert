@@ -45,15 +45,14 @@ export const COUNT_IN_BEATS = 4;
 export const MATRIX_FRETS = 16;
 
 /**
- * A movable chord shape on the G, B, E strings, as base frets (0 = open). The `forme` run plays it
- * at every position from `fromFret` up the neck, one chord per 2 beats — shapes unknown to the
- * protocol included.
+ * A movable chord shape, as base frets per string, low to high (`-1` = muted string, `0` = open).
+ * The `forme` run plays it at every position from `fromFret` up the neck, one chord per 2 beats —
+ * any strings (adjacent or not), any count, shapes unknown to the protocol included.
  */
 export interface ShapeSubject {
-	frets: [number, number, number];
+	/** Base frets, low string to high (string 6 … 1); -1 = muted. Entered as played at `fromFret`. */
+	frets: number[];
 	fromFret?: number;
-	/** The three adjacent strings the shape is played on, low to high (default G, B, E = 3, 2, 1). */
-	strings?: [StringNumber, StringNumber, StringNumber];
 }
 
 /** What a script plays: a triad ('ancrer', 'relier'), one string ('noter'), or a shape ('forme'). */
@@ -119,7 +118,7 @@ function requireTriad(subject: Subject): Triad {
 }
 
 function requireShape(subject: Subject): ShapeSubject {
-	if (!subject.shape) throw new Error('The forme script needs a shape (frets on G, B, E)');
+	if (!subject.shape) throw new Error('The forme script needs a shape (frets per string)');
 	return subject.shape;
 }
 
@@ -162,15 +161,18 @@ function noteMatrix(string: StringNumber): Plan {
  */
 function shapeRun(shape: ShapeSubject): Plan {
 	const from = shape.fromFret ?? 1;
-	const base = shape.frets;
-	const strings = shape.strings ?? [3, 2, 1];
+	// frets[i] is string 6-i (low to high); -1 = muted. Played strings, low to high:
+	const played = shape.frets
+		.map((f, i) => ({ fret: f, string: (6 - i) as StringNumber }))
+		.filter((x) => x.fret >= 0);
+	if (played.length < 2) throw new Error('The forme shape needs at least two played strings');
 	const events: PlannedEvent[] = [];
 	const cues: Cue[] = [];
 	for (let p = 0; from + p <= MAX_FRET; p++) {
-		const frets = base.map((f) => f + p) as [number, number, number];
-		const midi = frets.map((f, i) => STANDARD_TUNING[strings[i]] + f) as [number, number, number];
+		// Every played fret moves up by p (an open string becomes barred at p).
+		const frets = played.map((x) => x.fret + p);
+		const midi = played.map((x, i) => STANDARD_TUNING[x.string] + frets[i]);
 		if (midi.some((m) => m > 84)) break; // NOTE_HI of the judge's range
-		const rootPc = midi[0] % 12;
 		const third = (midi[1] - midi[0] + 12) % 12;
 		const triad: Triad = {
 			root: pitchOfMidi(midi[0]),
@@ -179,7 +181,13 @@ function shapeRun(shape: ShapeSubject): Plan {
 		events.push({
 			beat: p * 2,
 			kind: 'chord',
-			voicing: { triad, rootString: strings[0], frets, midi },
+			voicing: {
+				triad,
+				rootString: played[0].string,
+				frets,
+				midi,
+				strings: played.map((x) => x.string)
+			},
 			previous: null,
 			ringing: 'none'
 		});
@@ -225,8 +233,8 @@ export function takeKey(script: Script, subject: string, style: Style, input: In
 export function subjectKey(script: Script, subject: Subject): string {
 	if (script === 'forme') {
 		const shape = requireShape(subject);
-		const strings = shape.strings ?? [3, 2, 1];
-		return `forme_${shape.frets.join('-')}@${shape.fromFret ?? 1}s${strings.join('')}`;
+		const frets = shape.frets.map((f) => (f < 0 ? 'x' : String(f))).join('');
+		return `forme_${frets}@${shape.fromFret ?? 1}`;
 	}
 	if (script === 'noter') {
 		const labels: Record<StringNumber, string> = { 6: 'E', 5: 'A', 4: 'D', 3: 'G', 2: 'B', 1: 'e' };
@@ -246,10 +254,12 @@ export interface VoicingRecord {
 	quality: Triad['quality'];
 	/** The string carrying the root — a G-B-E string, or a string number for a lone note. */
 	rootString: GbeString | StringNumber;
-	/** G, B, E — or the lone note for a `noter` event. */
-	frets: [number, number, number] | [number];
-	/** G, B, E — or the lone note for a `noter` event. */
-	midi: [number, number, number] | [number];
+	/** Frets of the played strings, low to high — or the lone note for a `noter` event. */
+	frets: number[];
+	/** Midi of the played strings, low to high — or the lone note for a `noter` event. */
+	midi: number[];
+	/** The played strings (low to high), when the voicing is not the G/B/E one. */
+	strings?: StringNumber[];
 }
 
 export interface CorpusEvent {
@@ -312,8 +322,9 @@ export function voicingRecord(voicing: Voicing | LoneVoicing): VoicingRecord {
 			root: voicing.triad.root,
 			quality: voicing.triad.quality,
 			rootString: voicing.rootString,
-			frets: [...voicing.frets] as [number, number, number],
-			midi: [...voicing.midi] as [number, number, number]
+			frets: [...voicing.frets],
+			midi: [...voicing.midi],
+			...('strings' in voicing && voicing.strings ? { strings: [...voicing.strings] } : {})
 		};
 	}
 	return {
