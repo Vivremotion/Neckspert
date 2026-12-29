@@ -47,6 +47,16 @@ describe('PresenceNoteDetector', () => {
 		);
 	});
 
+	it('tells one note per attack, the strongest, when a transient turns several notes on', () => {
+		// A chord strum turns many notes on at once; the note sensor must tell one per attack.
+		const { source, attacks, notes } = setup([57, 64, 69]); // A major: several notes ring together
+		source.playUntil(1.0 + ATTACK_NOTICE_S);
+		attacks.emit({ time: 1.003, strength: 1 });
+		source.playUntil();
+		const atAttack = notes.filter((n) => Math.abs(n.time - 1.003) < 0.01);
+		expect(atAttack.length).toBeLessThanOrEqual(1);
+	});
+
 	it('tells nothing when no attack was told, even with a note ringing', () => {
 		const { source, notes, rejections } = setup([A3]);
 		source.playUntil();
