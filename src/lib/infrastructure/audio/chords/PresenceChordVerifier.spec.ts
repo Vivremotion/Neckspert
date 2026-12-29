@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChordExpectation, ChordReport } from '$lib/application/ports';
-import { FakeAttackDetector } from '$lib/testing/fakes';
+import { FakeAttackDetector, FakeDiagnosticSink } from '$lib/testing/fakes';
 import { ATTACK_NOTICE_S } from './constants';
 import { PresenceChordVerifier } from './PresenceChordVerifier';
 import { FakeFrameSource } from './testing/frames';
@@ -74,6 +74,24 @@ describe('PresenceChordVerifier', () => {
 		attacks.emit({ time: 1.003, strength: 1 });
 		source.playUntil(2.5);
 		expect(reports.filter((r) => r.final).every((r) => r.decided === null)).toBe(true);
+	});
+
+	it('journals expectations and reports when a diagnostic sink is given', () => {
+		const sink = new FakeDiagnosticSink();
+		const signal = synthChordSignal(D_232, 48000, { durationS: 3.6, attackS: 1.0 });
+		const source = new FakeFrameSource(48000, signal);
+		const attacks = new FakeAttackDetector();
+		const verifier = new PresenceChordVerifier(source, attacks, { diagnostics: sink });
+		verifier.onReport(() => {});
+		verifier.expect(expectation(0.9));
+		source.playUntil(1.0 + ATTACK_NOTICE_S);
+		attacks.emit({ time: 1.003, strength: 1 });
+		source.playUntil();
+		const kinds = sink.events.map((e) => e.kind);
+		expect(kinds).toContain('chord.expectation');
+		expect(kinds).toContain('chord.report');
+		const report = sink.events.find((e) => e.kind === 'chord.report')!;
+		expect((report.data as ChordReport).decided).toBe('2,3,2');
 	});
 
 	it('carries the matcher scores as its single variant', () => {

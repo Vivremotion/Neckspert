@@ -98,7 +98,7 @@ export function createApp(options: CreateAppOptions = {}): AppServices {
 	const chords =
 		options.chordVerifier === 'nnls'
 			? new NnlsChordVerifier(input, attacks, { diagnostics: journal })
-			: new PresenceChordVerifier(input, attacks);
+			: new PresenceChordVerifier(input, attacks, { diagnostics: journal });
 	// The input of the last run of a rhythm exercise, kept in memory to be heard again.
 	const takes = new TakeBuffer(input, context);
 	journalNotes(journal, detector);
