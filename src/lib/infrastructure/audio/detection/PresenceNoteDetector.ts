@@ -50,6 +50,8 @@ export class PresenceNoteDetector implements NoteDetectorPort {
 	private readonly pendingOns: { onset: NoteOnset; heardAt: number; velocity: number }[] = [];
 	/** Attacks that already got their note: one attack tells one note, never two. */
 	private readonly answeredAttacks: number[] = [];
+	/** Notes currently on (ringing): a note already on is not re-told as newly played. */
+	private readonly onNotes = new Set<number>();
 
 	constructor(
 		private readonly input: NoteDetectorInput,
@@ -75,7 +77,12 @@ export class PresenceNoteDetector implements NoteDetectorPort {
 		this.rate = this.input.sampleRate;
 		const tracker = createNoteTracker({ sampleRate: this.rate, ...this.trackerParams });
 		tracker.on('note', (event) => {
-			if (!event.on || this.tracker === null) return;
+			if (this.tracker === null) return;
+			if (!event.on) {
+				this.onNotes.delete(event.midi);
+				return;
+			}
+			if (this.onNotes.has(event.midi)) return; // already ringing: not a new played note
 			// A note counts only when an attack was told for it: constant background (mains hum,
 			// a string left ringing) is present from the start and would otherwise be told as played
 			// before anything was. The sensor tells attacks late (ATTACK_NOTICE_S), so an ON may
@@ -91,6 +98,7 @@ export class PresenceNoteDetector implements NoteDetectorPort {
 				const attackTime = this.pendingAttacks[attackIndex];
 				this.pendingAttacks.splice(attackIndex, 1);
 				this.answeredAttacks.push(attackTime);
+				this.onNotes.add(event.midi);
 				this.tellNote({
 					time: attackTime,
 					midi: event.midi,
@@ -182,7 +190,12 @@ export class PresenceNoteDetector implements NoteDetectorPort {
 			.filter((p) => Math.abs(p.heardAt - time) <= REJECTION_WINDOW_S);
 		for (const p of answering) this.pendingOns.splice(p.i, 1);
 		if (answering.length > 0) {
-			const best = answering.reduce((a, b) => (b.velocity > a.velocity ? b : a));
+			// The played note is the one that starts at the attack: among the answering onsets,
+			// prefer those not already ringing, then the strongest.
+			const fresh = answering.filter((p) => !this.onNotes.has(p.onset.midi));
+			const pool = fresh.length > 0 ? fresh : answering;
+			const best = pool.reduce((a, b) => (b.velocity > a.velocity ? b : a));
+			this.onNotes.add(best.onset.midi);
 			this.tellNote({ ...best.onset, time });
 		}
 	}
