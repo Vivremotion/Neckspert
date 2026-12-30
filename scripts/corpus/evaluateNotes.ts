@@ -4,9 +4,23 @@
  *   scripts/corpus/evaluateNotes.ts corpus/raw <unpacked diagnostic directory> ...
  * --input=micro or --input=di isolates one source. --app-gain applies the saved
  * built-in mic gain to raw corpus WAVs. Diagnostic recordings already include gain.
+ * --compare requires event-for-event parity with the local engine.
  * --roots scores the lone roots of ancrer takes.
  * --fast assembles an artificial run from the isolated notes instead.
  */
+import { isDeepStrictEqual } from 'node:util';
+import type {
+	ChordExpectation,
+	ChordReport,
+	AttackEvent,
+	NoteRejection
+} from '../../src/lib/application/ports';
+import { PresenceChordVerifier } from '../../src/lib/infrastructure/audio/chords/PresenceChordVerifier.ts';
+import {
+	sonemeEngine,
+	localEngine,
+	type DetectionEngine
+} from '../../src/lib/infrastructure/audio/detectionEngine.ts';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -40,7 +54,12 @@ interface Heard {
 	time: number;
 	midi: number;
 }
+interface Change {
+	at: number;
+	expectation: ChordExpectation | null;
+}
 interface Take {
+	changes?: Change[];
 	wav: string;
 	gain?: number;
 	targets: Target[];
@@ -122,7 +141,47 @@ export function fastRun(wav: WavFile, isolated: Target[]) {
 	return { samples, sampleRate: rate, targets };
 }
 
-function evaluate(takes: Take[], fast: boolean) {
+// Replay the shared input once per implementation. Compare timestamps, delivery
+// blocks, rejections and every chord reading, not only the final score.
+function replay(
+	sampleRate: number,
+	samples: Float32Array,
+	engine: DetectionEngine,
+	changes: Change[] = []
+) {
+	const source = new FakeFrameSource(sampleRate, samples);
+	let now = 0;
+	const attacks: AttackEvent[] = [],
+		notes: Heard[] = [],
+		rejected: NoteRejection[] = [],
+		reports: ChordReport[] = [],
+		delivered: number[] = [];
+	source.onFrame((frame) => {
+		now = frame.frameTime + frame.samples.length / sampleRate;
+	});
+	const sensor = new WebAudioAttackDetector(source, { engine });
+	const detector = new PresenceNoteDetector(source, sensor, engine);
+	sensor.onAttack((a) => attacks.push(a));
+	detector.onNote((n) => {
+		notes.push(n);
+		delivered.push(now);
+	});
+	detector.onRejected((r) => rejected.push(r));
+	const verifier = changes.length ? new PresenceChordVerifier(source, sensor, { engine }) : null;
+	verifier?.onReport((r) => reports.push(r));
+	for (const { at, expectation } of changes) {
+		source.playUntil(at);
+		verifier?.expect(expectation);
+	}
+	source.playUntil();
+	verifier?.expect(null);
+	return { attacks, notes, rejected, reports, delivered };
+}
+
+function evaluate(takes: Take[], fast: boolean, compare: boolean) {
+	let attacks = 0,
+		chordReports = 0,
+		finals = 0;
 	const totals = scoreNotes([], [], []);
 	const delays: number[] = [];
 	for (const take of takes) {
@@ -131,20 +190,20 @@ function evaluate(takes: Take[], fast: boolean) {
 		const { sampleRate, samples, targets } = fast
 			? fastRun(audio, take.targets)
 			: { ...audio, targets: take.targets };
-		const source = new FakeFrameSource(sampleRate, samples);
-		let now = 0;
-		source.onFrame((frame) => {
-			now = frame.frameTime + frame.samples.length / sampleRate;
-		});
-		const detector = new PresenceNoteDetector(source, new WebAudioAttackDetector(source));
-		const notes: Heard[] = [];
-		const rejected: number[] = [];
-		detector.onNote((note) => {
-			notes.push(note);
-			delays.push((now - note.time) * 1000);
-		});
-		detector.onRejected((r) => rejected.push(r.time));
-		source.playUntil();
+		const run = replay(sampleRate, samples, sonemeEngine, take.changes);
+		if (compare) {
+			const baseline = replay(sampleRate, samples, localEngine, take.changes);
+			for (const key of Object.keys(run) as (keyof typeof run)[]) {
+				if (!isDeepStrictEqual(run[key], baseline[key]))
+					throw Error('Local/Soneme mismatch in ' + key + ' for ' + take.wav);
+			}
+		}
+		attacks += run.attacks.length;
+		chordReports += run.reports.length;
+		finals += run.reports.filter((r) => r.final).length;
+		const notes = run.notes,
+			rejected = run.rejected.map((r) => r.time);
+		notes.forEach((n, i) => delays.push((run.delivered[i] - n.time) * 1000));
 		const result = scoreNotes(targets, notes, rejected);
 		for (const key of Object.keys(result) as (keyof typeof result)[]) totals[key] += result[key];
 	}
@@ -153,6 +212,10 @@ function evaluate(takes: Take[], fast: boolean) {
 		delays.length ? Math.round(delays[Math.floor(p * (delays.length - 1))]) : null;
 	return {
 		takes: takes.length,
+		compare,
+		attacks,
+		chordReports,
+		finals,
 		...totals,
 		p50ms: percentile(0.5),
 		p95ms: percentile(0.95),
@@ -204,7 +267,23 @@ function diagnostics(dir: string): Take[] {
 				return { time, zone, midis: acceptableMidis(content.index), contested };
 			})
 			.sort((a, b) => a.time - b.time);
-		if (targets.length) takes.push({ wav: join(path, 'audio.wav'), targets });
+		if (targets.length) {
+			const changes: Change[] = [];
+			const journal = join(path, 'evenements.jsonl');
+			if (existsSync(journal))
+				for (const line of readFileSync(journal, 'utf8').split('\n')) {
+					if (!line.trim()) continue;
+					const e = JSON.parse(line);
+					if (e.kind === 'chord.expectation') {
+						const data = e.data as ChordExpectation | null;
+						changes.push({
+							at: e.audioTime - meta.audioStartTime,
+							expectation: data ? { ...data, opensAt: data.opensAt - meta.audioStartTime } : null
+						});
+					}
+				}
+			takes.push({ wav: join(path, 'audio.wav'), targets, changes });
+		}
 	}
 	return takes;
 }
@@ -240,13 +319,16 @@ function corpus(dir: string, roots: boolean, input: string | undefined, appGain:
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+	const compare = process.argv.includes('--compare');
 	const fast = process.argv.includes('--fast');
 	const roots = process.argv.includes('--roots');
 	const input = process.argv.find((arg) => arg.startsWith('--input='))?.slice('--input='.length);
 	const appGain = process.argv.includes('--app-gain');
 	const dirs = process.argv
 		.slice(2)
-		.filter((arg) => !['--fast', '--roots', '--app-gain', '--input=' + input].includes(arg));
+		.filter(
+			(arg) => !['--compare', '--fast', '--roots', '--app-gain', '--input=' + input].includes(arg)
+		);
 	if (!dirs.length) throw new Error('Missing corpus or diagnostic directory');
 	for (const dir of dirs) {
 		const diagnostic = existsSync(join(dir, 'apprentissage.json'));
@@ -260,7 +342,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
 			input ?? 'all',
 			appGain ? 'app gain' : 'as stored',
 			fast ? 'synthetic 100 ms' : 'recorded',
-			evaluate(takes, fast)
+			evaluate(takes, fast, compare)
 		);
 	}
 }

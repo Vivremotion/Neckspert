@@ -5,7 +5,8 @@ import type {
 	NoteOnset,
 	NoteRejection
 } from '$lib/application/ports';
-import { AttackPitchReader, type AttackPitch } from '$lib/detect/attackPitch';
+import type { AttackPitch } from 'soneme';
+import { detectionEngine, type DetectionEngine } from '../detectionEngine';
 import { NOTE_LO, NOTE_HI } from '$lib/detect/pitch';
 import { midiIfInRange } from './frequencyToMidi';
 import type { AudioFrame, FrameSource } from '../input/WebAudioInput';
@@ -25,13 +26,14 @@ type NoteDetectorInput = FrameSource & {
  * stamped at the attack. Chords use the independent polyphonic presence map.
  */
 export class PresenceNoteDetector implements NoteDetectorPort {
-	private reader: AttackPitchReader | null = null;
+	private reader: InstanceType<DetectionEngine['AttackPitchReader']> | null = null;
 	private readonly noteListeners = new Set<(onset: NoteOnset) => void>();
 	private readonly rejectionListeners = new Set<(rejection: NoteRejection) => void>();
 
 	constructor(
 		private readonly input: NoteDetectorInput,
-		attacks: Pick<AttackDetectorPort, 'onAttack'>
+		attacks: Pick<AttackDetectorPort, 'onAttack'>,
+		private readonly engine: DetectionEngine = detectionEngine
 	) {
 		input.onFrame((frame) => this.onFrame(frame));
 		attacks.onAttack(({ time }) => this.reader?.attack(time));
@@ -73,7 +75,7 @@ export class PresenceNoteDetector implements NoteDetectorPort {
 		const rate = this.input.sampleRate;
 		if (!(rate > 0)) return;
 		if (this.reader?.sampleRate !== rate) {
-			this.reader = new AttackPitchReader(rate, (reading) => this.report(reading));
+			this.reader = new this.engine.AttackPitchReader(rate, (reading) => this.report(reading));
 		}
 		this.reader.push(samples, frameTime);
 	}

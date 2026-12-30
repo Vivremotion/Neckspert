@@ -35,3 +35,6 @@ vite.config.ts.timestamp-*
 # Claude Code: only the project skills are shared; launch configs, worktrees and checkpoints stay local.
 /.claude/*
 !/.claude/skills/
+
+# Local private package built by scripts/pack-soneme.sh
+/.soneme/
