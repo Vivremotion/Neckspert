@@ -1,6 +1,7 @@
 import { gridById, gridChanges, triadOf } from '../../grid';
 import { chordTones } from '../../music/chord';
 import { parseSpelledNote, pitchOfSpelled } from '../../music/spelling';
+import type { PitchName } from '../../music/types';
 import type { IndexContext, IndexDerivation } from '../index';
 import type { PitchClassIndex } from './pitchClasses';
 
@@ -38,7 +39,7 @@ export const MUSIC_DERIVATIONS = {
 			const rows = isObject(materials) && Object.hasOwn(materials, grid) && materials[grid];
 			const row = Array.isArray(rows) && Object.hasOwn(rows, index) && rows[index];
 			if (!Array.isArray(row) || !row.length) throw new Error(`${path} must list note names`);
-			const pitches = [];
+			const pitches: PitchName[] = [];
 			for (let i = 0; i < row.length; i++) {
 				const name = row[i];
 				if (!Object.hasOwn(row, i) || typeof name !== 'string') {
