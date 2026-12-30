@@ -35,8 +35,9 @@ const member = (pitches: string[]): MemberContent => ({
 	selection: { family: pitchClasses.id }
 });
 
-/** The triad of Dm7, then the triad of G7: B is in the second only, F in the first only. */
-const DM7 = member(['D', 'F', 'A', 'C']);
+/** The triads of Dm7 and G7: B is in the second only, F in the first only, and each seventh
+ * (C, F) is refused on the other's range. Pitches are heard by the note sensor, as in the app. */
+const DM7 = member(['D', 'F', 'A']);
 const G7 = member(['G', 'B', 'D']);
 
 const B = 71;
@@ -51,7 +52,7 @@ function phrasePlan(windowMs: number, divisions?: number[]): RoundPlan {
 				at: F(0),
 				span: { until: F(1, 4) },
 				role: 'target',
-				sensor: 'attack',
+				sensor: 'note',
 				content: { kind: 'member', value: DM7 },
 				window: { ms: windowMs },
 				bar: 0
@@ -60,7 +61,7 @@ function phrasePlan(windowMs: number, divisions?: number[]): RoundPlan {
 				at: F(1, 4),
 				span: { until: F(1, 2) },
 				role: 'target',
-				sensor: 'attack',
+				sensor: 'note',
 				content: { kind: 'member', value: G7 },
 				window: { ms: windowMs },
 				bar: 0
@@ -124,7 +125,7 @@ function playPhrase(options: {
 	for (const attack of options.attacks) {
 		round.observe({
 			time: attack.time,
-			sensor: 'attack',
+			sensor: 'note',
 			readable: true,
 			payload: { midi: attack.midi },
 			final: attack.final ?? true
@@ -186,6 +187,27 @@ describe('a phrase round through PlanRound', () => {
 				expect(f.timing).toBe(b.timing);
 				expect(f.judged?.correct).toBe(!b.judged?.correct);
 			}
+		});
+	});
+
+	it('refuses a chord seventh on the triad range', () => {
+		withPitchClasses(() => {
+			// C is Dm7's seventh, not part of its triad: refused on the first range.
+			const c = playPhrase({
+				windowMs: 30,
+				divisions: [1, 2, 3, 4],
+				attacks: [{ time: 0.1, midi: 60 }]
+			}).result!.pairs[0];
+			expect(c.expectation).toBe(0);
+			expect(c.judged?.correct).toBe(false);
+			// F is G7's seventh: refused on the second range.
+			const f = playPhrase({
+				windowMs: 30,
+				divisions: [1, 2, 3, 4],
+				attacks: [{ time: 0.73, midi: F_NOTE }]
+			}).result!.pairs[0];
+			expect(f.expectation).toBe(1);
+			expect(f.judged?.correct).toBe(false);
 		});
 	});
 
