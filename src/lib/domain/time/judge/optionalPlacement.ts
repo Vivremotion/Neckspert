@@ -84,8 +84,9 @@ const same = (a: Placement, b: Placement): boolean =>
 /**
  * The exclusive placement by dynamic programming over the sorted attacks and slots: from state
  * (i, j), match attack i with slot j when the tolerance holds, skip the attack, or skip the
- * slot. Rebuilt from the start, preferring the match whenever it keeps the optimum, which gives
- * the anterior position to the anterior attack on a tie.
+ * slot. Rebuilt slot by slot: each slot goes to the earliest attack that still reaches the
+ * optimum, which gives the anterior position to the anterior attack on a tie, whatever other
+ * slots exist out of reach.
  */
 function exclusivePlacement(
 	attacksS: readonly number[],
@@ -116,21 +117,21 @@ function exclusivePlacement(
 	}
 	const result: (number | null)[] = attacksS.map(() => null);
 	let i = 0;
-	let j = 0;
-	while (i < n && j < m) {
-		const target = best[i][j];
-		const distance = Math.abs(attacksS[i] - slotsS[j]);
-		if (
-			distance <= toleranceS &&
-			same({ count: best[i + 1][j + 1].count + 1, cost: best[i + 1][j + 1].cost + distance }, target)
-		) {
-			result[i] = j;
-			i++;
-			j++;
-		} else if (same(best[i + 1][j], target)) {
-			i++;
-		} else {
-			j++;
+	for (let j = 0; j < m && i < n; j++) {
+		// Give slot j to the earliest attack whose match still reaches the optimum of (i, j);
+		// the attacks before it stay unplaced. No attack fits: the slot stays free.
+		for (let candidate = i; candidate < n; candidate++) {
+			const distance = Math.abs(attacksS[candidate] - slotsS[j]);
+			if (distance > toleranceS) continue;
+			const matched = {
+				count: best[candidate + 1][j + 1].count + 1,
+				cost: best[candidate + 1][j + 1].cost + distance
+			};
+			if (same(matched, best[i][j])) {
+				result[candidate] = j;
+				i = candidate + 1;
+				break;
+			}
 		}
 	}
 	return result;

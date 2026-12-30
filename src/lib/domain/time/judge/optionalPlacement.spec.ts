@@ -72,6 +72,17 @@ describe('placeAttacks', () => {
 		expect(placeAttacks([0.98, 1.02], [1], 30, 'exclusive')).toEqual([0, null]);
 	});
 
+	it('keeps the tie result when an unreachable slot is added', () => {
+		// Two attacks exactly 20 ms either side of a pulse: the anterior attack takes it,
+		// whatever other slots exist out of reach.
+		expect(placeAttacks([0.98, 1.02], [1.0], 20, 'exclusive')).toEqual([0, null]);
+		for (const slots of [[0.4, 1.0], [1.0, 1.6], [0.4, 1.0, 1.6]]) {
+			const placement = placeAttacks([0.98, 1.02], slots, 20, 'exclusive');
+			expect(placement[0]).toBe(slots.indexOf(1.0));
+			expect(placement[1]).toBeNull();
+		}
+	});
+
 	it('matches the exhaustive enumeration on small tables', () => {
 		const cases: [number[], number[], number][] = [
 			[[0.97, 1.03], [1], 30],
@@ -85,6 +96,9 @@ describe('placeAttacks', () => {
 			[[1.0, 1.01], [0.99, 1.02], 20],
 			[[1.02, 1.04, 1.06], [1.0, 1.05, 1.1], 40],
 			[[1.0], [0.97, 1.0, 1.03], 30],
+			[[0.98, 1.02], [1.0], 30],
+			[[0.98, 1.02], [0.4, 1.0], 20],
+			[[0.98, 1.02], [1.0, 1.6], 20],
 			[[0.98, 1.0, 1.02], [1.0], 30]
 		];
 		for (const [attacks, slots, tolerance] of cases) {
