@@ -108,6 +108,33 @@ describe('placeAttacks', () => {
 		}
 	});
 
+	it('finds the nearest slot like a linear scan does', () => {
+		const linear = (attack: number, slots: number[], toleranceMs: number) => {
+			let best: number | null = null;
+			let bestDistance = Infinity;
+			for (const [index, slot] of slots.entries()) {
+				const distance = Math.abs(attack - slot);
+				if (distance <= toleranceMs / 1000 + 1e-9 && distance < bestDistance - 1e-9) {
+					best = index;
+					bestDistance = distance;
+				}
+			}
+			return best;
+		};
+		const cases: [number[], number[]][] = [
+			[[0.97, 1.03, 1.025], [1, 1.05]],
+			[[0.5, 1.0, 1.4], [1.0]],
+			[[1.028, 1.048], [1, 1.05]],
+			[[0.969, 1.031], [1]],
+			[[1.0], [0.97, 1.0, 1.03]]
+		];
+		for (const [attacks, slots] of cases) {
+			for (const attack of attacks) {
+				expect(placeAttacks([attack], slots, 30, 'nearest')[0]).toBe(linear(attack, slots, 30));
+			}
+		}
+	});
+
 	it('refuses non-finite entries and negative tolerances', () => {
 		expect(() => placeAttacks([NaN], [1], 30, 'nearest')).toThrow(RangeError);
 		expect(() => placeAttacks([1], [Infinity], 30, 'exclusive')).toThrow(RangeError);
@@ -118,7 +145,7 @@ describe('placeAttacks', () => {
 	it('bounds the exclusive computation before any quadratic allocation', () => {
 		const big = Array.from({ length: 1500 }, (_, i) => i);
 		expect(() => placeAttacks(big, big, 30, 'exclusive')).toThrow(RangeError);
-		// The nearest strategy stays linear.
+		// The nearest strategy allocates no quadratic table (a dichotomy per attack).
 		expect(placeAttacks(big, big, 30, 'nearest')).toHaveLength(1500);
 	});
 

@@ -52,16 +52,28 @@ export function placeAttacks(
 	return exclusivePlacement(attacksS, slotsS, toleranceS);
 }
 
-/** The closest slot within the tolerance, the earlier slot on a tie; null when none holds it. */
+/**
+ * The closest slot within the tolerance, the earlier slot on a tie; null when none holds it.
+ * The slots are sorted, so the closest one stands at the insertion point of the attack: a
+ * dichotomy, not a scan of every slot.
+ */
 function nearestSlot(
 	attack: number,
 	slotsS: readonly number[],
 	toleranceS: number
 ): number | null {
+	let lo = 0;
+	let hi = slotsS.length;
+	while (lo < hi) {
+		const mid = (lo + hi) >> 1;
+		if (slotsS[mid] < attack) lo = mid + 1;
+		else hi = mid;
+	}
 	let best: number | null = null;
 	let bestDistance = Infinity;
-	for (const [index, slot] of slotsS.entries()) {
-		const distance = Math.abs(attack - slot);
+	for (const index of [lo - 1, lo]) {
+		if (index < 0 || index >= slotsS.length) continue;
+		const distance = Math.abs(attack - slotsS[index]);
 		if (distance <= toleranceS && distance < bestDistance - EPSILON) {
 			best = index;
 			bestDistance = distance;
