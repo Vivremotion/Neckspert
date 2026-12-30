@@ -4,6 +4,7 @@ import type { Family, Member } from '../core/types';
 export type PitchClassIndex = { pitches: readonly PitchName[] };
 export type PitchClassMember = Member & { id: PitchName };
 
+const MIN_MIDI = 0;
 const MAX_MIDI = 127;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -12,10 +13,19 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const isPitch = (value: unknown): value is PitchName =>
 	CHROMATIC_NOTES.some((pitch) => pitch === value);
 
+function indexProblem(index: unknown): string | null {
+	const problem = 'pitch-classes requires a non-empty list of canonical pitches';
+	if (!isObject(index) || !Array.isArray(index.pitches) || !index.pitches.length) return problem;
+	for (const pitch of index.pitches) {
+		if (!isPitch(pitch)) return problem;
+	}
+	return null;
+}
+
 function answer(payload: unknown): { midi: number } | null {
 	if (!isObject(payload)) return null;
 	const { midi } = payload;
-	return typeof midi === 'number' && Number.isInteger(midi) && midi >= 0 && midi <= MAX_MIDI
+	return typeof midi === 'number' && Number.isInteger(midi) && midi >= MIN_MIDI && midi <= MAX_MIDI
 		? { midi }
 		: null;
 }
@@ -27,16 +37,10 @@ function named(payload: unknown): PitchClassMember | null {
 
 export const pitchClasses: Family<PitchClassIndex, PitchClassMember> = {
 	id: 'pitch-classes',
-	indexProblem(index) {
-		const problem = 'pitch-classes requires a non-empty list of canonical pitches';
-		if (!isObject(index) || !Array.isArray(index.pitches) || !index.pitches.length) return problem;
-		for (const pitch of index.pitches) {
-			if (!isPitch(pitch)) return problem;
-		}
-		return null;
-	},
-	members({ pitches }) {
-		return Array.from(new Set(pitches), (id) => ({ id }));
+	indexProblem,
+	members(index) {
+		if (indexProblem(index) !== null) return [];
+		return Array.from(new Set(index.pitches), (id) => ({ id }));
 	},
 	member(id) {
 		return isPitch(id) ? { id } : null;

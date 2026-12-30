@@ -30,6 +30,12 @@ describe('pitch classes', () => {
 		expect(f.indexProblem(index)).not.toBeNull();
 	});
 
+	it('admits no member on a malformed index', () => {
+		for (const index of [null, {}, { pitches: [] }, { pitches: ['H'] }, { pitches: Array(1) }]) {
+			expect(f.members(index as never)).toEqual([]);
+		}
+	});
+
 	it('never matches an unreadable payload to a missing pitch', () => {
 		expect(f.recognise(f.members({ pitches: Array(1) }), null)).toBeNull();
 	});
