@@ -35,7 +35,7 @@
 
 **Interfaces** — `subdivisionTimes(map: TempoMap, start: Fraction, end: Fraction, divisions: readonly number[]): number[]`. Entrées absolues. Sortie triée et unique en secondes, intervalle semi-ouvert. Utiliser les segments de la carte, chacun ancré à sa position `at` et à son unité de pulsation.
 
-- [ ] Écrire « combines only the written divisions » avec `F` et `mapAt` de `modes/testing/plans.ts`. À 100 bpm, origine 0,1 s, une noire dure 600 ms. Convertir en ms depuis l’origine et arrondir uniquement dans cette assertion.
+- [x] Écrire « combines only the written divisions » avec `F` et `mapAt` de `modes/testing/plans.ts`. À 100 bpm, origine 0,1 s, une noire dure 600 ms. Convertir en ms depuis l’origine et arrondir uniquement dans cette assertion.
 
 ```ts
 const map = mapAt(100);
@@ -45,10 +45,10 @@ expect(ms(F(0), F(1, 4))).toEqual([0, 150, 200, 300, 400, 450]);
 expect(ms(F(1, 16), F(5, 16))).toEqual([150, 200, 300, 400, 450, 600]);
 ```
 
-- [ ] Ajouter « changes tempo without duplicating the seam ». Avec `map.withSegment({ at: F(1), unit: F(1,4), bpm: 60 })`, vérifier les croches autour de la jonction par `expect(msAroundSeam).toEqual([2100, 2400, 2900])` sur `[3/4, 5/4[`. Tester divisions répétées, nulles, fractionnaires et trop grandes.
-- [ ] Lancer `node_modules/.bin/vitest run --project server src/lib/domain/time/judge/subdivisions.spec.ts` et constater le rouge.
-- [ ] Générer chaque suite depuis son origine par multiplication exacte, convertir via `map.toSeconds` après déduplication. Refuser les intervalles inversés et listes vides. Borner les divisions entières par `BEAT_RESOLUTION`, plafonner avant expansion le nombre de candidats à traiter par une constante technique nommée. Tester cette borne sur un intervalle excessif.
-- [ ] Relancer la suite au vert. Commit `feat: derive optional subdivisions from the tempo map`.
+- [x] Ajouter « changes tempo without duplicating the seam ». Avec `map.withSegment({ at: F(1), unit: F(1,4), bpm: 60 })`, vérifier les croches autour de la jonction par `expect(msAroundSeam).toEqual([1800, 2100, 2400, 2900])` sur `[3/4, 5/4[` (borne de départ incluse). Tester divisions répétées, nulles, fractionnaires et trop grandes.
+- [x] Lancer `node_modules/.bin/vitest run --project server src/lib/domain/time/judge/subdivisions.spec.ts` et constater le rouge.
+- [x] Générer chaque suite depuis son origine par multiplication exacte, convertir via `map.toSeconds` après déduplication. Refuser les intervalles inversés et listes vides. Borner les divisions entières par `BEAT_RESOLUTION`, plafonner avant expansion le nombre de candidats à traiter par une constante technique nommée. Tester cette borne sur un intervalle excessif.
+- [x] Relancer la suite au vert. Commit `feat: derive optional subdivisions from the tempo map`.
 
 ## Tâche 2 — Comparer deux associations temporelles
 
@@ -56,7 +56,7 @@ expect(ms(F(1, 16), F(5, 16))).toEqual([150, 200, 300, 400, 450, 600]);
 
 **Interfaces** — `placeAttacks(attacksS: readonly number[], slotsS: readonly number[], toleranceMs: number, strategy: 'nearest' | 'exclusive'): (number | null)[]`. Un index de position ou `null` par attaque, tableaux déjà triés. Les deux stratégies servent à l’étude, sans choix supplémentaire dans les données publiques.
 
-- [ ] Écrire « keeps silences free and never shifts the beat », « resolves collisions by cardinality then distance » et « includes both edges ». Le tableau d’indices conserve les attaques non placées.
+- [x] Écrire « keeps silences free and never shifts the beat », « resolves collisions by cardinality then distance » et « includes both edges ». Le tableau d’indices conserve les attaques non placées.
 
 ```ts
 expect(placeAttacks([], [1], 30, 'exclusive')).toEqual([]);
@@ -67,10 +67,10 @@ expect(placeAttacks([1.028, 1.048], [1, 1.05], 30, 'exclusive')).toEqual([0, 1])
 expect(placeAttacks([0.98, 1.002], [1], 30, 'exclusive')).toEqual([null, 0]);
 ```
 
-- [ ] Lancer `node_modules/.bin/vitest run --project server src/lib/domain/time/judge/optionalPlacement.spec.ts` et constater l’échec.
-- [ ] Pour la proximité, retenir la position la plus proche dans la tolérance. Pour l’exclusivité, maximiser le nombre d’associations chronologiques, puis minimiser la somme des écarts absolus. À coût égal, privilégier la position antérieure puis l’attaque antérieure comme convention de test. Utiliser une marge numérique uniquement pour l’arrondi flottant. Ne pas réduire la fenêtre à mi-distance du voisin.
-- [ ] Tester sur petits tableaux contre une énumération exhaustive indépendante, notamment les égalités, les cas sans position et les fenêtres qui se recouvrent. Borner le coût du calcul avant toute allocation quadratique. Refuser les entrées non finies et les tolérances négatives.
-- [ ] Relancer la suite au vert. Commit `feat: compare time-only placement on optional pulse positions`.
+- [x] Lancer `node_modules/.bin/vitest run --project server src/lib/domain/time/judge/optionalPlacement.spec.ts` et constater l’échec.
+- [x] Pour la proximité, retenir la position la plus proche dans la tolérance. Pour l’exclusivité, maximiser le nombre d’associations chronologiques, puis minimiser la somme des écarts absolus. À coût égal, privilégier la position antérieure puis l’attaque antérieure comme convention de test. Utiliser une marge numérique uniquement pour l’arrondi flottant. Ne pas réduire la fenêtre à mi-distance du voisin.
+- [x] Tester sur petits tableaux contre une énumération exhaustive indépendante, notamment les égalités, les cas sans position et les fenêtres qui se recouvrent. Borner le coût du calcul avant toute allocation quadratique. Refuser les entrées non finies et les tolérances négatives.
+- [x] Relancer la suite au vert. Commit `feat: compare time-only placement on optional pulse positions`.
 
 ## Tâche 3 — Écouter chaque attaque de la phrase
 
@@ -78,12 +78,12 @@ expect(placeAttacks([0.98, 1.002], [1], 30, 'exclusive')).toEqual([null, 0]);
 
 **Interfaces** — `phrasePairing(strategy: 'nearest' | 'exclusive'): PairingMode`, identifiant expérimental `phrase`. Lire `plan.policy.pairing.divisions` facultatif. Pour ce test de domaine, les attentes sont des plages cibles contiguës d’un même capteur couvrant le tour, avec une même fenêtre en ms. Aucun nom de note dans ce module.
 
-- [ ] Écrire « keeps one reading per attack until the phrase closes ». Dans une plage de 0,1 à 0,7 s offrir des attaques à 0,4 puis 0,25 s. Réviser 0,25 avec une lecture finale puis provisoire. Vérifier `expect(pairing.result().attacks).toEqual([0.25, 0.4])`, la conservation de la lecture finale, `expect(pairing.done(0.4)).toBe(false)` et `expect(pairing.done(0.7)).toBe(true)`.
-- [ ] Écrire « leaves space for silence ». Vérifier `expect(pairing.result()).toMatchObject({ pairs: [], missed: [], dropped: [], extra: [], attacks: [] })`, aucun manque affiché et `expect(pairing.droppable(0.3)).toBe(true)` sans attaque. Refuser les points, ruptures, recouvrements, capteurs multiples, correction et horloge sans carte.
-- [ ] Lancer `node_modules/.bin/vitest run --project server src/lib/domain/time/modes/phrase.spec.ts` et constater l’échec.
-- [ ] Implémenter `offer`, `advance`, `done`, `droppable`, `shownMisses`, `result`. Retenir une lecture par instant selon la règle de `alignment.ts`. Trier au bilan. Écouter dans `[startS, listenUntilS[`. Tester les changements intérieurs au tour. L’entrée anticipée du tout premier tour et la transmission entre tours distincts relèvent du raccordement.
-- [ ] Sans divisions, juger la hauteur à l’instant entendu, avec `timing` et `offsetMs` nuls. Sinon, juger selon la plage contenant la position attribuée. Pour une attaque sans position admise, juger le contenu dans la plage entendue, garder son heure dans `extra` et laisser le décalage nul. Conserver une paire par attaque pour le contenu même hors fenêtre. Les effectifs se calculent sur `attacks`, jamais en additionnant les paires et les excédents. Une association réussie porte `timing: 'on-time'` et l’écart signé en ms.
-- [ ] Tester une même phrase avec et sans divisions, y compris une note étrangère bien placée et une note admise hors fenêtre. Relancer la suite. Commit `feat: evaluate every distinct attack in a phrase`.
+- [x] Écrire « keeps one reading per attack until the phrase closes ». Dans une plage de 0,1 à 0,7 s offrir des attaques à 0,4 puis 0,25 s. Réviser 0,25 avec une lecture finale puis provisoire. Vérifier `expect(pairing.result().attacks).toEqual([0.25, 0.4])`, la conservation de la lecture finale, `expect(pairing.done(0.4)).toBe(false)` et `expect(pairing.done(0.7)).toBe(true)`.
+- [x] Écrire « leaves space for silence ». Vérifier `expect(pairing.result()).toMatchObject({ pairs: [], missed: [], dropped: [], extra: [], attacks: [] })`, aucun manque affiché et `expect(pairing.droppable(0.3)).toBe(true)` sans attaque. Refuser les points, ruptures, recouvrements, capteurs multiples, correction et horloge sans carte.
+- [x] Lancer `node_modules/.bin/vitest run --project server src/lib/domain/time/modes/phrase.spec.ts` et constater l’échec.
+- [x] Implémenter `offer`, `advance`, `done`, `droppable`, `shownMisses`, `result`. Retenir une lecture par instant selon la règle de `alignment.ts`. Trier au bilan. Écouter dans `[startS, listenUntilS[`. Tester les changements intérieurs au tour. L’entrée anticipée du tout premier tour et la transmission entre tours distincts relèvent du raccordement.
+- [x] Sans divisions, juger la hauteur à l’instant entendu, avec `timing` et `offsetMs` nuls. Sinon, juger selon la plage contenant la position attribuée. Pour une attaque sans position admise, juger le contenu dans la plage entendue, garder son heure dans `extra` et laisser le décalage nul. Conserver une paire par attaque pour le contenu même hors fenêtre. Les effectifs se calculent sur `attacks`, jamais en additionnant les paires et les excédents. Une association réussie porte `timing: 'on-time'` et l’écart signé en ms.
+- [x] Tester une même phrase avec et sans divisions, y compris une note étrangère bien placée et une note admise hors fenêtre. Relancer la suite. Commit `feat: evaluate every distinct attack in a phrase`.
 
 ## Tâche 4 — Éprouver le changement harmonique et comparer les mesures
 
@@ -91,11 +91,11 @@ expect(placeAttacks([0.98, 1.002], [1], 30, 'exclusive')).toEqual([null, 0]);
 
 **Interfaces** — Injecter le mode de la tâche 3 dans `PlanRound` via `modes` et capturer son résultat avec un verdict réservé au test. Utiliser le vrai `memberJudge` et la composition locale du lot 1, avec nettoyage dans `finally`. Aucun branchement au registre public, au bilan ou à FSRS.
 
-- [ ] Écrire « decides time before content ». Deux plages Dm7 puis G7, transition à 0,7 s, tolérance de test 30 ms. Rejouer chaque attaque isolément. Un Si aux instants 0,67 et 0,73 s relève de la seconde plage. À 0,669 s il relève de la première. À 0,1 s, même tenu, il reste étranger à la première. Avec 20 ms, 0,67 s revient à la première. Répéter avec Fa, vérifier que les indices sont identiques et la justesse inversée.
-- [ ] Vérifier `expect(result.missed).toEqual([])` pour des silences et une syncope, les réponses avant et après correction d’une lecture, et `expect(round.close(now)).toBeNull()` lors d’une fermeture anticipée sans attaque. Observer les écarts signés avec `toBeCloseTo`.
-- [ ] Lancer `node_modules/.bin/vitest run --project server src/lib/domain/judges/phrase.spec.ts` avant la composition de test. Vérifier que le mode est inconnu, puis injecter les dépendances et relancer.
-- [ ] Comparer les stratégies sur traces déterministes à 80, 100 et 120 bpm, avec 20, 30, 50 et 80 ms. Inclure un mélange exact, des attaques groupées, une dérive et un balayage uniforme des phases. Sur un temps périodique à 100 bpm, voisin suivant inclus, vérifier que les 600 positions entières en ms passent individuellement à 80 ms. Distinguer couverture temporelle et performance sur du jeu réel. Consigner les résultats en fin de plan.
-- [ ] Lancer `npm test && npm run check && npm run build`, vérifier les frontières et obtenir une revue globale. Commit `test: verify phrase timing independently of musical content`.
+- [x] Écrire « decides time before content ». Deux plages Dm7 puis G7, transition à 0,7 s, tolérance de test 30 ms. Rejouer chaque attaque isolément. Un Si aux instants 0,67 et 0,73 s relève de la seconde plage. À 0,669 s il relève de la première. À 0,1 s, même tenu, il reste étranger à la première. Avec 20 ms, 0,67 s revient à la première. Répéter avec Fa, vérifier que les indices sont identiques et la justesse inversée.
+- [x] Vérifier `expect(result.missed).toEqual([])` pour des silences et une syncope, les réponses avant et après correction d’une lecture, et `expect(round.close(now)).toBeNull()` lors d’une fermeture anticipée sans attaque. Observer les écarts signés avec `toBeCloseTo`.
+- [x] Lancer `node_modules/.bin/vitest run --project server src/lib/domain/judges/phrase.spec.ts` avant la composition de test. Vérifier que le mode est inconnu, puis injecter les dépendances et relancer.
+- [x] Comparer les stratégies sur traces déterministes à 80, 100 et 120 bpm, avec 20, 30, 50 et 80 ms. Inclure un mélange exact, des attaques groupées, une dérive et un balayage uniforme des phases. Sur un temps périodique à 100 bpm, voisin suivant inclus, vérifier que les 600 positions entières en ms passent individuellement à 80 ms. Distinguer couverture temporelle et performance sur du jeu réel. Consigner les résultats en fin de plan.
+- [x] Lancer `npm test && npm run check && npm run build`, vérifier les frontières et obtenir une revue globale. Commit `test: verify phrase timing independently of musical content`.
 
 ## Référence analytique pour les essais de placement
 
