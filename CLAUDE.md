@@ -1,6 +1,12 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+These instructions apply to every contributor and coding agent. `AGENTS.md` links to this file.
+
+## GitHub tracking — check before work and at handoff
+
+- When starting or resuming an issue (including planning, worktrees and handoffs between agents), read its **Status** and **Piste** on [Neckspert project 1](https://github.com/users/Vivremotion/projects/1). Follow [the workflow](docs/flux-de-travail.md#suivi-github). Before implementation, set the active item to **En cours** and read it back. A blank status is missing. For a lot without its own issue, track the epic. Keep one active item per track.
+- Before reporting a lot delivered, check for its PR. Include the issue reference in the PR body and add a direct PR link under **Lots et PR** in the epic description, preserving existing content. Use a non-closing reference for partial work. Verify the link and board status on GitHub. Keep an unfinished epic **En cours** after merging a lot.
+- If permissions, missing tooling or conflicting board state prevent a step, report exactly what remains local or unverified. Never claim a PR exists or a status changed without checking.
 
 ## What this is
 
