@@ -28,13 +28,10 @@ function named(payload: unknown): PitchClassMember | null {
 export const pitchClasses: Family<PitchClassIndex, PitchClassMember> = {
 	id: 'pitch-classes',
 	indexProblem(index) {
-		if (
-			!isObject(index) ||
-			!Array.isArray(index.pitches) ||
-			!index.pitches.length ||
-			!index.pitches.every(isPitch)
-		) {
-			return 'pitch-classes requires a non-empty list of canonical pitches';
+		const problem = 'pitch-classes requires a non-empty list of canonical pitches';
+		if (!isObject(index) || !Array.isArray(index.pitches) || !index.pitches.length) return problem;
+		for (const pitch of index.pitches) {
+			if (!isPitch(pitch)) return problem;
 		}
 		return null;
 	},
@@ -47,7 +44,8 @@ export const pitchClasses: Family<PitchClassIndex, PitchClassMember> = {
 	attributes: {},
 	recognise(admitted, payload) {
 		const note = named(payload);
-		return admitted.find(({ id }) => id === note?.id) ?? null;
+		if (!note) return null;
+		return admitted.find(({ id }) => id === note.id) ?? null;
 	},
 	heard({ pitches }, payload) {
 		const note = named(payload);

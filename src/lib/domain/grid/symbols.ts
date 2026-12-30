@@ -1,4 +1,5 @@
-import { parseSpelledNote, qualityById, type Chord, type SpelledNote } from '$lib/domain/music';
+import { qualityById, type Chord } from '$lib/domain/music/chord';
+import { parseSpelledNote, type SpelledNote } from '$lib/domain/music/spelling';
 
 /** A chord symbol as a grid writes it: Dm7, G7/F, Bb7#11. */
 export interface ChordSymbol {

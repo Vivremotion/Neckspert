@@ -25,6 +25,15 @@ describe('pitch classes', () => {
 		expect(f.member('Gb')).toBeNull();
 	});
 
+	it('rejects holes in the pitch list', () => {
+		const index = { pitches: Array(1) };
+		expect(f.indexProblem(index)).not.toBeNull();
+	});
+
+	it('never matches an unreadable payload to a missing pitch', () => {
+		expect(f.recognise(f.members({ pitches: Array(1) }), null)).toBeNull();
+	});
+
 	it('accepts both ends of the MIDI range', () => {
 		expect(f.named({ midi: 0 })?.id).toBe('C');
 		expect(f.named({ midi: 127 })?.id).toBe('G');

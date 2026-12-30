@@ -1,7 +1,7 @@
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-const sources = import.meta.glob('./{pitchClasses,derivations}.ts', {
+const sources = import.meta.glob(['./{pitchClasses,derivations}.ts', '../../grid/symbols.ts'], {
 	query: '?raw',
 	import: 'default',
 	eager: true
@@ -11,7 +11,7 @@ function forbidden(module: ts.Expression, typeOnly = false): boolean {
 	if (!ts.isStringLiteral(module)) return false;
 	const path = new URL(
 		module.text.replace(/^\$lib\//, '/src/lib/'),
-		'file:///src/lib/domain/families/music/'
+		new URL(module.getSourceFile().fileName, 'file:///src/lib/domain/families/music/')
 	).pathname
 		.replace(/\.[jt]s$/, '')
 		.replace(/\/(index)?$/, '');
@@ -51,13 +51,17 @@ function violatesBoundary(node: ts.Node): boolean {
 
 function offendersIn(files: Record<string, string>): string[] {
 	return Object.keys(files).filter((path) =>
-		violatesBoundary(ts.createSourceFile(path, files[path], ts.ScriptTarget.Latest))
+		violatesBoundary(ts.createSourceFile(path, files[path], ts.ScriptTarget.Latest, true))
 	);
 }
 
 describe('pitch selection boundaries', () => {
-	it('scans both modules and finds no instrument dependencies', () => {
-		expect(Object.keys(sources).sort()).toEqual(['./derivations.ts', './pitchClasses.ts']);
+	it('keeps pitch selection and chord symbol parsing free of instrument dependencies', () => {
+		expect(Object.keys(sources).sort()).toEqual([
+			'../../grid/symbols.ts',
+			'./derivations.ts',
+			'./pitchClasses.ts'
+		]);
 		expect(offendersIn(sources)).toEqual([]);
 	});
 
