@@ -34,7 +34,7 @@
 
 **Interfaces** — Consommer `Family`, `Member` de `../core/types`, `PitchName`, `CHROMATIC_NOTES` et `pitchOfMidi` de `../../music/types`. Exporter `PitchClassIndex = { pitches: readonly PitchName[] }`, `PitchClassMember = Member & { id: PitchName }` et `pitchClasses: Family<PitchClassIndex, PitchClassMember>`.
 
-- [ ] Écrire les tests « recognises the class and preserves the played octave » et « refuses an empty or malformed index and unreadable payloads ». Avec `const f = pitchClasses` et `const members = f.members({ pitches: ['F', 'A', 'C'] })`, vérifier les assertions suivantes.
+- [x] Écrire les tests « recognises the class and preserves the played octave » et « refuses an empty or malformed index and unreadable payloads ». Avec `const f = pitchClasses` et `const members = f.members({ pitches: ['F', 'A', 'C'] })`, vérifier les assertions suivantes.
 
 ```ts
 for (const midi of [57, 69]) {
@@ -50,10 +50,10 @@ for (const payload of [null, {}, { midi: NaN }, { midi: 60.5 }, { midi: -1 }, { 
 }
 ```
 
-- [ ] Lancer `npx vitest run --project server src/lib/domain/families/music/pitchClasses.spec.ts`. Constater l’absence de la famille.
-- [ ] Implémenter `pitchClasses` d’identifiant `pitch-classes`. Utiliser des classes canoniques uniques en ordre de première apparition, sans attribut instrumental. `member` retrouve une classe par son id, `named` la classe entendue sans filtre, `heard` la classe dans l’index complet, `recognise` dans les membres admis. Valider le MIDI entier de 0 à 127. Ne déduire aucune confusion de doigté. Conserver le contrat d’observation illisible en amont du juge.
-- [ ] Relancer la commande et vérifier que tous les tests passent. Vérifier aussi `expect(f.named({ midi: 64 })?.id).toBe('E')` et `expect(f.heard({ pitches: ['F'] }, { midi: 64 })).toBeNull()`.
-- [ ] Commit `feat: recognise pitch classes independently of octave`.
+- [x] Lancer `npx vitest run --project server src/lib/domain/families/music/pitchClasses.spec.ts`. Constater l’absence de la famille.
+- [x] Implémenter `pitchClasses` d’identifiant `pitch-classes`. Utiliser des classes canoniques uniques en ordre de première apparition, sans attribut instrumental. `member` retrouve une classe par son id, `named` la classe entendue sans filtre, `heard` la classe dans l’index complet, `recognise` dans les membres admis. Valider le MIDI entier de 0 à 127. Ne déduire aucune confusion de doigté. Conserver le contrat d’observation illisible en amont du juge.
+- [x] Relancer la commande et vérifier que tous les tests passent. Vérifier aussi `expect(f.named({ midi: 64 })?.id).toBe('E')` et `expect(f.heard({ pitches: ['F'] }, { midi: 64 })).toBeNull()`.
+- [x] Commit `feat: recognise pitch classes independently of octave`.
 
 ## Tâche 2 — Dériver le matériau d’un changement
 
@@ -61,7 +61,7 @@ for (const payload of [null, {}, { midi: NaN }, { midi: 60.5 }, { midi: -1 }, { 
 
 **Interfaces** — Exporter `MUSIC_DERIVATIONS` conforme à `Record<string, IndexDerivation>` de `../index` (import de type). Chaque `index(item: unknown, context: IndexContext): PitchClassIndex` lit un `ChangeItem`. Utiliser `gridById`, `gridChanges`, `triadOf`, `chordTones`, `parseSpelledNote` et `pitchOfSpelled`.
 
-- [ ] Enregistrer dans le test une grille 4/4 de trois mesures, un changement par premier temps, Fmaj7 → G7 → Fmaj7. Utiliser un identifiant réservé au fichier de test, sans vider le registre du catalogue. Écrire « resolves the triad or the material of this occurrence » et « rejects missing material without falling back to the triad ». Le raccourci de test `read(name, index, params)` appelle la dérivation avec `{ grid: id, index }` et `{ of: {}, params }`.
+- [x] Enregistrer dans le test une grille 4/4 de trois mesures, un changement par premier temps, Fmaj7 → G7 → Fmaj7. Utiliser un identifiant réservé au fichier de test, sans vider le registre du catalogue. Écrire « resolves the triad or the material of this occurrence » et « rejects missing material without falling back to the triad ». Le raccourci de test `read(name, index, params)` appelle la dérivation avec `{ grid: id, index }` et `{ of: {}, params }`.
 
 ```ts
 const params = {
@@ -81,10 +81,10 @@ expect(() => read('change-material', 0, {})).toThrow(/materials/);
 expect(() => read('change-triad', 3, params)).toThrow(/3/);
 ```
 
-- [ ] Lancer `npx vitest run --project server src/lib/domain/families/music/derivations.spec.ts` et constater l’absence des dérivations.
-- [ ] Déclarer les deux dérivations pour `family: 'pitch-classes'`, `reads: ['change']`. La première projette la triade existante. La seconde lit une liste de noms de notes par grille et rang de changement après fusion des symboles contigus. Cette forme de données est expérimentale et privée au lot. Valider le rang, la présence de la clé propre, la liste non vide et les graphies avant de dédupliquer. Lever une erreur nommant le chemin fautif. Ne jamais modifier les paramètres.
-- [ ] Ajouter « rejects an empty or misspelled row » avec `expect(() => read('change-material', 0, { materials: { [id]: [row] } })).toThrow(/materials/)` pour `row` valant `[]` puis `['H']`. Relancer les deux suites par `npx vitest run --project server src/lib/domain/families/music`. Vérifier leur succès.
-- [ ] Commit `feat: derive pitch classes from a grid change or its assigned material`.
+- [x] Lancer `npx vitest run --project server src/lib/domain/families/music/derivations.spec.ts` et constater l’absence des dérivations.
+- [x] Déclarer les deux dérivations pour `family: 'pitch-classes'`, `reads: ['change']`. La première projette la triade existante. La seconde lit une liste de noms de notes par grille et rang de changement après fusion des symboles contigus. Cette forme de données est expérimentale et privée au lot. Valider le rang, la présence de la clé propre, la liste non vide et les graphies avant de dédupliquer. Lever une erreur nommant le chemin fautif. Ne jamais modifier les paramètres.
+- [x] Ajouter « rejects an empty or misspelled row » avec `expect(() => read('change-material', 0, { materials: { [id]: [row] } })).toThrow(/materials/)` pour `row` valant `[]` puis `['H']`. Relancer les deux suites par `npx vitest run --project server src/lib/domain/families/music`. Vérifier leur succès.
+- [x] Commit `feat: derive pitch classes from a grid change or its assigned material`.
 
 ## Tâche 3 — Compiler deux définitions et vérifier la frontière publique
 
@@ -92,19 +92,20 @@ expect(() => read('change-triad', 3, params)).toThrow(/3/);
 
 **Interfaces** — Utiliser les aides locales `definition`, `planned`, `GRID_ROUND`, `compileRound` et le vrai `memberJudge` de `../../judges/member` depuis le test du compilateur.
 
-- [ ] Écrire « judges different material on the same change from data alone ». Reprendre la grille synthétique de la tâche 2. Construire deux définitions avec `definition('change', round, params)`. Dans une copie de l’attente simple de `GRID_ROUND`, utiliser `sensor: 'note'` et `content: { family: 'pitch-classes', of }`. Faire varier seulement `of` entre les deux dérivations. Compiler le premier changement avec les mêmes arguments que le test de grille existant. Le raccourci `accepts(of, midi)` lit `memberJudge.judge(plan.expectations[0].content!.value, { midi }).correct`.
+- [x] Écrire « judges different material on the same change from data alone ». Reprendre la grille synthétique de la tâche 2. Construire deux définitions avec `definition('change', round, params)`. Dans une copie de l’attente simple de `GRID_ROUND`, utiliser `sensor: 'note'` et `content: { family: 'pitch-classes', of }`. Faire varier seulement `of` entre les deux dérivations. Compiler le premier changement avec les mêmes arguments que le test de grille existant. Le raccourci `accepts(of, midi)` lit `memberJudge.judge(plan.expectations[0].content!.value, { midi }).correct`.
 
 ```ts
 expect([65, 69, 64].map((m) => accepts('change-triad', m))).toEqual([true, true, false]);
 expect([65, 69, 64].map((m) => accepts('change-material', m))).toEqual([false, true, true]);
 ```
 
-- [ ] Lancer `npx vitest run --project server src/lib/domain/exercise/round/compile.spec.ts`. Vérifier le refus de la famille inconnue.
-- [ ] Dans ce seul test synchrone, installer les entrées réelles avec `Object.assign` sur `FAMILIES` et `INDEX_DERIVATIONS` après vérification de leur absence. Nettoyer les seules clés ajoutées avec `Reflect.deleteProperty` dans `finally`. Ne remplacer ni le compilateur ni le juge. Ne pas modifier le type public des registres.
-- [ ] Dans `index.spec.ts`, vérifier hors de cette composition `expect(familyNamed('pitch-classes')).toBeNull()` et `expect(indexDerivation('pitch-classes', 'change', 'change-triad')).toBeNull()`. Ces assertions seront inversées au raccordement public.
-- [ ] Suivre le modèle de `families/core/boundaries.spec.ts` pour contrôler les imports directs des deux nouveaux modules. Refuser les modules guitare, manche, voicings et les imports de valeurs depuis le registre agrégateur. Vérifier le détecteur sur `expect(offendersIn({ 'x.ts': "import { notePlaces } from '../guitar/notePlaces';" })).toEqual(['x.ts'])` et sur les fichiers réels avec `expect(offendersIn(sources)).toEqual([])`.
-- [ ] Relancer `npx vitest run --project server src/lib/domain/families src/lib/domain/exercise/round/compile.spec.ts src/lib/domain/judges`. Vérifier tous les tests, puis `npm test && npm run check`. Exiger zéro échec et zéro erreur de type.
-- [ ] Commit `test: verify pitch selections through the round compiler`. Demander la revue indépendante avant intégration.
+- [x] Lancer `npx vitest run --project server src/lib/domain/exercise/round/compile.spec.ts`. Vérifier le refus de la famille inconnue.
+- [x] Dans ce seul test synchrone, installer les entrées réelles avec `Object.assign` sur `FAMILIES` et `INDEX_DERIVATIONS` après vérification de leur absence. Nettoyer les seules clés ajoutées avec `Reflect.deleteProperty` dans `finally`. Ne remplacer ni le compilateur ni le juge. Ne pas modifier le type public des registres.
+- [x] Dans `index.spec.ts`, vérifier hors de cette composition `expect(familyNamed('pitch-classes')).toBeNull()` et `expect(indexDerivation('pitch-classes', 'change', 'change-triad')).toBeNull()`. Ces assertions seront inversées au raccordement public.
+- [x] Suivre le modèle de `families/core/boundaries.spec.ts` pour contrôler les imports directs des deux nouveaux modules. Refuser les modules guitare, manche, voicings et les imports de valeurs depuis le registre agrégateur. Vérifier le détecteur sur `expect(offendersIn({ 'x.ts': "import { notePlaces } from '../guitar/notePlaces';" })).toEqual(['x.ts'])` et sur les fichiers réels avec `expect(offendersIn(sources)).toEqual([])`.
+- [x] Relancer `npx vitest run --project server src/lib/domain/families src/lib/domain/exercise/round/compile.spec.ts src/lib/domain/judges`. Vérifier tous les tests, puis `npm test && npm run check`. Exiger zéro échec et zéro erreur de type.
+- [x] Commit `test: verify pitch selections through the round compiler`.
+- [x] Demander la revue indépendante avant intégration.
 
 ## Suite du chantier
 
