@@ -1,11 +1,14 @@
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-const sources = import.meta.glob(['./{pitchClasses,derivations}.ts', '../../grid/symbols.ts'], {
-	query: '?raw',
-	import: 'default',
-	eager: true
-}) as Record<string, string>;
+const sources = import.meta.glob(
+	['/src/lib/domain/families/music/**/*.ts', '/src/lib/domain/grid/symbols.ts'],
+	{
+		query: '?raw',
+		import: 'default',
+		eager: true
+	}
+) as Record<string, string>;
 
 function forbidden(module: ts.Expression, typeOnly = false): boolean {
 	if (!ts.isStringLiteral(module)) return false;
@@ -50,19 +53,23 @@ function violatesBoundary(node: ts.Node): boolean {
 }
 
 function offendersIn(files: Record<string, string>): string[] {
-	return Object.keys(files).filter((path) =>
-		violatesBoundary(ts.createSourceFile(path, files[path], ts.ScriptTarget.Latest, true))
-	);
+	return Object.keys(files)
+		.filter((path) => !path.endsWith('.spec.ts'))
+		.filter((path) =>
+			violatesBoundary(ts.createSourceFile(path, files[path], ts.ScriptTarget.Latest, true))
+		);
 }
 
 describe('pitch selection boundaries', () => {
 	it('keeps pitch selection and chord symbol parsing free of instrument dependencies', () => {
-		expect(Object.keys(sources).sort()).toEqual([
-			'../../grid/symbols.ts',
-			'./derivations.ts',
-			'./pitchClasses.ts'
-		]);
 		expect(offendersIn(sources)).toEqual([]);
+	});
+
+	it('actually scans the music folder and the chord symbols', () => {
+		expect(Object.keys(sources)).toContain('/src/lib/domain/families/music/pitchClasses.ts');
+		expect(Object.keys(sources)).toContain('/src/lib/domain/families/music/derivations.ts');
+		expect(Object.keys(sources)).toContain('/src/lib/domain/families/music/gridChanges.ts');
+		expect(Object.keys(sources)).toContain('/src/lib/domain/grid/symbols.ts');
 	});
 
 	it('flags guitar modules, the music barrel and runtime imports of the registry', () => {
