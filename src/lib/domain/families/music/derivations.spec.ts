@@ -3,7 +3,7 @@ import { registerGrid } from '../../grid';
 import { MUSIC_DERIVATIONS } from './derivations';
 
 const id = 'music-derivations-test';
-registerGrid(
+const registered = registerGrid(
 	{
 		id,
 		title: 'Returning harmony',
@@ -38,6 +38,10 @@ function read(
 }
 
 describe('pitch classes of a change', () => {
+	it('registers its grid without an id conflict', () => {
+		expect(registered).toBeNull();
+	});
+
 	it('resolves the triad or the material of this occurrence', () => {
 		expect(read('change-triad', 0, params).pitches).toEqual(['F', 'A', 'C']);
 		expect(read('change-triad', 1, params).pitches).toEqual(['G', 'B', 'D']);

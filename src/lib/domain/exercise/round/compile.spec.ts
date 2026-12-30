@@ -360,7 +360,7 @@ describe('compileRound', () => {
 
 	it('judges different material on the same change from data alone', () => {
 		const grid = 'pitch-selection-test';
-		registerGrid(
+		const registered = registerGrid(
 			{
 				id: grid,
 				title: 'Returning harmony',
@@ -375,6 +375,7 @@ describe('compileRound', () => {
 			},
 			grid
 		);
+		expect(registered).toBeNull();
 		const params = {
 			materials: {
 				[grid]: [
