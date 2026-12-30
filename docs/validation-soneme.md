@@ -1,6 +1,6 @@
 # Validation de Soneme dans Neckspert
 
-Branche locale `feat/soneme-10`. En attente de validation en jeu réel avant toute fusion. Le premier commit `4392be40` reprend les modifications audio du répertoire de travail qui avaient été testées en jeu. Il sert de référence pour la comparaison. Le moteur historique du dernier commit public de Neckspert est différent.
+Validation en jeu sur plusieurs exercices actuels. Aucune erreur signalée sur la guitare électrique testée. Les erreurs sont moins fréquentes sur l’acoustique et restent à traiter dans #40. Le premier commit `4392be40` reprend les modifications audio du répertoire de travail qui avaient été testées en jeu. Il sert de référence pour la comparaison. Le moteur historique du dernier commit public de Neckspert est différent.
 
 ## Essai dans le navigateur
 
@@ -10,17 +10,20 @@ Lancer `npm run dev -- --host localhost --port 5174 --strictPort` depuis ce work
 2. Essayer [Trouver une note sur une corde](http://localhost:5174/session?exercise=locate-note-string), puis [Ancrer un accord sur sa fondamentale](http://localhost:5174/session?exercise=chord-anchor). Vérifier les notes graves, les répétitions rapides, les aigus et les transitions note seule vers accord.
 3. Vérifier pause, reprise et redémarrage. En cas d’écart, conserver le diagnostic avec l’entrée, le gain et le moteur utilisés.
 
-## Paquet privé
+## Installation et mise à jour
 
-Soneme `0.1.0-alpha.0`, commit `5abea939080c2807cf5a21431bef3089c8aaacc5`. Le paquet compilé est local et ignoré par Git. Son intégrité figure dans le lockfile. Une installation directe de cette révision via Git ne fournissait pas le dossier dist. Sur une copie neuve, utiliser Node 22.23.3 et construire l’archive depuis un clone privé contenant ce commit avant npm ci.
+Le dépôt public contient dans `vendor/` le sous-ensemble compilé de Soneme 0.1.0-alpha.0 utilisé par le navigateur, révision `5abea939080c2807cf5a21431bef3089c8aaacc5`. Le lockfile fixe son intégrité. Une copie neuve de Neckspert se construit avec `npm ci` et `npm run build` sans accès au dépôt privé. La publication sur npm est inutile.
+
+Pour mettre à jour le paquet depuis le dépôt source, modifier la révision dans `scripts/pack-soneme.sh` et le chemin dans `package.json`, puis exécuter avec la version de Node indiquée dans `.nvmrc` :
 
 ```sh
 sh scripts/pack-soneme.sh /chemin/absolu/vers/soneme
+npm install --package-lock-only --ignore-scripts
 npm ci
 npm test && npm run check && npm run build
 ```
 
-Le dépôt de Neckspert est public. La CI publique ne dispose pas de cette archive. Avant une éventuelle publication, résoudre la distribution privée et la visibilité du code dans le bundle navigateur. Ne pas ajouter l’archive au dépôt. Conserver les implémentations locales jusqu’à validation. Le sélecteur local est un retour fonctionnel avec le paquet installé. Pour se passer du paquet, la référence autonome reste le premier commit de la branche.
+Vérifier le contenu de l’archive avant de la versionner, retirer l’ancienne et rejouer les comparaisons ci-dessous. Le moteur local reste disponible pour la comparaison.
 
 ## Périmètre
 
@@ -51,4 +54,4 @@ Le harnais rejoue les mêmes blocs de 512 échantillons et échoue au premier é
 | 4 exports DI du 29 décembre | 89/98 | 38/38 essais contestés conformes |
 | Extrait micro du 30 décembre | 2/4 | 1 mauvaise hauteur et 1 absence |
 
-Les 1 166 rapports d’accord, dont 352 finaux, coïncident sur les quatre exports comportant les attentes d’accord. Un export DI sans ces attentes contribue uniquement aux notes. Le nombre de rapports ne mesure pas un taux de réussite des accords. Le test de décalage simulé retrouve 30 ms et les tests des clics enregistrés passent. Chrome avec micro simulé atteint la deuxième consigne des deux exercices. La boucle matérielle et le jeu réel restent à valider.
+Les 1 166 rapports d’accord, dont 352 finaux, coïncident sur les quatre exports comportant les attentes d’accord. Un export DI sans ces attentes contribue uniquement aux notes. Le nombre de rapports ne mesure pas un taux de réussite des accords. Le test de décalage simulé retrouve 30 ms et les tests des clics enregistrés passent. Chrome avec micro simulé atteint la deuxième consigne des deux exercices. La boucle de calibration matérielle reste à vérifier séparément.

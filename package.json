@@ -34,7 +34,7 @@
 	"dependencies": {
 		"dexie": "^4.4.6",
 		"pitchy": "^4.1.0",
-		"soneme": "file:.soneme/soneme-5abea939080c2807cf5a21431bef3089c8aaacc5.tgz",
+		"soneme": "file:vendor/soneme-runtime-5abea939080c2807cf5a21431bef3089c8aaacc5.tgz",
 		"ts-fsrs": "^5.4.2",
 		"vexflow": "5.0.0"
 	}
