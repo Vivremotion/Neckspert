@@ -57,11 +57,7 @@ export function placeAttacks(
  * The slots are sorted, so the closest one stands at the insertion point of the attack: a
  * dichotomy, not a scan of every slot.
  */
-function nearestSlot(
-	attack: number,
-	slotsS: readonly number[],
-	toleranceS: number
-): number | null {
+function nearestSlot(attack: number, slotsS: readonly number[], toleranceS: number): number | null {
 	let lo = 0;
 	let hi = slotsS.length;
 	while (lo < hi) {

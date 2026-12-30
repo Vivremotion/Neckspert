@@ -42,7 +42,8 @@ function divisionsOf(plan: RoundPlan): number[] | null {
  * free time are refused.
  */
 function validatePhrase(plan: RoundPlan): string | null {
-	if (plan.policy.correction) return 'a phrase refuses correction: one attack is judged where it stands';
+	if (plan.policy.correction)
+		return 'a phrase refuses correction: one attack is judged where it stands';
 	if (plan.expectations.length === 0) return 'a phrase needs at least one range';
 	const sensors = new Set(plan.expectations.map((e) => e.sensor));
 	if (sensors.size > 1) {
@@ -51,9 +52,11 @@ function validatePhrase(plan: RoundPlan): string | null {
 	let expected = Fraction.ZERO;
 	let windowMs: number | null = null;
 	for (const [i, e] of plan.expectations.entries()) {
-		if (e.at === null) return `expectation ${i} is in free time: a phrase times its attacks on the tempo map`;
+		if (e.at === null)
+			return `expectation ${i} is in free time: a phrase times its attacks on the tempo map`;
 		if (e.span === 'point') return `expectation ${i} is a point: a phrase listens over ranges`;
-		if (e.role !== 'target') return `expectation ${i} is a judged rest: a phrase leaves silence free`;
+		if (e.role !== 'target')
+			return `expectation ${i} is a judged rest: a phrase leaves silence free`;
 		const order = e.at.compare(expected);
 		if (order < 0) return `expectations overlap at ${e.at}: a phrase's ranges are contiguous`;
 		if (order > 0) return `a rupture at ${e.at}: a phrase's ranges are contiguous`;
@@ -189,8 +192,7 @@ class PhrasePairing implements Pairing {
 		const extra: number[] = [];
 		for (const [i, time] of attacks.entries()) {
 			const slot = placement[i];
-			const range =
-				slot !== null ? this.ranges[this.slotRange![slot]] : this.heardRange(time);
+			const range = slot !== null ? this.ranges[this.slotRange![slot]] : this.heardRange(time);
 			const reading = this.kept.get(time)!;
 			pairs.push({
 				expectation: range.expectation,

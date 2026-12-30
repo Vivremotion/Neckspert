@@ -91,7 +91,7 @@ describe('the two placement strategies on deterministic traces', () => {
 			}
 		}
 		// The one exact assertion of the analytic table: 100 % at 100 bpm, ±80 ms.
-	expect(coverage['100 bpm ±80 ms']).toBe(1);
+		expect(coverage['100 bpm ±80 ms']).toBe(1);
 		expect(coverage['120 bpm ±80 ms']).toBe(1);
 		// Recorded for the plan's end (a 1 ms sweep counts both edges, so it may differ slightly
 		// from the analytic shares):

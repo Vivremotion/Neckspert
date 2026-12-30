@@ -120,7 +120,7 @@ Couverture temporelle mesurée au pas de 1 ms (les 600 positions entières en ms
 | Tempo   | ±20 ms | ±30 ms | ±50 ms | ±80 ms |
 | ------- | -----: | -----: | -----: | -----: |
 | 80 bpm  | 32,5 % | 48,5 % | 70,4 % | 92,8 % |
-| 100 bpm | 41,0 % | 57,3 % | 83,7 % | 100 %  |
-| 120 bpm | 48,8 % | 65,2 % | 90,4 % | 100 %  |
+| 100 bpm | 41,0 % | 57,3 % | 83,7 % |  100 % |
+| 120 bpm | 48,8 % | 65,2 % | 90,4 % |  100 % |
 
 L’exclusivité ne change rien pour une attaque isolée ; sur les attaques groupées, `nearest` partage la position (toutes placées), `exclusive` en place au plus une par position. Le mode `phrase` n’est pas enregistré dans `ROUND_MODES` : injecté par `modes` dans les tests seulement.

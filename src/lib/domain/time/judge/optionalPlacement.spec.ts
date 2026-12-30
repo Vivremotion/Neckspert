@@ -20,14 +20,14 @@ function bruteForceExclusive(
 		const cost = pairs.reduce((sum, [a, s]) => sum + Math.abs(attacksS[a] - slotsS[s]), 0);
 		const assignment: (number | null)[] = attacksS.map(() => null);
 		for (const [a, s] of pairs) assignment[a] = s;
-		const key = [...pairs]
-			.sort((x, y) => x[1] - y[1] || x[0] - y[0])
-			.flatMap(([a, s]) => [s, a]);
+		const key = [...pairs].sort((x, y) => x[1] - y[1] || x[0] - y[0]).flatMap(([a, s]) => [s, a]);
 		if (
 			!best ||
 			count > best.count ||
 			(count === best.count && cost < best.cost - eps) ||
-			(count === best.count && Math.abs(cost - best.cost) <= eps && key.join(',') < best.key.join(','))
+			(count === best.count &&
+				Math.abs(cost - best.cost) <= eps &&
+				key.join(',') < best.key.join(','))
 		) {
 			best = { count, cost, key, assignment };
 		}
@@ -76,7 +76,11 @@ describe('placeAttacks', () => {
 		// Two attacks exactly 20 ms either side of a pulse: the anterior attack takes it,
 		// whatever other slots exist out of reach.
 		expect(placeAttacks([0.98, 1.02], [1.0], 20, 'exclusive')).toEqual([0, null]);
-		for (const slots of [[0.4, 1.0], [1.0, 1.6], [0.4, 1.0, 1.6]]) {
+		for (const slots of [
+			[0.4, 1.0],
+			[1.0, 1.6],
+			[0.4, 1.0, 1.6]
+		]) {
 			const placement = placeAttacks([0.98, 1.02], slots, 20, 'exclusive');
 			expect(placement[0]).toBe(slots.indexOf(1.0));
 			expect(placement[1]).toBeNull();
@@ -122,9 +126,15 @@ describe('placeAttacks', () => {
 			return best;
 		};
 		const cases: [number[], number[]][] = [
-			[[0.97, 1.03, 1.025], [1, 1.05]],
+			[
+				[0.97, 1.03, 1.025],
+				[1, 1.05]
+			],
 			[[0.5, 1.0, 1.4], [1.0]],
-			[[1.028, 1.048], [1, 1.05]],
+			[
+				[1.028, 1.048],
+				[1, 1.05]
+			],
 			[[0.969, 1.031], [1]],
 			[[1.0], [0.97, 1.0, 1.03]]
 		];

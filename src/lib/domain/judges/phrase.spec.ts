@@ -5,11 +5,7 @@ import { Fraction } from '../time/fraction';
 import { ROUND_MODES } from '../time/modes';
 import type { PlacementStrategy } from '../time/judge/optionalPlacement';
 import { phrasePairing } from '../time/modes/phrase';
-import type {
-	PairingResult,
-	RoundModes,
-	VerdictMode
-} from '../time/modes/types';
+import type { PairingResult, RoundModes, VerdictMode } from '../time/modes/types';
 import type { RoundPlan } from '../time/plan';
 import { PlanRound, type RoundOutcome } from '../time/round';
 import { F, mapAt } from '../time/modes/testing/plans';
@@ -138,21 +134,23 @@ function playPhrase(options: {
 describe('a phrase round through PlanRound', () => {
 	it('does not know the phrase mode in the public registry', () => {
 		expect(Object.hasOwn(ROUND_MODES.pairings, 'phrase')).toBe(false);
-		expect(() =>
-			new PlanRound({
-				plan: phrasePlan(30, [1, 2, 3, 4]),
-				clock: { map: mapAt(100), start: Fraction.ZERO },
-				judges: contentJudges,
-				latency: { ms: 0, provenance: 'system' },
-				thresholds: null
-			})
+		expect(
+			() =>
+				new PlanRound({
+					plan: phrasePlan(30, [1, 2, 3, 4]),
+					clock: { map: mapAt(100), start: Fraction.ZERO },
+					judges: contentJudges,
+					latency: { ms: 0, provenance: 'system' },
+					thresholds: null
+				})
 		).toThrow('unknown pairing mode: phrase');
 	});
 
 	it('decides time before content', () => {
 		withPitchClasses(() => {
 			const at = (time: number, midi: number, windowMs = 30) =>
-				playPhrase({ windowMs, divisions: [1, 2, 3, 4], attacks: [{ time, midi }] }).result!.pairs[0];
+				playPhrase({ windowMs, divisions: [1, 2, 3, 4], attacks: [{ time, midi }] }).result!
+					.pairs[0];
 
 			// Si (B): in the G7 range only.
 			expect(at(0.67, B).expectation).toBe(1);
