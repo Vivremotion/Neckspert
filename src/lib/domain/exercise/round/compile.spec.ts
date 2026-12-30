@@ -7,7 +7,7 @@ import {
 } from '$lib/testing/testSkills';
 import type { SkillId } from '$lib/domain/skill/types';
 import { describe, expect, it } from 'vitest';
-import { gridById, gridChanges, triadOf } from '$lib/domain/grid';
+import { gridById, gridChanges, registerGrid, triadOf } from '$lib/domain/grid';
 import { CLIMB_PASSAGES } from '$lib/testing/changesPassages';
 import { chordShapes } from '$lib/domain/families/guitar/chordShapes';
 import { FORM_MAJ7 } from '$lib/testing/arpeggioExercise';
@@ -20,6 +20,10 @@ import { parseLilyPond } from '../../time/notation/lilypond';
 import type { ExerciseDefinition } from '../types';
 import { DEFAULT_RESPONSE_WINDOWS } from '../windows';
 import type { PlannedItem } from '../../types';
+import { FAMILIES, INDEX_DERIVATIONS } from '../../families';
+import { MUSIC_DERIVATIONS } from '../../families/music/derivations';
+import { pitchClasses } from '../../families/music/pitchClasses';
+import { memberJudge } from '../../judges/member';
 import { admittedMembers, type MemberContent } from '../../judges';
 import {
 	compileRound,
@@ -352,6 +356,60 @@ describe('compileRound', () => {
 			countEndsOn: 'target',
 			policy: gridChange
 		});
+	});
+
+	it('judges different material on the same change from data alone', () => {
+		const grid = 'pitch-selection-test';
+		registerGrid(
+			{
+				id: grid,
+				title: 'Returning harmony',
+				beatsPerBar: 4,
+				bars: 3,
+				chords: [
+					{ bar: 1, beat: 1, symbol: 'Fmaj7' },
+					{ bar: 1, beat: 3, symbol: 'Fmaj7' },
+					{ bar: 2, beat: 1, symbol: 'G7' },
+					{ bar: 3, beat: 1, symbol: 'Fmaj7' }
+				]
+			},
+			grid
+		);
+		const params = {
+			materials: {
+				[grid]: [
+					['A', 'C', 'E'],
+					['Bb', 'A#', 'D'],
+					['F', 'G', 'A', 'C', 'D']
+				]
+			}
+		};
+		function accepts(of: string, midi: number) {
+			const round = structuredClone(GRID_ROUND);
+			round.expectations[0].sensor = 'note';
+			round.expectations[0].content = { family: 'pitch-classes', of };
+			const plan = compileRound(
+				definition('change', round, params),
+				planned('change', { grid, index: 0 }, null),
+				meter,
+				{ previewBeats: PREVIEW, fromRunStart: null }
+			);
+			return memberJudge.judge(plan.expectations[0].content!.value, { midi }).correct;
+		}
+
+		// Keep these selections local until the change presenter can listen for notes.
+		const names = Object.keys(MUSIC_DERIVATIONS);
+		expect(Object.hasOwn(FAMILIES, pitchClasses.id)).toBe(false);
+		for (const name of names) expect(Object.hasOwn(INDEX_DERIVATIONS, name)).toBe(false);
+		try {
+			Object.assign(FAMILIES, { [pitchClasses.id]: pitchClasses });
+			Object.assign(INDEX_DERIVATIONS, MUSIC_DERIVATIONS);
+			expect([65, 69, 64].map((m) => accepts('change-triad', m))).toEqual([true, true, false]);
+			expect([65, 69, 64].map((m) => accepts('change-material', m))).toEqual([false, true, true]);
+		} finally {
+			Reflect.deleteProperty(FAMILIES, pitchClasses.id);
+			for (const name of names) Reflect.deleteProperty(INDEX_DERIVATIONS, name);
+		}
 	});
 
 	it('reads a number a level gives (the lead) and one a definition writes (a window)', () => {
