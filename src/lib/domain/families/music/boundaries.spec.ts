@@ -7,17 +7,21 @@ const sources = import.meta.glob('./{pitchClasses,derivations}.ts', {
 	eager: true
 }) as Record<string, string>;
 
-function forbidden(specifier: string): boolean {
+function forbidden(module: ts.Expression, typeOnly = false): boolean {
+	if (!ts.isStringLiteral(module)) return false;
 	const path = new URL(
-		specifier.replace(/^\$lib\//, '/src/lib/'),
+		module.text.replace(/^\$lib\//, '/src/lib/'),
 		'file:///src/lib/domain/families/music/'
 	).pathname
 		.replace(/\.[jt]s$/, '')
 		.replace(/\/(index)?$/, '');
 	return (
 		/\/(guitar|sets|triads)(\/|$)/.test(path) ||
-		/\/domain\/(families|music)$/.test(path) ||
-		/\/music\/(fretboard|voicing|voicingNotes|items|confusion|formNotes|candidates)$/.test(path)
+		(!typeOnly && path.endsWith('/domain/families')) ||
+		path.endsWith('/domain/music') ||
+		/\/music\/(fretboard|naming|voicing|voicingNotes|items|confusion|formNotes|candidates)$/.test(
+			path
+		)
 	);
 }
 
@@ -33,15 +37,14 @@ function onlyTypes(bindings: ts.NamedImportBindings | ts.NamedExportBindings | u
 function violatesBoundary(node: ts.Node): boolean {
 	if (ts.isImportDeclaration(node)) {
 		const clause = node.importClause;
-		if (clause?.isTypeOnly || (!clause?.name && onlyTypes(clause?.namedBindings))) return false;
-		return ts.isStringLiteral(node.moduleSpecifier) && forbidden(node.moduleSpecifier.text);
+		const typeOnly = clause?.isTypeOnly || (!clause?.name && onlyTypes(clause?.namedBindings));
+		return forbidden(node.moduleSpecifier, typeOnly);
 	}
 	if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
-		if (node.isTypeOnly || onlyTypes(node.exportClause)) return false;
-		return ts.isStringLiteral(node.moduleSpecifier) && forbidden(node.moduleSpecifier.text);
+		return forbidden(node.moduleSpecifier, node.isTypeOnly || onlyTypes(node.exportClause));
 	}
 	if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-		return ts.isStringLiteral(node.arguments[0]) && forbidden(node.arguments[0].text);
+		return forbidden(node.arguments[0]);
 	}
 	return ts.forEachChild(node, violatesBoundary) ?? false;
 }
@@ -62,6 +65,9 @@ describe('pitch selection boundaries', () => {
 		for (const source of [
 			"import { notePlaces } from '../guitar/notePlaces';",
 			"import { chordShapes } from '$lib/domain/families/guitar/chordShapes';",
+			"import type { StringSet } from '../../music/voicing';",
+			"export type { StringSet } from '../../music/voicing';",
+			"import { fretLabel, stringLabel } from '../../music/naming';",
 			"import { midiOnString } from '../../music/fretboard';",
 			"import { parseVoicingKey } from '$lib/domain/music/voicing';",
 			"import { chordTones } from '../../music';",
@@ -74,7 +80,7 @@ describe('pitch selection boundaries', () => {
 			"export { familyNamed } from '../index';",
 			"const families = import('../index');"
 		]) {
-			expect(offendersIn({ 'x.ts': source }), source).toEqual(['x.ts']);
+			expect.soft(offendersIn({ 'x.ts': source }), source).toEqual(['x.ts']);
 		}
 	});
 
