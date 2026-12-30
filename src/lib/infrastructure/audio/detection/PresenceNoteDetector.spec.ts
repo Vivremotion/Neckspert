@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { NoteOnset, NoteRejection } from '$lib/application/ports';
 import { FakeAttackDetector } from '$lib/testing/fakes';
+import { WebAudioAttackDetector } from '../attacks/WebAudioAttackDetector';
 import { ATTACK_NOTICE_S } from '../chords/constants';
 import { PresenceNoteDetector } from './PresenceNoteDetector';
 import { FakeFrameSource } from '../chords/testing/frames';
@@ -47,7 +48,7 @@ describe('PresenceNoteDetector', () => {
 		);
 	});
 
-	it('tells one note per attack, the strongest, when a transient turns several notes on', () => {
+	it('never reports several notes on a strum', () => {
 		// A chord strum turns many notes on at once; the note sensor must tell one per attack.
 		const { source, attacks, notes } = setup([57, 64, 69]); // A major: several notes ring together
 		source.playUntil(1.0 + ATTACK_NOTICE_S);
@@ -92,5 +93,105 @@ describe('PresenceNoteDetector', () => {
 		source.playUntil();
 		expect(notes).toEqual([]);
 		expect(rejections.some((r) => r.reason === 'no-pitch')).toBe(true);
+	});
+});
+
+describe('attack-aligned pitch', () => {
+	it.each([44100, 48000, 96000])(
+		'plays sixteenths at 150 bpm through both sensors at %i Hz',
+		(rate) => {
+			const midis = [40, 41, 42, 42, 43, 44, 55, 67, 60, 59, 64, 69, 76, 45, 46, 47];
+			const signal = new Float32Array(Math.round(rate * 2.2));
+			for (const [i, midi] of midis.entries()) {
+				const samples = synthChordSignal([midi], rate, { durationS: 0.1 });
+				const fade = rate * 0.005;
+				const offset = Math.round((0.25 + i / 10) * rate);
+				for (let j = 0; j < samples.length; j++)
+					signal[offset + j] = samples[j] * Math.min(1, (samples.length - j) / fade);
+			}
+			const source = new FakeFrameSource(rate, signal);
+			let now = 0;
+			source.onFrame((frame) => {
+				now = frame.frameTime + frame.samples.length / rate;
+			});
+			const detector = new PresenceNoteDetector(source, new WebAudioAttackDetector(source));
+			const notes: NoteOnset[] = [];
+			detector.onNote((note) => {
+				expect(now - note.time).toBeLessThan(0.2);
+				notes.push(note);
+			});
+			source.playUntil();
+			expect(notes.map((n) => n.midi)).toEqual(midis);
+		}
+	);
+
+	it.each([16000, 44100, 48000, 96000])(
+		'separates adjacent low frets and repeated notes 100 ms apart at %i Hz',
+		(rate) => {
+			const frequencies = [82.407, 87.307, 92.499, 92.499, 82.407, 329.628];
+			const start = 0.25;
+			const signal = new Float32Array(rate * 1.25);
+			for (const [i, hz] of frequencies.entries()) {
+				const from = Math.round(rate * (start + i / 10));
+				for (let j = 0; j < rate / 10; j++) {
+					const t = j / rate;
+					const phase = 2 * Math.PI * hz * t;
+					signal[from + j] =
+						(i === 3 ? 0.025 : 0.12) *
+						Math.min(1, t / 0.002) *
+						Math.exp(-4 * t) *
+						(Math.sin(phase) + 1.4 * Math.sin(2 * phase) + 0.35 * Math.sin(3 * phase));
+				}
+			}
+			const source = new FakeFrameSource(rate, signal);
+			const attacks = new FakeAttackDetector();
+			const detector = new PresenceNoteDetector(source, attacks);
+			const notes: NoteOnset[] = [];
+			const rejected: NoteRejection[] = [];
+			detector.onNote((n) => notes.push(n));
+			detector.onRejected((r) => rejected.push(r));
+			for (let i = 0; i < frequencies.length; i++) {
+				const time = start + i / 10;
+				// A delayed attack notice can arrive when the next string already sounds.
+				source.playUntil(time + 0.13);
+				attacks.emit({ time, strength: 1 });
+				source.playUntil(time + 0.18);
+				expect(notes.at(-1)?.time).toBe(time);
+			}
+			source.playUntil();
+			expect(notes.map((n) => n.midi)).toEqual([40, 41, 42, 42, 40, 64]);
+			expect(rejected).toEqual([]);
+		}
+	);
+
+	it('never rejects a note it has already reported', () => {
+		const { source, attacks, notes, rejections } = setup([64]);
+		source.playUntil(1.16);
+		attacks.emit({ time: 1, strength: 1 });
+		source.playUntil();
+		expect(notes.map((n) => n.midi)).toEqual([64]);
+		expect(rejections).toEqual([]);
+	});
+
+	it('does not turn a steady in-range hum or ten seconds of noise into notes even with attack notices', () => {
+		const rate = 48000;
+		let seed = 42;
+		const samples = Float32Array.from({ length: rate * 12 }, (_, i) => {
+			seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+			const noise = (seed / 2 ** 32 - 0.5) * 0.1;
+			return i < rate * 2 ? 0.12 * Math.sin((2 * Math.PI * 120 * i) / rate) + noise * 0.01 : noise;
+		});
+		const source = new FakeFrameSource(rate, samples);
+		const attacks = new FakeAttackDetector();
+		const detector = new PresenceNoteDetector(source, attacks);
+		const notes: NoteOnset[] = [];
+		detector.onNote((n) => notes.push(n));
+		for (let i = 2; i < 120; i++) {
+			const time = i / 10;
+			source.playUntil(time + 0.08);
+			attacks.emit({ time, strength: 1 });
+		}
+		source.playUntil();
+		expect(notes).toEqual([]);
 	});
 });

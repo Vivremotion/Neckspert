@@ -1,8 +1,7 @@
 /**
- * Standalone detection library: raw audio in, musical information out. The note tracker is the
- * core (streaming note on/off events with pitch, velocity, pressure, brightness, confidence and
- * duration, plus an optional per-frame presence map); a chord matcher can be layered on top of
- * its output. No domain knowledge lives here — the app decides what the notes mean.
+ * Standalone detection library. AttackPitchReader reads one pitch per supplied attack.
+ * The polyphonic tracker emits note on/off events and optional presence frames for the
+ * chord matcher. The caller supplies the audio clock and decides what the notes mean.
  */
 export {
 	HARMONICS,
@@ -38,3 +37,4 @@ export {
 	type ChordScore
 } from './chordMatcher';
 export { fftSizeForMs, FrameSlicer, hannWindow } from './spectral';
+export { AttackPitchReader, type AttackPitch } from './attackPitch';

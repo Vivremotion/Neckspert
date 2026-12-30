@@ -1,3 +1,5 @@
+import { isBuiltInMicLabel, scaleSamples } from './inputGain';
+export { isBuiltInMicLabel } from './inputGain';
 import type {
 	AudioInputDevice,
 	DiagnosticInputInfo,
@@ -24,20 +26,6 @@ function rmsOf(frame: Float32Array): number {
 	let sum = 0;
 	for (let i = 0; i < frame.length; i++) sum += frame[i] * frame[i];
 	return Math.sqrt(sum / Math.max(1, frame.length));
-}
-
-/** Heuristic: browsers expose no built-in flag, only a label (the MacBook mic, a "built-in" one). */
-export function isBuiltInMicLabel(label: string): boolean {
-	return /macbook|built-?in|internal|intégr|interne/i.test(label);
-}
-
-function scaleSamples(samples: Float32Array, gain: number): Float32Array {
-	const out = new Float32Array(samples.length);
-	for (let i = 0; i < samples.length; i++) {
-		const value = samples[i] * gain;
-		out[i] = value > 1 ? 1 : value < -1 ? -1 : value;
-	}
-	return out;
 }
 
 /**

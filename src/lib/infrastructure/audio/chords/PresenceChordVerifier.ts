@@ -6,12 +6,8 @@ import type {
 	ChordVariantReport,
 	DiagnosticSink
 } from '$lib/application/ports';
-import {
-	createChordMatcher,
-	type ChordDecision,
-	type ChordMatcherParams
-} from '$lib/detect/chordMatcher';
-import { createNoteTracker, type NoteTracker } from '$lib/detect/noteTracker';
+import type { ChordDecision, ChordMatcherParams, PresenceEvent, NoteTracker } from 'soneme';
+import { detectionEngine, sonemeEngine, type DetectionEngine } from '../detectionEngine';
 import type { AudioFrame, FrameSource } from '../input/WebAudioInput';
 import {
 	ARPEGGIO_NOTES_SPAN_MS,
@@ -24,6 +20,10 @@ import {
 	STABLE_READINGS,
 	STRUM_STRENGTH
 } from './constants';
+
+// The local matcher pools by delivery block. Soneme timestamps exact FFT ends.
+// Keep the original clock at this boundary, including multiple hops per block.
+const PRESENCE_HOP_MS = 21;
 
 /** One attack being listened to: when its next reading is due, and its readings so far. */
 interface OpenWindow {
@@ -49,11 +49,13 @@ function pcGroup(midis: readonly number[]): string {
  * so the session core does not care which verifier answers.
  */
 export class PresenceChordVerifier implements ChordVerifierPort {
+	private readonly engine: DetectionEngine;
 	private readonly baseMatcherParams: ChordMatcherParams;
 	private readonly diagnostics: DiagnosticSink | undefined;
 	private matcher;
 	private tracker: NoteTracker | null = null;
 	private rate = 0;
+	private readonly pending: PresenceEvent[] = [];
 	private readonly listeners = new Set<(report: ChordReport) => void>();
 	private expectation: ChordExpectation | null = null;
 	private windows: OpenWindow[] = [];
@@ -64,8 +66,13 @@ export class PresenceChordVerifier implements ChordVerifierPort {
 	constructor(
 		private readonly input: FrameSource,
 		attacks: Pick<AttackDetectorPort, 'onAttack'>,
-		options: { matcher?: ChordMatcherParams; diagnostics?: DiagnosticSink } = {}
+		options: {
+			engine?: DetectionEngine;
+			matcher?: ChordMatcherParams;
+			diagnostics?: DiagnosticSink;
+		} = {}
 	) {
+		this.engine = options.engine ?? detectionEngine;
 		this.diagnostics = options.diagnostics;
 		this.baseMatcherParams = options.matcher ?? {};
 		this.matcher = this.newMatcher();
@@ -75,7 +82,7 @@ export class PresenceChordVerifier implements ChordVerifierPort {
 
 	/** A matcher with the base params; the decision listener is re-attached by expect(). */
 	private newMatcher(params: ChordMatcherParams = this.baseMatcherParams) {
-		const matcher = createChordMatcher(params);
+		const matcher = this.engine.createChordMatcher(params);
 		matcher.on('decision', (d) => {
 			this.lastDecision = d;
 		});
@@ -112,11 +119,26 @@ export class PresenceChordVerifier implements ChordVerifierPort {
 	private onFrame({ samples, frameTime }: AudioFrame): void {
 		if (this.rate !== this.input.sampleRate) {
 			this.rate = this.input.sampleRate;
-			this.tracker = createNoteTracker({ sampleRate: this.rate, presence: true });
-			this.tracker.on('presence', (frame) => this.matcher.push(frame));
+			this.tracker = this.engine.createNoteTracker({
+				sampleRate: this.rate,
+				presence: true,
+				hopMs: PRESENCE_HOP_MS
+			});
+			this.tracker.on('presence', (frame) => {
+				if (this.engine.createNoteTracker === sonemeEngine.createNoteTracker)
+					this.pending.push(frame);
+				else this.matcher.push(frame);
+			});
 		}
 		const end = frameTime + samples.length / this.rate;
 		this.tracker?.push(samples, frameTime);
+		if (this.pending.length) {
+			const hop = Math.max(1, Math.round((PRESENCE_HOP_MS / 1000) * this.rate)) / this.rate;
+			this.pending.forEach((frame, i) =>
+				this.matcher.push({ ...frame, time: end - (this.pending.length - 1 - i) * hop })
+			);
+			this.pending.length = 0;
+		}
 		this.lastFrameEnd = end;
 		if (!this.expectation) return;
 

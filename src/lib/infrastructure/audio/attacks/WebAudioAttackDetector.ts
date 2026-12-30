@@ -1,6 +1,6 @@
 import type { AttackDetectorPort, AttackEvent, DiagnosticSink } from '$lib/application/ports';
 import type { FrameSource } from '../input/WebAudioInput';
-import { AttackTracker } from './AttackTracker';
+import { detectionEngine, type DetectionEngine } from '../detectionEngine';
 import type { AttackConfig } from './config';
 
 /** Journal kind of a detected attack. */
@@ -16,6 +16,7 @@ export class WebAudioAttackDetector implements AttackDetectorPort {
 	private stopFrames: (() => void) | null = null;
 	private readonly diagnostics: DiagnosticSink | undefined;
 	private readonly config: Partial<AttackConfig> | undefined;
+	private readonly engine: DetectionEngine;
 	private readonly channel: number | undefined;
 
 	constructor(
@@ -26,11 +27,13 @@ export class WebAudioAttackDetector implements AttackDetectorPort {
 			config?: Partial<AttackConfig>;
 			/** Stamped on every attack, for an input with several. */
 			channel?: number;
+			engine?: DetectionEngine;
 		} = {}
 	) {
 		this.diagnostics = options.diagnostics;
 		this.config = options.config;
 		this.channel = options.channel;
+		this.engine = options.engine ?? detectionEngine;
 	}
 
 	onAttack(callback: (attack: AttackEvent) => void): () => void {
@@ -45,13 +48,13 @@ export class WebAudioAttackDetector implements AttackDetectorPort {
 	private listen(): void {
 		// The input opens after the listener may be added: its rate is read as the frames come, and
 		// a tracker made for another rate is dropped. Nothing is built while the rate is unknown.
-		let tracker: AttackTracker | null = null;
+		let tracker: InstanceType<DetectionEngine['AttackTracker']> | null = null;
 		let trackerRate = 0;
 		this.stopFrames = this.source.onFrame(({ samples, frameTime }) => {
 			const rate = this.source.sampleRate;
 			if (!(rate > 0)) return;
 			if (!tracker || rate !== trackerRate) {
-				tracker = new AttackTracker(rate, this.config);
+				tracker = new this.engine.AttackTracker(rate, this.config);
 				trackerRate = rate;
 			}
 			for (const { time, strength, preAttack } of tracker.push(samples, frameTime)) {

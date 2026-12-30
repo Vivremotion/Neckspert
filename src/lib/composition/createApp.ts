@@ -46,7 +46,7 @@ export interface CreateAppOptions {
 	chordVerifier?: 'presence' | 'nnls';
 	/**
 	 * Which note detector answers the 'note' sensor: 'tracker' (the standalone detect lib's
-	 * noteTracker, default) or 'legacy' (attack + pitch windows).
+	 * AttackPitchReader, default) or 'legacy' (two-window confirmation).
 	 */
 	noteDetector?: 'tracker' | 'legacy';
 }

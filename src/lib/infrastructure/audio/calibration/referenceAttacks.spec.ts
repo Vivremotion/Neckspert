@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ATTACK_CONFIG } from '../attacks/config';
-import { AttackTracker } from '../attacks/AttackTracker';
+import { detectionEngine } from '../detectionEngine';
 import { appClick, feed } from '../attacks/testing/signals';
 import { readWav } from '../chords/testing/wav';
 import index from '../chords/fixtures/index.json';
@@ -47,7 +47,7 @@ function listenPhase(level: number): { signal: Float32Array; onsets: number[] } 
 
 function heardDelaysMs(config: Partial<typeof DEFAULT_ATTACK_CONFIG>, level: number): number[] {
 	const { signal, onsets } = listenPhase(level);
-	const attacks = feed(new AttackTracker(RATE, config), signal, RATE);
+	const attacks = feed(new detectionEngine.AttackTracker(RATE, config), signal, RATE);
 	return onsets.flatMap((t) => {
 		const a = attacks.find((x) => x.time >= t - 0.02 && x.time - t < 0.1);
 		return a ? [(a.time - t) * 1000] : [];
@@ -81,7 +81,7 @@ describe('the reference mic hears the clicks of the listen phase', () => {
 			const { sampleRate, samples } = readWav(Uint8Array.from(binary, (c) => c.charCodeAt(0)));
 			const gained = samples.map((v) => Math.max(-1, Math.min(1, v * f.builtInGain)));
 			const attacks = feed(
-				new AttackTracker(sampleRate, REFERENCE_ATTACK_CONFIG),
+				new detectionEngine.AttackTracker(sampleRate, REFERENCE_ATTACK_CONFIG),
 				gained,
 				sampleRate
 			);
