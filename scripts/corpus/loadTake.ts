@@ -12,7 +12,7 @@ export interface TakeMeta {
 	script: string;
 	style: string;
 	guitar: string;
-	input: { kind: string; deviceLabel: string; sampleRate: number };
+	input: { kind: string; deviceLabel: string; sampleRate: number; builtInGain?: number | null };
 	tempoBpm: number;
 	countInBeats: number;
 	latencyMs: number | null;
