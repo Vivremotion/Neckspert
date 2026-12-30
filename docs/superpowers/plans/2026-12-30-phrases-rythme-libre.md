@@ -112,3 +112,15 @@ Il s’agit de la part de la durée couverte pour une attaque isolée tirée uni
 ## Limite de livraison
 
 Ces essais isolent le calcul du placement. Les cas limites de collision départageront les variantes en relecture de prises annotées. La conservation d’une attaque fiable à hauteur illisible exige de traiter séparément le filtrage actuel de `PlanRound.observe`. La transmission entre vrais tours, l’import, le bilan et la progression sur les passages silencieux restent à raccorder avant une séance publique. Aucun verdict esthétique ni seuil de réussite globale ne découle de ce plan.
+
+## Résultats constatés (2026-12-30, lot livré)
+
+Couverture temporelle mesurée au pas de 1 ms (les 600 positions entières en ms d’un temps à 100 bpm passent individuellement à ±80 ms, les deux stratégies) :
+
+| Tempo   | ±20 ms | ±30 ms | ±50 ms | ±80 ms |
+| ------- | -----: | -----: | -----: | -----: |
+| 80 bpm  | 32,5 % | 48,5 % | 70,4 % | 92,8 % |
+| 100 bpm | 41,0 % | 57,3 % | 83,7 % | 100 %  |
+| 120 bpm | 48,8 % | 65,2 % | 90,4 % | 100 %  |
+
+L’exclusivité ne change rien pour une attaque isolée ; sur les attaques groupées, `nearest` partage la position (toutes placées), `exclusive` en place au plus une par position. Le mode `phrase` n’est pas enregistré dans `ROUND_MODES` : injecté par `modes` dans les tests seulement.

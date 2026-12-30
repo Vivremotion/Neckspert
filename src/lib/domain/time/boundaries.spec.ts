@@ -37,6 +37,9 @@ describe('the time core', () => {
 		const paths = Object.keys(sources);
 		expect(paths).toContain(`${CORE}round.ts`);
 		expect(paths).toContain(`${CORE}modes/firstAnswer.ts`);
+		expect(paths).toContain(`${CORE}judge/subdivisions.ts`);
+		expect(paths).toContain(`${CORE}judge/optionalPlacement.ts`);
+		expect(paths).toContain(`${CORE}modes/phrase.ts`);
 		for (const module of FORBIDDEN) {
 			expect(offendersIn({ [`${CORE}x.ts`]: `import { x } from '${module}/y';` })).toEqual([
 				`${CORE}x.ts`
