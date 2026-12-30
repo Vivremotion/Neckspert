@@ -1,6 +1,10 @@
 import { Fraction } from '../fraction';
 import { placeAttacks, type PlacementStrategy } from '../judge/optionalPlacement';
-import { subdivisionTimes } from '../judge/subdivisions';
+import {
+	MAX_SUBDIVISION_CANDIDATES,
+	subdivisionCandidateCount,
+	subdivisionTimes
+} from '../judge/subdivisions';
 import { BEAT_RESOLUTION } from '../meter';
 import type { RoundPlan } from '../plan';
 import type { TempoMap } from '../tempoMap';
@@ -116,6 +120,22 @@ class PhrasePairing implements Pairing {
 			this.slotsS = null;
 			this.slotRange = null;
 		} else {
+			// The whole round's candidate count is checked before any position is generated:
+			// the cap is not reset per range.
+			let candidates = 0;
+			for (const e of plan.expectations) {
+				candidates += subdivisionCandidateCount(
+					this.map,
+					this.start.add(e.at as Fraction),
+					this.start.add((e.span as { until: Fraction }).until),
+					divisions
+				);
+			}
+			if (candidates > MAX_SUBDIVISION_CANDIDATES) {
+				throw new RangeError(
+					`a phrase round asks ${candidates} subdivision candidates, at most ${MAX_SUBDIVISION_CANDIDATES}`
+				);
+			}
 			this.slotsS = [];
 			this.slotRange = [];
 			for (const [i, e] of plan.expectations.entries()) {

@@ -221,6 +221,23 @@ describe('phrasePairing', () => {
 		expect(pair.judged?.correct).toBe(false);
 	});
 
+	it('refuses a round whose ranges together ask too many candidates', () => {
+		// Each range alone stays under the subdivision cap (140 whole notes at 960 divisions
+		// of the quarter: 537 601 candidates), but together they pass it: the mode refuses
+		// before generating anything.
+		const plan = planOf(
+			[
+				[F(0), F(140)],
+				[F(140), F(280)]
+			],
+			30,
+			[960]
+		);
+		const mode = phrasePairing('nearest');
+		expect(mode.validate?.(plan)).toBeNull();
+		expect(() => mode.create(contextOf(plan, [[], []]))).toThrow(RangeError);
+	});
+
 	it('follows a tempo change inside the round without shifting the grid', () => {
 		const changed = map.withSegment({ at: F(1, 4), unit: F(1, 4), bpm: 60 });
 		const localClock: RoundClock = { map: changed, start: Fraction.ZERO };
