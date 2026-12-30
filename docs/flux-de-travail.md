@@ -30,6 +30,31 @@ Champ « Piste » du tableau. **Au plus un ticket « En cours » par piste**, et
 
 Un ticket qui touche le cœur est sur la piste Cœur, même s’il se voit à l’écran. Les dépendances sont des liens « bloqué par » sur les issues ; un ticket bloqué n’est pas « Prêt ». Les chantiers sont des issues parentes (epics) avec leurs sous-issues.
 
+## Suivi GitHub
+
+Au début d’un ticket et à chaque reprise, y compris par un autre agent, vérifier le ticket sur le [tableau Neckspert](https://github.com/users/Vivremotion/projects/1). Un lot sans ticket propre se suit sur le chantier parent. Les liens des lots restent visibles sur le chantier parent, y compris quand un lot a son propre ticket.
+
+1. Lire la piste et les tickets déjà en cours. Si le ticket manque, l’ajouter au tableau. Renseigner la piste selon les règles ci-dessus. En cas de conflit, le signaler sans déplacer le travail d’un autre contributeur.
+2. Dès la prise en charge, passer le ticket actif en **En cours**, même si la colonne était vide. Relire le statut sur GitHub avant de coder. Une branche locale ne met pas le tableau à jour.
+3. À la livraison, chercher la PR de la branche. Si elle manque et que la publication est autorisée, la créer. Dans son corps, écrire `Refs #23` pour un lot du chantier 23, par exemple. Réserver `Closes #N` au ticket entièrement résolu.
+4. Dans la description du chantier, ajouter sous **Lots et PR** une ligne par lot avec son intitulé et le lien direct vers sa PR. Préserver le texte existant, actualiser la ligne si elle existe et vérifier le rendu sur GitHub. Une mention dans l’historique seul est facile à manquer.
+5. Avant la passation, relire la colonne et les liens. Un chantier actif qui se poursuit par lots reste **En cours** après la fusion d’un lot. Si une étape manque, préciser laquelle dans la passation.
+
+Ces contrôles se font dans GitHub ou avec GitHub CLI. Exemple de vérification pour le ticket 23, à adapter au ticket actif.
+
+```bash
+gh project item-list 1 --owner Vivremotion --limit 100 --format json \
+  --jq '.items[] | select(.status=="En cours" or .content.url=="https://github.com/Vivremotion/Neckspert/issues/23") | {id,title,piste,status}'
+# Après vérification de la piste, pour passer le ticket en cours si nécessaire.
+PROJECT_ID=$(gh project view 1 --owner Vivremotion --format json --jq .id)
+ITEM_ID=$(gh project item-list 1 --owner Vivremotion --limit 100 --format json --jq '.items[] | select(.content.url=="https://github.com/Vivremotion/Neckspert/issues/23") | .id')
+STATUS_ID=$(gh project field-list 1 --owner Vivremotion --format json --jq '.fields[] | select(.name=="Status") | .id')
+EN_COURS_ID=$(gh project field-list 1 --owner Vivremotion --format json --jq '.fields[] | select(.name=="Status") | .options[] | select(.name=="En cours") | .id')
+gh project item-edit --project-id "${PROJECT_ID:?}" --id "${ITEM_ID:?}" --field-id "${STATUS_ID:?}" --single-select-option-id "${EN_COURS_ID:?}"
+gh issue view 23 --json projectItems,body
+gh pr list --state all --head "$(git branch --show-current)" --json number,url,state,body
+```
+
 ## Definition of Ready
 
 Un ticket est « Prêt » quand :
@@ -50,7 +75,7 @@ Avant « À tester », l’agent a :
 3. fait relire sa branche par un agent relecteur et traité ses retours (superpowers, `requesting-code-review`) ;
 4. pour un écran, passé `scripts/functional-ui.mjs` et vérifié le jeu **au-delà de l’écran de départ**, micro simulé, jusqu’après la respiration ;
 5. lancé la preview locale (ci-dessous) ;
-6. posté la passation sur l’issue et ouvert la PR qui la ferme.
+6. ouvert la PR, vérifié le suivi GitHub et posté la passation sur l’issue. Seule la dernière PR qui achève le ticket le ferme.
 
 ## Questions
 
