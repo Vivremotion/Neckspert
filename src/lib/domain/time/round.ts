@@ -32,7 +32,11 @@ export interface VerdictEnvelope {
  * the round has none (a cycle judges time only).
  */
 export interface RoundOutcome {
-	success: boolean;
+	/**
+	 * The verdict mode's word on whether the round passed; null for a descriptive round, which
+	 * decides nothing globally.
+	 */
+	success: boolean | null;
 	correct: boolean | null;
 	verdict: VerdictEnvelope;
 	measures: Measures;

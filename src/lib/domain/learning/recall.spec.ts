@@ -4,7 +4,7 @@ import { directRecallOf, directRecallWithin, type DirectRecall } from './recall'
 
 type Fields = Parameters<DirectRecall>[0];
 
-const response = (leadMs: number | null, reactionMs: number | null, success = true): Fields => ({
+const response = (leadMs: number | null, reactionMs: number | null, success: boolean | null = true): Fields => ({
 	success,
 	reactionMs,
 	leadBeats: null,
@@ -62,5 +62,12 @@ describe('directRecallOf', () => {
 
 	it('gives no rule to a skill that writes no direct recall', () => {
 		expect(directRecallOf(skillById('inner-pulse'))).toBeNull();
+	});
+});
+
+describe('directRecallWithin, a descriptive attempt', () => {
+	it('is never a direct recall', () => {
+		expect(directRecallWithin(1500)({ ...older({}), success: null })).toBe(false);
+		expect(directRecallWithin(3000)(response(1500, 3030, null))).toBe(false);
 	});
 });

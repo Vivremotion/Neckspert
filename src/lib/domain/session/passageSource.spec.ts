@@ -696,3 +696,68 @@ describe('createPassageSource', () => {
 		});
 	});
 });
+
+describe('a descriptive passage', () => {
+	/** The attempt of a planned round, observed but not graded (success and correct null). */
+	function descriptiveOf(planned: PlannedItem, promptedAt: number): Attempt {
+		const passage = planned.passage!;
+		return responseAttempt({
+			sessionId: 's1',
+			exerciseId: planned.exerciseId,
+			skill: planned.skill,
+			cardKey: cardKey(planned.skill, `round-${passage.rank}`),
+			phase: 'free',
+			temperature: 'hot',
+			promptedAt,
+			tempoBpm: 80,
+			leadBeats: null,
+			timingOffsetMs: null,
+			reactionMs: null,
+			correct: null,
+			verdict: { relation: 'phrase', version: 1, value: { attacks: [] } },
+			success: null,
+			data: {
+				item: planned.item,
+				answer: null,
+				confusion: null,
+				passage: { id: passage.id, index: passage.index, rank: passage.rank, each: passage.each }
+			},
+			observations: []
+		});
+	}
+
+	it('neither passes nor fails the passage, and forces no repetition', () => {
+		const s = source([LINK_PASSAGES, JAM_PASSAGES]);
+		const clock = { now: NOW };
+		// Every round of the link's passage recorded descriptive.
+		for (;;) {
+			const planned = s.next(at(clock.now))!;
+			clock.now += 1000;
+			s.record(descriptiveOf(planned, clock.now), clock.now);
+			if (planned.passage!.rank === planned.passage!.length - 1) break;
+		}
+		// No repetition forced by `again: 'until-passed'`: the source moves on.
+		expect(s.next(at(clock.now))!.exerciseId).toBe(JAM_PASSAGES.id);
+	});
+
+	it('counts a descriptive round neither in the share nor against it', () => {
+		// The link's passage has 8 rounds: one pass short of 0.8 over all 8 (6/8), one descriptive
+		// round left out and one miss: the share is 6/7 over the graded rounds, which reaches 0.8.
+		const lenient: ExerciseDefinition = {
+			...LINK_PASSAGES,
+			passages: { ...LINK_PASSAGES.passages!, passes: 0.8 }
+		};
+		const s = source([lenient, JAM_PASSAGES]);
+		const clock = { now: NOW };
+		for (;;) {
+			const planned = s.next(at(clock.now))!;
+			clock.now += 1000;
+			const rank = planned.passage!.rank;
+			if (rank === 1) s.record(descriptiveOf(planned, clock.now), clock.now);
+			else s.record(attemptOf(planned, clock.now, rank !== 2), clock.now);
+			if (rank === planned.passage!.length - 1) break;
+		}
+		// 6 passes out of 7 graded rounds reaches 0.8: the passage passed, no repetition.
+		expect(s.next(at(clock.now))!.exerciseId).toBe(JAM_PASSAGES.id);
+	});
+});

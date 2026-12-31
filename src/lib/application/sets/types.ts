@@ -83,7 +83,7 @@ export interface SetPresenter<I = any, A = any> {
 	 */
 	stageOf?(
 		item: I,
-		settled: { value: ResponseValue; success: boolean } | null,
+		settled: { value: ResponseValue; success: boolean | null } | null,
 		locale: Locale,
 		place: StagePlace,
 		drawing: { chordDiagram: ChordDiagramStyle } | undefined,

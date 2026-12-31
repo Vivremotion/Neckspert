@@ -1,9 +1,10 @@
-import type { Attempt, CardKey } from '$lib/domain/types';
+import { isGraded, type Attempt, type CardKey } from '$lib/domain/types';
 
-/** Share of successes (`Attempt.success`); null without attempts. */
+/** Share of successes (`Attempt.success`) over the graded attempts; null without one. */
 export function successRate(attempts: readonly Attempt[]): number | null {
-	if (attempts.length === 0) return null;
-	return attempts.filter((attempt) => attempt.success).length / attempts.length;
+	const graded = attempts.filter(isGraded);
+	if (graded.length === 0) return null;
+	return graded.filter((attempt) => attempt.success === true).length / graded.length;
 }
 
 /** Success of one card over its last `window` attempts of the session. */

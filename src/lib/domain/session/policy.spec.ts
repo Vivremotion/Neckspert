@@ -308,3 +308,12 @@ describe('settle', () => {
 		expect(state.levelState.level).toBe(0);
 	});
 });
+
+describe('settle, a descriptive round', () => {
+	it('preserves the counters exactly and moves nothing', () => {
+		const before = playing(0);
+		const { state, changed } = settle(before, rules(), { level: 0, success: null });
+		expect(state).toEqual(before);
+		expect(changed).toBeNull();
+	});
+});

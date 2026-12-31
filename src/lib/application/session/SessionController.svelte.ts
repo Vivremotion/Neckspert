@@ -1823,7 +1823,7 @@ export class SessionController implements PlaySessionController {
 	 */
 	private showStage(
 		item: PlannedItem,
-		settled: { value: ResponseValue; success: boolean } | null,
+		settled: { value: ResponseValue; success: boolean | null } | null,
 		round: Omit<StagePlace, 'history'> & { plan?: RoundPlan }
 	): void {
 		const spelled = this.spelling.get(item) ?? 0;

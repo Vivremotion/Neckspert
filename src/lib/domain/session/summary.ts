@@ -1,5 +1,5 @@
+import { isGraded, type Attempt } from '$lib/domain/types';
 import type { CycleFailure, MeasureId, Measures } from '$lib/domain/time';
-import type { Attempt } from '$lib/domain/types';
 import type { Segment, SeriesEnd } from './trace';
 
 export interface RunSummary {
@@ -11,6 +11,8 @@ export interface RunSummary {
 	ended: 'done' | 'interrupted';
 	/** Rounds judged (a round cut short is not). */
 	rounds: number;
+	/** Rounds graded globally; a descriptive round is played but not graded. */
+	graded: number;
 	successes: number;
 	/** Mean of each measure over the run's rounds that have it. */
 	measures: Measures;
@@ -25,6 +27,8 @@ export interface SeriesSummary {
 	/** Level of each run in order, repeats merged: [0, 1, 0] = up, then down again. */
 	levels: number[];
 	rounds: number;
+	/** Rounds graded globally; a descriptive round is played but not graded. */
+	graded: number;
 	successes: number;
 	listens: number;
 	/** Time in rounds over the series' time, 0..1. */
@@ -87,10 +91,11 @@ export function summarizeSeries(input: {
 				ended: run.ended,
 				// Judged rounds only: a round cut by a pause or a quit has no attempt.
 				rounds: attempts.length,
-				successes: attempts.filter((attempt) => attempt.success).length,
+				graded: attempts.filter(isGraded).length,
+				successes: attempts.filter((attempt) => attempt.success === true).length,
 				measures: meanMeasures(attempts),
 				failed: attempts
-					.filter((attempt) => !attempt.success && attempt.id !== undefined)
+					.filter((attempt) => attempt.success === false && attempt.id !== undefined)
 					.map((attempt) => ({ attemptId: attempt.id as number, reasons: reasonsOf(attempt) }))
 			};
 		});
@@ -105,7 +110,8 @@ export function summarizeSeries(input: {
 		ended: series.reason ?? 'quit',
 		levels,
 		rounds: played.length,
-		successes: played.filter((attempt) => attempt.success).length,
+		graded: played.filter(isGraded).length,
+		successes: played.filter((attempt) => attempt.success === true).length,
 		listens: all.filter((segment) => segment.role === 'listen').length,
 		playedShare: length > 0 ? inRounds / length : 0,
 		runs

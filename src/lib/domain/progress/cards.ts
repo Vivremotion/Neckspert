@@ -61,6 +61,8 @@ export function applyColdAttempt<I>(
 	recall: DirectRecall
 ): CardState<I> {
 	if (attempt.temperature !== 'cold') return state;
+	// A descriptive attempt decides nothing: FSRS, acquired and mastered stay as they were.
+	if (attempt.success === null) return state;
 
 	const scheduling = reviewScheduling(state.scheduling, gradeFor(attempt, recall), now);
 	const acquiredAt = state.acquiredAt ?? (qualifiesAsAcquired(state, attempt, recall) ? now : null);

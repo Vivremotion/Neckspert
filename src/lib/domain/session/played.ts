@@ -1,5 +1,5 @@
 import { findExercise } from '$lib/domain/exercise/registry';
-import type { Attempt, Execution, ExerciseId, PlayedExercise } from '$lib/domain/types';
+import { isGraded, type Attempt, type Execution, type ExerciseId, type PlayedExercise } from '$lib/domain/types';
 import { isChange, passageIdOf } from './misses';
 
 /** An exercise and scope, as a line of the summary is keyed. */
@@ -11,12 +11,13 @@ interface Played {
 const keyOf = ({ exerciseId, scope }: Played) => `${exerciseId}\u0000${scope ?? ''}`;
 
 /**
- * Whether a passage passed: a share of its changes right and in time of at least `passes`, its
- * exercise's threshold.
+ * Whether a passage passed: the share of its graded changes right and in time of at least
+ * `passes`, its exercise's threshold; null when no change was graded (neither passed nor failed).
  */
-function passagePassed(passes: number, attempts: readonly Attempt[]): boolean {
-	if (attempts.length === 0) return false;
-	return attempts.filter((attempt) => attempt.success).length / attempts.length >= passes;
+function passagePassed(passes: number, attempts: readonly Attempt[]): boolean | null {
+	const graded = attempts.filter(isGraded);
+	if (graded.length === 0) return null;
+	return graded.filter((attempt) => attempt.success === true).length / graded.length >= passes;
 }
 
 /**
@@ -69,16 +70,20 @@ export function summarizePlayed(input: {
 				const id = passageIdOf(attempt);
 				byPassage.set(id, [...(byPassage.get(id) ?? []), attempt]);
 			}
+			const decided = [...byPassage.values()].map((each) => passagePassed(passes, each));
 			passages = {
 				played: byPassage.size,
-				passed: [...byPassage.values()].filter((each) => passagePassed(passes, each)).length
+				graded: decided.filter((passed) => passed !== null).length,
+				passed: decided.filter((passed) => passed === true).length
 			};
 		}
-		const passed = rounds.filter((attempt) => attempt.success);
+		const graded = rounds.filter(isGraded);
+		const passed = graded.filter((attempt) => attempt.success === true);
 		return [
 			{
 				...played,
 				rounds: rounds.length,
+				graded: graded.length,
 				passed: passed.length,
 				level,
 				tempo: first === null || last === null ? null : { first, last },

@@ -247,7 +247,8 @@ describe('responseVerdict', () => {
 			const clock = beatClock(bpm);
 			const start = 'map' in clock ? clock.map.toSeconds(clock.start) : 0;
 			const outcome = responseVerdict.outcome(result([pair(0, start)]), context(plan, clock));
-			return { value: valueOf(outcome), success: outcome.success };
+			// The response verdict always decides a boolean.
+			return { value: valueOf(outcome), success: outcome.success as boolean };
 		};
 		// A bar of four beats at 160 bpm: 1 500 ms.
 		const fast = lead(160);

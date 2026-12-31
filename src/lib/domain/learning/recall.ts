@@ -13,7 +13,8 @@ export type DirectRecall = (
  */
 export function directRecallWithin(thresholdMs: number): DirectRecall {
 	return (attempt) => {
-		if (!attempt.success) return false;
+		// A descriptive attempt (success null) is never a direct recall.
+		if (attempt.success !== true) return false;
 		if (attempt.verdict.relation === 'response') {
 			return isDirectRecall(attempt.verdict.value as ResponseValue, attempt.success, thresholdMs);
 		}

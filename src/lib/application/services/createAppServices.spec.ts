@@ -782,7 +782,7 @@ describe('the gesture track', () => {
 			expect((await deps.sessions.get(controller.sessionId))?.fatigueDetected).toBe(true)
 		);
 		const attempts = await deps.attempts.listBySession(controller.sessionId);
-		const runs = attempts.reduce<[string, boolean, number][]>((acc, attempt) => {
+		const runs = attempts.reduce<[string, boolean | null, number][]>((acc, attempt) => {
 			const last = acc.at(-1);
 			if (last && last[0] === attempt.exerciseId && last[1] === attempt.success) last[2]++;
 			else acc.push([attempt.exerciseId, attempt.success, 1]);
@@ -943,6 +943,7 @@ describe('the rhythm exercises', () => {
 				exerciseId: RHYTHM_OFFBEATS.id,
 				level: { shown: 2, of: 5 },
 				rounds: 3,
+				graded: 3,
 				passed: 2,
 				tempo: { first: 80, last: 80 },
 				inPassages: false,
@@ -1076,6 +1077,7 @@ describe('the rhythm exercises', () => {
 			{
 				exerciseId: 'rhythm-removed',
 				rounds: 2,
+				graded: 2,
 				passed: 1,
 				level: null,
 				tempo: { first: 80, last: 80 },

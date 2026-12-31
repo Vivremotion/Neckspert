@@ -2,6 +2,7 @@ import { median } from '$lib/domain/stats';
 import type { PitchName, StringNumber } from '$lib/domain/music/types';
 import {
 	cardKey,
+	isGraded,
 	type Attempt,
 	type CardKey,
 	type CardState,
@@ -23,7 +24,7 @@ function locateOffsets(attempts: readonly Attempt[], pool: 'cold' | 'all' = 'col
 	return attempts.flatMap((attempt) => {
 		if (pool === 'cold' && attempt.temperature !== 'cold') return [];
 		// Off-beat answers are far past the window: they would hide the distance to the beat.
-		if (!attempt.success) return [];
+		if (attempt.success !== true) return [];
 		if (!isLocated(attempt.skill) || attempt.timingOffsetMs === null) return [];
 		return [Math.abs(attempt.timingOffsetMs)];
 	});
@@ -36,7 +37,7 @@ function locateOffsets(attempts: readonly Attempt[], pool: 'cold' | 'all' = 'col
 function lastColdRecallMs(key: string, attempts: readonly Attempt[]): number | null {
 	let latest: { at: number; ms: number } | null = null;
 	for (const attempt of attempts) {
-		if (attempt.cardKey !== key || attempt.temperature !== 'cold' || !attempt.success) continue;
+		if (attempt.cardKey !== key || attempt.temperature !== 'cold' || attempt.success !== true) continue;
 		if (attempt.leadBeats === null) continue;
 		const tempo = attempt.tempoBpm;
 		if (tempo === null || tempo <= 0) continue;
@@ -49,7 +50,7 @@ function lastColdRecallMs(key: string, attempts: readonly Attempt[]): number | n
 /** |offset| of the cold successes on the beat of a session of chords, whatever their skill. */
 function beatOffsets(attempts: readonly Attempt[]): number[] {
 	return attempts.flatMap((attempt) => {
-		if (attempt.temperature !== 'cold' || !attempt.success) return [];
+		if (attempt.temperature !== 'cold' || attempt.success !== true) return [];
 		return attempt.timingOffsetMs === null ? [] : [Math.abs(attempt.timingOffsetMs)];
 	});
 }
@@ -83,9 +84,11 @@ export function summarizeSession(input: {
 	const played = sessionPlayed(input.record, input.attempts);
 	const pool = input.record.free === true ? 'all' : 'cold';
 	// Cold figures measure reviews. Nothing serves a probe any more (issue #19), but attempts stored
-	// before kept their phase: a passed probe measured no forgetting, so it stays out.
-	const scored =
-		pool === 'all' ? input.attempts : input.attempts.filter((attempt) => attempt.phase !== 'probe');
+	// before kept their phase: a passed probe measured no forgetting, so it stays out. A descriptive
+	// attempt (success null) decides nothing: it is out of every count.
+	const scored = input.attempts.filter(
+		(attempt) => isGraded(attempt) && (pool === 'all' || attempt.phase !== 'probe')
+	);
 	const counted =
 		pool === 'all' ? scored : scored.filter((attempt) => attempt.temperature === 'cold');
 	const startedAt = input.record.startedAt;
@@ -101,7 +104,7 @@ export function summarizeSession(input: {
 		sessionId: input.record.id,
 		pool,
 		attemptCount: counted.length,
-		correctCount: counted.filter((attempt) => attempt.success).length,
+		correctCount: counted.filter((attempt) => attempt.success === true).length,
 		medianOffsetMs: median(chords ? beatOffsets(counted) : locateOffsets(scored, pool)),
 		identifyMedianReactionMs: median(identifyReactions(scored, pool)),
 		learnedCount: input.cards.filter(
@@ -111,7 +114,7 @@ export function summarizeSession(input: {
 			.length,
 		fatigueDetected: input.record.fatigueDetected,
 		nextReviewAt: nextReviewAt(input.cards, lastAttemptByCard(input.allAttempts)),
-		grade: pool === 'all' ? sessionGrade(input.attempts) : null,
+		grade: pool === 'all' ? sessionGrade(scored) : null,
 		tempoBpm:
 			input.record.executions.find(
 				(execution) => playedIds.has(execution.exerciseId) && execution.tempoBpm !== null
@@ -152,6 +155,7 @@ export function buildNeckMap(input: {
 		const cold = input.attempts.filter(
 			(attempt) =>
 				attempt.temperature === 'cold' &&
+				isGraded(attempt) &&
 				(attempt.cardKey === locateKey || attempt.cardKey === identifyKey)
 		);
 		const identifyReaction = input.attempts.flatMap((attempt) => {
@@ -169,7 +173,9 @@ export function buildNeckMap(input: {
 				locateCard && locateKey !== null ? lastColdRecallMs(locateKey, input.attempts) : null,
 			identifyMedianReactionMs: median(identifyReaction),
 			coldAccuracy:
-				cold.length === 0 ? null : cold.filter((attempt) => attempt.success).length / cold.length
+				cold.length === 0
+					? null
+					: cold.filter((attempt) => attempt.success === true).length / cold.length
 		};
 	});
 }

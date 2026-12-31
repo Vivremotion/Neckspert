@@ -422,3 +422,19 @@ describe('a level write that fails', () => {
 		}
 	});
 });
+
+describe('a descriptive round', () => {
+	it('moves nothing, announces nothing and writes nothing on an automatic exercise', async () => {
+		const preloaded = { ...stored('climb', 'blues-f', 1), successes: 1, failures: 1 };
+		const { levels, repository } = await setup([preloaded]);
+		expect(
+			await levels.settle({ exerciseId: 'climb', scope: 'blues-f', level: 1, success: null })
+		).toBeNull();
+		expect(levels.played('climb', 'blues-f')).toBe(1);
+		expect(levels.reached('climb', 'blues-f')).toBe(1);
+		expect(levels.apply('climb', 'blues-f')).toBeNull();
+		expect(await repository.get({ exerciseId: 'climb', scope: 'blues-f', item: '' })).toEqual(
+			preloaded
+		);
+	});
+});

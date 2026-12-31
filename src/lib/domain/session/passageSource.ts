@@ -86,8 +86,8 @@ interface Passage {
 	/** A break of silence before its counted bar: it follows a passage of the session, and is not one played again. */
 	rests: boolean;
 	next: number;
-	/** Whether each round passed, as `record` learned it. */
-	passed: (boolean | undefined)[];
+	/** Whether each round passed, as `record` learned it; null: received but not graded; undefined: no attempt. */
+	passed: (boolean | null | undefined)[];
 	/** The families of the member contents each round served judges, by rank. */
 	families: Map<number, Family[]>;
 }
@@ -148,8 +148,9 @@ class PassageSource implements ItemSource {
 		const finished = this.passage;
 		this.passage = null;
 		if (context.elapsedMs >= this.durationMs || context.fatigued) return null;
-		const passage =
-			(finished && !this.passedWhole(finished) && this.again(finished)) || this.start(context.now);
+		const whole = finished ? this.passedWhole(finished) : null;
+		// A passage neither passed nor failed (no graded round) is not played again.
+		const passage = (finished && whole === false && this.again(finished)) || this.start(context.now);
 		if (!passage) return null;
 		this.passage = passage;
 		this.previous = null;
@@ -188,11 +189,19 @@ class PassageSource implements ItemSource {
 		return state;
 	}
 
-	/** Every round served and recorded passed in a share of at least `passes`; else not passed. */
-	private passedWhole(passage: Passage): boolean {
+	/**
+	 * Whether the passage passed: the share of its graded rounds right and in time, at least
+	 * `passes`. A round that got no attempt counts as not passed; a descriptive round (null) is
+	 * left out of the share. Null when no round was graded: neither passed nor failed.
+	 */
+	private passedWhole(passage: Passage): boolean | null {
 		const passes = passage.exercise.definition.passages?.passes ?? 1;
-		const count = passage.passed.filter((passed) => passed === true).length;
-		return count / passage.items.length >= passes;
+		const results = passage.items.map((_, rank) => passage.passed[rank]);
+		const graded = results.filter((result) => result === true || result === false);
+		if (graded.length === 0) return null;
+		const descriptive = results.filter((result) => result === null).length;
+		const count = graded.filter((result) => result === true).length;
+		return count / (results.length - descriptive) >= passes;
 	}
 
 	/** A failed passage again, whole, on its index with the values it started with; null when its exercise does not ask it. */

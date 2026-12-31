@@ -96,9 +96,9 @@
 		return t.levelReached(level.shown, level.of);
 	}
 
-	/** The share of a line's rounds that passed, in whole percent. */
-	function share(line: PlayedExercise): number {
-		return line.rounds > 0 ? Math.round((line.passed / line.rounds) * 100) : 0;
+	/** The share of a line's graded rounds that passed, in whole percent; null when none was graded. */
+	function share(line: PlayedExercise): number | null {
+		return line.graded > 0 ? Math.round((line.passed / line.graded) * 100) : null;
 	}
 
 	/** The series in memory, drawn only when it has a run to tell. */
@@ -218,13 +218,16 @@
 						{#if line.level}
 							<span>{levelText(line.level)}</span>
 						{/if}
-						{#if line.passages}
-							<span>{t.passages(line.passages.passed, line.passages.played)}</span>
+						{#if line.passages && line.passages.graded > 0}
+							<span>{t.passages(line.passages.passed, line.passages.graded)}</span>
 						{/if}
 						{#if line.inPassages}
-							<span>{t.changes(share(line))}</span>
-						{:else}
-							<span>{t.cyclesSucceeded(line.passed, line.rounds)}</span>
+							{@const percent = share(line)}
+							{#if percent !== null}
+								<span>{t.changes(percent)}</span>
+							{/if}
+						{:else if line.graded > 0}
+							<span>{t.cyclesSucceeded(line.passed, line.graded)}</span>
 						{/if}
 						{#if line.tempo}
 							<span>{t.tempos(line.tempo.first, line.tempo.last)}</span>
@@ -265,7 +268,9 @@
 						<li class="exercise run">
 							<strong>{t.run(index + 1)}</strong>
 							<span>{t.levelName(run.level)}</span>
-							<span>{t.runCycles(run.successes, run.rounds)}</span>
+							{#if run.graded > 0}
+							<span>{t.runCycles(run.successes, run.graded)}</span>
+						{/if}
 							{#if run.ended === 'interrupted'}<span>{t.runCut}</span>{/if}
 							{#each Object.entries(run.measures) as [id, measure] (id)}
 								{@const term = termOfMeasure(id as MeasureId)}

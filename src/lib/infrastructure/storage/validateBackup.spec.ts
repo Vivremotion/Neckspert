@@ -673,6 +673,10 @@ describe('target attempts', () => {
 		expect(problem({ success: 'yes' })).toThrow(
 			'Invalid attempts entry at index 0: success must be a boolean'
 		);
+		// Strict until the descriptive envelope is authorized (lot 3, task 8): null is refused.
+		expect(problem({ success: null })).toThrow(
+			'Invalid attempts entry at index 0: success must be a boolean'
+		);
 		expect(problem({ correct: 'yes' })).toThrow(
 			'Invalid attempts entry at index 0: correct must be a boolean or null'
 		);

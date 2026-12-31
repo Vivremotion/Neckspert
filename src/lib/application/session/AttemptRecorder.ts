@@ -217,6 +217,8 @@ export class AttemptRecorder {
 		existing: CardState | undefined
 	): Promise<void> {
 		if (!hasCards(item.skill)) return;
+		// A descriptive attempt creates no card and moves no scheduling.
+		if (attempt.success === null) return;
 		const key = attempt.cardKey;
 		const now = this.deps.now();
 		if ((item.phase === 'review' || item.phase === 'free') && attempt.temperature === 'cold') {

@@ -44,3 +44,18 @@ describe('cardSuccessRate', () => {
 		expect(cardSuccessRate([other], 'locate-note-string:6:G', 5)).toBeNull();
 	});
 });
+
+describe('successRate, descriptive attempts', () => {
+	/** A descriptive attempt: observed, but no global decision (success and correct null). */
+	const descriptive = attempt({
+		correct: null,
+		verdict: { relation: 'phrase', version: 1, value: { attacks: [] } },
+		success: null
+	});
+
+	it('counts only the graded attempts, and no rate without one', () => {
+		expect(successRate([attempt(), descriptive, miss])).toBe(0.5);
+		expect(successRate([descriptive])).toBeNull();
+		expect(successRate([descriptive, descriptive])).toBeNull();
+	});
+});

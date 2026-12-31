@@ -216,7 +216,7 @@ export function passageStage(input: {
 	definition: ExerciseDefinition;
 	item: PlannedItem;
 	plan: RoundPlan;
-	settled: { value: ResponseValue; success: boolean } | null;
+	settled: { value: ResponseValue; success: boolean | null } | null;
 	place: StagePlace;
 	beatsPerBar: number;
 	chordDiagram: ChordDiagramStyle;

@@ -91,12 +91,14 @@ export class ExerciseLevels {
 		exerciseId: ExerciseId;
 		scope?: string;
 		level: number;
-		success: boolean;
+		success: boolean | null;
 	}): Promise<'up' | 'down' | null> {
 		const definition = this.deps.exercise(round.exerciseId);
 		const held = this.heldOf(round.exerciseId, round.scope);
 		// A manual exercise holds the level chosen for the session: no move, no write.
 		if (progressionOf(definition) === 'manual') return null;
+		// A descriptive round decides nothing: no move, no write.
+		if (round.success === null) return null;
 		const { state, changed } = settle(held.series, rulesOf(definition, Number.POSITIVE_INFINITY), {
 			level: round.level,
 			success: round.success
