@@ -111,7 +111,11 @@ export class AttemptRecorder {
 		// The caller's object is the one kept, so `completeObservations` and `contest` find it.
 		const stored = attempt as Attempt<AttemptData>;
 		const attemptedInSession = this.attempts.some((a) => a.cardKey === stored.cardKey);
-		stored.temperature = provisionalTemperature(item, attemptedInSession, this.countsCold(item));
+		// A descriptive attempt is written hot: it feeds no cold statistic, here or at the store.
+		stored.temperature =
+			stored.success === null
+				? 'hot'
+				: provisionalTemperature(item, attemptedInSession, this.countsCold(item));
 		stored.observations = span.snapshot();
 
 		// Fatigue and the source must see the attempt before any await, so the next round
@@ -195,11 +199,14 @@ export class AttemptRecorder {
 		const history = await attempts.listByCard(key);
 		const existing = await cards.get(key);
 		const lastAttemptAt = history.length > 0 ? history[history.length - 1].promptedAt : null;
-		attempt.temperature = this.temperatureFor(item, existing, {
-			lastAttemptAt,
-			attemptedInSession,
-			now: attempt.promptedAt
-		});
+		attempt.temperature =
+			attempt.success === null
+				? 'hot'
+				: this.temperatureFor(item, existing, {
+						lastAttemptAt,
+						attemptedInSession,
+						now: attempt.promptedAt
+					});
 
 		attemptId(await attempts.add(attempt));
 

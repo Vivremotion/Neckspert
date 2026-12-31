@@ -11,6 +11,8 @@ export * from './firstAnswer';
 export * from './alignment';
 export * from './responseVerdict';
 export * from './cycleVerdict';
+export * from './phrase';
+export * from './phraseVerdict';
 
 const byId = <M extends { id: string }>(modes: M[]): Record<string, M> =>
 	Object.fromEntries(modes.map((mode) => [mode.id, mode]));

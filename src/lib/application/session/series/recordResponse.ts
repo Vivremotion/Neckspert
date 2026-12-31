@@ -1,6 +1,7 @@
 import {
 	CYCLE_VERDICT,
 	Fraction,
+	phraseReportOf,
 	type CycleReport,
 	type CycleThresholds,
 	type Expectation,
@@ -151,11 +152,21 @@ export function recordedAttempt(input: {
 }): Omit<Attempt, 'id'> {
 	const { outcome, item, execution, tempo } = input;
 	const cycle = outcome.verdict.relation === CYCLE_VERDICT;
-	const report = outcome.detail as CycleReport;
+	// A descriptive round (a phrase report) is projected here, outside the controller: its
+	// report stays once in the verdict, its data keeps the item and the passage, and no
+	// response value is read nor invented.
+	const report = phraseReportOf(outcome.verdict);
+	const descriptive = report !== null;
 	const value = outcome.verdict.value as ResponseValue;
 	const data: unknown = cycle
-		? ({ item: item.item, level: item.exerciseLevel, report } satisfies FigureAttemptData)
-		: input.data(value);
+		? ({
+				item: item.item,
+				level: item.exerciseLevel,
+				report: outcome.detail as CycleReport
+			} satisfies FigureAttemptData)
+		: descriptive
+			? { item: item.item, level: item.exerciseLevel, passage: item.passage ?? null }
+			: input.data(value);
 	return {
 		sessionId: input.sessionId,
 		exerciseId: execution.exerciseId,
@@ -167,9 +178,13 @@ export function recordedAttempt(input: {
 		tempoBpm: execution.tempoBpm,
 		...(execution.scope !== undefined && { scope: execution.scope }),
 		leadBeats: item.leadBeats,
-		timingOffsetMs: cycle ? (outcome.measures.placement?.value ?? null) : value.timingOffsetMs,
-		reactionMs: cycle ? null : value.reactionMs,
-		correct: cycle ? cycleCorrect(input.plan, report) : outcome.correct,
+		timingOffsetMs: cycle
+			? (outcome.measures.placement?.value ?? null)
+			: descriptive
+				? null
+				: value.timingOffsetMs,
+		reactionMs: cycle || descriptive ? null : value.reactionMs,
+		correct: cycle ? cycleCorrect(input.plan, outcome.detail as CycleReport) : outcome.correct,
 		success: outcome.success,
 		verdict: outcome.verdict,
 		measures: outcome.measures,

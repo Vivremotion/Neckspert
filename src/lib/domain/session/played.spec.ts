@@ -443,3 +443,97 @@ describe('descriptive rounds', () => {
 		expect(misses.map((miss) => miss.attemptId)).toEqual([7]);
 	});
 });
+
+describe('summarizePlayed, phrase rounds', () => {
+	/** A phrase attempt: its report in the verdict, no global decision. */
+	const phrase = (id: number, attacks: object[]): Attempt =>
+		responseAttempt({
+			id,
+			sessionId: 's1',
+			exerciseId: RHYTHM_OFFBEATS.id,
+			skill: 'figure-independence',
+			cardKey: 'figure-independence:offbeats-1@0',
+			phase: 'free',
+			temperature: 'hot',
+			promptedAt: id,
+			tempoBpm: 80,
+			leadBeats: null,
+			timingOffsetMs: null,
+			reactionMs: null,
+			correct: null,
+			verdict: { relation: 'phrase', version: 1, value: { attacks } },
+			success: null,
+			data: null,
+			observations: []
+		});
+
+	const attack = (expectation: number, correct: boolean | null, placement: string) => ({
+		expectation,
+		time: 0.1 * expectation,
+		readable: correct !== null,
+		judged: correct === null ? null : { correct, answer: { midi: 65 }, confusion: null },
+		placement,
+		offsetMs: placement === 'inside' ? 0 : null
+	});
+
+	it('sums the descriptive counts of its phrase rounds, each attack counted once', () => {
+		const lines = summarizePlayed({
+			executions: [],
+			attempts: [
+				phrase(1, [attack(0, true, 'inside'), attack(0, false, 'inside')]),
+				phrase(2, [attack(1, null, 'inside'), attack(1, true, 'outside')]),
+				// A graded round beside them keeps its own counts.
+				responseAttempt({
+					id: 3,
+					sessionId: 's1',
+					exerciseId: RHYTHM_OFFBEATS.id,
+					skill: 'figure-independence',
+					cardKey: 'figure-independence:offbeats-1@0',
+					phase: 'free',
+					temperature: 'hot',
+					promptedAt: 3,
+					tempoBpm: 80,
+					leadBeats: null,
+					timingOffsetMs: null,
+					reactionMs: null,
+					correct: null,
+					verdict: { relation: 'cycle', version: 1, value: { passed: true } },
+					success: true,
+					data: null,
+					observations: []
+				})
+			]
+		});
+		expect(lines).toHaveLength(1);
+		expect(lines[0]).toMatchObject({ rounds: 3, graded: 1, passed: 1 });
+		expect(lines[0].phrase).toEqual({ attacks: 4, readable: 3, admitted: 2, placed: 3 });
+	});
+
+	it('tells no phrase counts on a line without a phrase round', () => {
+		const lines = summarizePlayed({
+			executions: [],
+			attempts: [
+				responseAttempt({
+					id: 1,
+					sessionId: 's1',
+					exerciseId: RHYTHM_OFFBEATS.id,
+					skill: 'figure-independence',
+					cardKey: 'figure-independence:offbeats-1@0',
+					phase: 'free',
+					temperature: 'hot',
+					promptedAt: 1,
+					tempoBpm: 80,
+					leadBeats: null,
+					timingOffsetMs: null,
+					reactionMs: null,
+					correct: null,
+					verdict: { relation: 'cycle', version: 1, value: { passed: true } },
+					success: true,
+					data: null,
+					observations: []
+				})
+			]
+		});
+		expect(lines[0].phrase).toBeUndefined();
+	});
+});

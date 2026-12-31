@@ -488,4 +488,32 @@ describe('AttemptRecorder', () => {
 			log.mockRestore();
 		});
 	});
+
+describe('AttemptRecorder, a descriptive attempt', () => {
+	it('writes the attempt hot but creates no card and moves no scheduling', async () => {
+		const { recorder, attempts, cards } = setupResponse();
+		const review = item({ phase: 'review', temperature: 'cold' });
+		const existing = markLearned(
+			introduceCard({ key: LOCATE_KEY, skill: 'locate-note-string', item: F_ON_B }, 0, 's-old'),
+			0
+		);
+		await cards.put(existing);
+		const descriptive: Omit<Attempt, 'id'> = {
+			...noteAttempt(review),
+			success: null,
+			correct: null,
+			reactionMs: null,
+			timingOffsetMs: null,
+			verdict: { relation: 'phrase', version: 1, value: { attacks: [] } }
+		};
+		await recorder.recordResponse(descriptive, span(review), review);
+		await recorder.settled();
+		// The attempt is written, hot; the card is untouched.
+		const stored = await attempts.all();
+		expect(stored).toHaveLength(1);
+		expect(stored[0]).toMatchObject({ success: null, temperature: 'hot' });
+		expect(await cards.get(LOCATE_KEY)).toEqual(existing);
+	});
+});
+
 });

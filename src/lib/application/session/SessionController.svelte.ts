@@ -14,6 +14,7 @@ import {
 	METER_4_4,
 	beatPositions,
 	clickAccompaniment,
+	phraseReportOf,
 	renderSounds,
 	type Accompaniment,
 	type LiveReading,
@@ -1758,7 +1759,13 @@ export class SessionController implements PlaySessionController {
 		}
 		if (this.round === round && !round.closed) this.view.status = 'verdict';
 		if (this.round === round) {
-			this.showStage(item, { value, success: outcome.success }, round);
+			// A descriptive round shows no response verdict: its reading is told by its report
+			// (the detailed restitution is a later lot), never read as a response value.
+			this.showStage(
+				item,
+				phraseReportOf(outcome.verdict) ? null : { value, success: outcome.success },
+				round
+			);
 		} else if (followsBeats(definition)) {
 			// The run's marks are on show while the next round plays.
 			this.showNow();

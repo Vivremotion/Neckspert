@@ -697,6 +697,50 @@ describe('target attempts', () => {
 		);
 	});
 
+	it('accepts a null success only with a valid phrase report, coherent with its plan', () => {
+		const report = {
+			attacks: [
+				{
+					expectation: 0,
+					time: 0.1,
+					readable: true,
+					judged: { correct: true, answer: { midi: 65 }, confusion: null },
+					placement: 'inside',
+					offsetMs: 0
+				},
+				{
+					expectation: 1,
+					time: 0.67,
+					readable: false,
+					judged: null,
+					placement: 'inside',
+					offsetMs: -30
+				}
+			]
+		};
+		const plan = { expectations: [{}, {}], length: '1', policy: {}, mutedBars: [] };
+		const phrase = { relation: 'phrase', version: 1, value: report };
+		expect(() => invalid({ success: null, correct: null, verdict: phrase, plan })).not.toThrow();
+		// Unknown version, malformed report, attack out of the plan's ranges: refused.
+		expect(() => invalid({ success: null, verdict: { ...phrase, version: 2 }, plan })).toThrow(
+			/success/
+		);
+		expect(() =>
+			invalid({ success: null, verdict: { relation: 'phrase', version: 1, value: { attacks: 'no' } }, plan })
+		).toThrow(/success/);
+		expect(() =>
+			invalid({
+				success: null,
+				verdict: { ...phrase, value: { attacks: [{ ...report.attacks[0], expectation: 5 }] } },
+				plan
+			})
+		).toThrow(/success/);
+		// An old boolean verdict with a null success stays refused.
+		expect(() =>
+			invalid({ success: null, verdict: { relation: 'beat', version: 1, value: 'perfect' } })
+		).toThrow(/success/);
+	});
+
 	it('accept an attempt without aids, as written since issue #19', () => {
 		expect(() => invalid({ aids: undefined })).not.toThrow();
 		expect(() => invalid({ aids: ['listen', 'play-along'] })).not.toThrow();

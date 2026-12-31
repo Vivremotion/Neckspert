@@ -1,6 +1,7 @@
 import type { SeriesSummary } from './session/summary';
 import type { PitchName, StringNumber } from './music/types';
 import type { IgnoreReason } from './time/modes/types';
+import type { PhraseCounts } from './time/modes/phraseVerdict';
 import type { Execution, ExerciseId } from './exercise/types';
 import type { SkillId } from './skill/types';
 import { RESPONSE_VERDICTS, type ResponseVerdict } from './time/modes/responseVerdict';
@@ -441,6 +442,11 @@ export interface PlayedExercise {
 	 * null otherwise.
 	 */
 	passages: { played: number; graded: number; passed: number } | null;
+	/**
+	 * The descriptive counts of its phrase rounds, summed from their reports (one attack counted
+	 * once, after revisions); absent when the line played no phrase round.
+	 */
+	phrase?: PhraseCounts;
 }
 
 /** A missed change; `heard` and `expected` are the frets of a shape ("7-7-5"). */
