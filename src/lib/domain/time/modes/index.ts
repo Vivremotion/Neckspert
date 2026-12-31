@@ -20,3 +20,11 @@ export const ROUND_MODES: RoundModes = {
 	pairings: byId<PairingMode>([firstAnswerPairing, alignmentPairing]),
 	verdicts: byId<VerdictMode>([responseVerdict, cycleVerdictMode])
 };
+
+/**
+ * Whether a pairing mode plays a whole passage as one round (`wholePassage`), read from the
+ * registry a definition is checked against; false for a mode it does not know.
+ */
+export function wholePassageMode(modeId: string, modes: RoundModes = ROUND_MODES): boolean {
+	return modes.pairings[modeId]?.wholePassage === true;
+}

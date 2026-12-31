@@ -27,6 +27,7 @@ import { isFigureEntry } from './round/types';
 import { MAX_PASSAGE_ROUND_CHECKS, passagesProblem } from './passage/validate';
 import { passageIndices, passageMembers } from './passage/indices';
 import { compilePassageRound, firstEach, isUnplayable, passageRound } from './passage/round';
+import { compileContinuousPassage, continuousProblem, continuousRound } from './passage/continuous';
 import type { PassageIndex } from './passage/types';
 import { passageDerivation, type Member } from '../families';
 import type { LevelSweep } from './selection/validate';
@@ -39,6 +40,7 @@ import {
 	roundCheckCost
 } from './checkCost';
 import { BRIEFINGS, LEVEL_CHANGES, type ExerciseDefinition, type Ladder } from './types';
+import { wholePassageMode } from '../time/modes';
 
 const finite = (value: unknown): value is number =>
 	typeof value === 'number' && Number.isFinite(value);
@@ -552,6 +554,12 @@ function passageRoundsProblem(definition: ExerciseDefinition, budget: CheckBudge
 	if (passages === undefined || round === undefined) return null;
 	const derivation = passageDerivation(passages.members.family);
 	if (!derivation) return null;
+	// A mode that plays a whole passage as one round checks the composition, not each member.
+	const whole = wholePassageMode(round.policy.pairing.mode);
+	if (whole) {
+		const problem = continuousProblem(definition);
+		if (problem) return problem;
+	}
 	const each = firstEach(definition);
 	const firsts: { index: PassageIndex; members: Member[] }[] = [];
 	let count = 0;
@@ -573,6 +581,30 @@ function passageRoundsProblem(definition: ExerciseDefinition, budget: CheckBudge
 	const cache: ResolutionCache = new Map();
 	const weight = roundCheckCost(definition);
 	for (const { index, members } of firsts) {
+		if (whole) {
+			// One composed round per index, its members compiled inside and charged as they compile.
+			const items = members.map((member) => derivation.itemOf(member));
+			budget.charge(weight * members.length);
+			try {
+				compileContinuousPassage(
+					definition,
+					continuousRound(definition, index, each, items, 0),
+					definition.meter ?? METER_4_4,
+					{
+						previewBeats: definition.flow?.previewBeats ?? 0,
+						fromRunStart: null,
+						cache,
+						maxExpectations: budget.left
+					}
+				);
+			} catch (error) {
+				if (error instanceof RoundCheckExceeded) budget.charge(error.cost);
+				if (!isUnplayable(error)) throw error;
+				const problem = (error as Error).message.replace(`${definition.id}: `, '');
+				return `passages of index ${index.key} does not compile whole: ${problem}`;
+			}
+			continue;
+		}
 		for (const [rank, member] of members.entries()) {
 			budget.charge(weight);
 			let compiled: number;

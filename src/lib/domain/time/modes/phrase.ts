@@ -248,6 +248,8 @@ export function phrasePairing(strategy: PlacementStrategy): PairingMode {
 		// The instant of an unreadable reading is placed; the content is judged at the close.
 		keepsUnreadableOnset: true,
 		defersJudgment: true,
+		// A phrase plays its whole passage as one round of contiguous ranges.
+		wholePassage: true,
 		create: (context) => new PhrasePairing(context, strategy)
 	};
 }

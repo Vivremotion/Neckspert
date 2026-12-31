@@ -1,6 +1,7 @@
 import { figureParamsOf, writesFigure, type FigureParams } from '$lib/domain/exercise/figureParams';
 import { pacingAt } from '$lib/domain/exercise/levels';
 import { compileRound, roundAccompanimentOf, roundFigureOf } from '$lib/domain/exercise/round';
+import { compileContinuousPassage, roundModeId } from '$lib/domain/exercise/passage/continuous';
 import type { ExerciseDefinition } from '$lib/domain/exercise/types';
 import {
 	METER_4_4,
@@ -9,6 +10,7 @@ import {
 	checkStart,
 	landingBar,
 	unmuted,
+	wholePassageMode,
 	type Accompaniment,
 	type CycleThresholds,
 	type Figure,
@@ -45,6 +47,14 @@ export function compilePlan(
 	meter: Meter,
 	context: { previewBeats: number; fromRunStart: number | null }
 ): RoundPlan {
+	// A mode that plays a whole passage as one round composes its members' plans into one.
+	const mode = roundModeId(definition);
+	if (item.passage?.items && mode !== null && wholePassageMode(mode)) {
+		return compileContinuousPassage(definition, item, meter, {
+			previewBeats: context.previewBeats,
+			fromRunStart: context.fromRunStart
+		});
+	}
 	return compileRound(definition, item, meter, {
 		previewBeats: context.previewBeats,
 		fromRunStart: context.fromRunStart

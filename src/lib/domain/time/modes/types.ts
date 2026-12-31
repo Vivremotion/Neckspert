@@ -107,6 +107,11 @@ export interface PairingMode {
 	 * anticipate a verdict by judging the payload against the first expectation's content.
 	 */
 	defersJudgment?: boolean;
+	/**
+	 * The mode plays a whole passage as one round: its members' plans compose into a single
+	 * timed round (`compileContinuousPassage`), which the source serves and the validator checks.
+	 */
+	wholePassage?: boolean;
 	create(context: PairingContext): Pairing;
 }
 

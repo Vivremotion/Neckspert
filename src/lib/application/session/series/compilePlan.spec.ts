@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type ExerciseDefinition } from '$lib/domain/exercise';
 import { compileRound } from '$lib/domain/exercise/round';
-import { Fraction, METER_4_4, clickAccompaniment } from '$lib/domain/time';
+import { Fraction, METER_4_4, ROUND_MODES, clickAccompaniment } from '$lib/domain/time';
 import type { PlannedItem } from '$lib/domain/types';
 import { compilePlan, contentFigure, listenOf, roundGiven, runSetup } from './compilePlan';
 import { LOCATE_NECK, RHYTHM_SILENT_BARS } from '$lib/testing/catalog';
@@ -148,5 +148,34 @@ describe('compilePlan', () => {
 		// A template has no content to sound, nor to listen to.
 		expect(contentFigure(LOCATE_NECK, note)).toBeNull();
 		expect(listenOf(LOCATE_NECK, 0)).toBe('none');
+	});
+});
+
+describe('compilePlan, a whole-passage mode', () => {
+	it('routes an item telling its members to the continuous composition, others to their template', () => {
+		// A mode that plays whole passages, registered for the test only.
+		const pairings = ROUND_MODES.pairings as Record<string, unknown>;
+		Object.assign(pairings, {
+			phrase: { id: 'phrase', wholePassage: true, create: () => { throw new Error('not run'); } }
+		});
+		try {
+			const definition: ExerciseDefinition = {
+				...LOCATE_NECK,
+				round: {
+					...LOCATE_NECK.round!,
+					policy: { ...LOCATE_NECK.round!.policy, pairing: { mode: 'phrase' } }
+				}
+			};
+			const item: PlannedItem = {
+				...note,
+				passage: { id: 's:0', index: 'g', of: {}, rank: 0, length: 1, each: {}, previous: null, items: [] }
+			};
+			// The continuous composition refuses a passage telling no member.
+			expect(() => planOf(definition, item)).toThrow(/needs its members/);
+			// An item telling no members compiles from its template, as before.
+			expect(() => planOf(definition, note)).not.toThrow();
+		} finally {
+			Reflect.deleteProperty(pairings, 'phrase');
+		}
 	});
 });
