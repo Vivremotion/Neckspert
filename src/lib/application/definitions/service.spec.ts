@@ -5,6 +5,7 @@ import { allExercises } from '$lib/domain/exercise/registry';
 import { hasSkill } from '$lib/domain/skill/registry';
 import { ARPEGGIO_EXERCISE } from '$lib/testing/arpeggioExercise';
 import { FakeLoadMark, InMemoryDefinitionFileRepository } from '$lib/testing/fakes';
+import { phraseFile } from '$lib/testing/phraseDefinition';
 import { TEST_PLACED_VOICING_SKILL } from '$lib/testing/testSkills';
 import { createDefinitionsService } from './service';
 
@@ -437,64 +438,6 @@ describe('a continuous phrase file', () => {
 	afterEach(() => {
 		loadDefinitions({ catalog: CATALOG_FILES });
 	});
-
-	/** The lot-3 definition, as a file writes it: manual levels, one range per member. */
-	function phraseFile(): string {
-		return JSON.stringify({
-			format: 0,
-			grids: [
-				{
-					id: 'test-ii-v',
-					title: 'II V',
-					beatsPerBar: 4,
-					bars: 1,
-					chords: [
-						{ bar: 1, beat: 1, symbol: 'Dm7' },
-						{ bar: 1, beat: 2, symbol: 'G7' }
-					]
-				}
-			],
-			exercises: [
-				{
-					id: 'test-phrase',
-					practices: 'grid-reading',
-					progression: 'manual',
-					tempo: 100,
-					params: { windows: { perfectMs: 30 } },
-					levels: [
-						{ params: { 'windows.perfectMs': 30 } },
-						{ params: { 'windows.perfectMs': 20 } }
-					],
-					passages: {
-						of: { grid: ['test-ii-v'] },
-						members: { family: 'grid-changes' },
-						scope: 'grid'
-					},
-					round: {
-						prompt: { lead: 1 },
-						countEndsOn: 'target',
-						expectations: [
-							{
-								at: { beats: 0 },
-								until: { beats: { item: 'change-beats' } },
-								sensor: 'note',
-								content: { family: 'pitch-classes', of: 'change-triad' },
-								window: { ms: { param: 'windows.perfectMs' } }
-							}
-						],
-						length: { beats: { item: 'change-beats' } },
-						policy: {
-							unit: 'response',
-							verdict: 'phrase',
-							correction: false,
-							pairing: { mode: 'phrase', divisions: [1, 2, 3, 4] }
-						}
-					},
-					presentation: { primary: 'Joue sur la grille', target: 'Joue sur la grille' }
-				}
-			]
-		});
-	}
 
 	it('imports a continuous phrase definition unknown to the catalog, without refusal', () => {
 		const loaded = loadDefinitions({
