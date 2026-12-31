@@ -54,6 +54,16 @@ const attack = (time: number, payload: unknown, final = true) => ({
 	time,
 	sensor: 'attack',
 	final,
+	readable: true,
+	payload
+});
+
+/** An attack whose reading is unreadable; its instant may still be reliable. */
+const unreadable = (time: number, payload: unknown, final = true) => ({
+	time,
+	sensor: 'attack',
+	final,
+	readable: false,
 	payload
 });
 
@@ -260,5 +270,42 @@ describe('phrasePairing', () => {
 		const result = pairing.result();
 		expect(result.pairs.map((p) => p.timing)).toEqual(['on-time', 'on-time']);
 		for (const pair of result.pairs) expect(pair.offsetMs).toBeCloseTo(0);
+	});
+});
+
+describe('phrasePairing, unreadable readings', () => {
+	it('keeps the instant of an unreadable reading and judges no content on it', () => {
+		const plan = planOf([[F(0), F(1, 4)]], 30);
+		let judged = 0;
+		const context: PairingContext = {
+			...contextOf(plan, [['a']]),
+			judge: (index, payload) => {
+				judged++;
+				return { correct: true, answer: payload, confusion: null };
+			}
+		};
+		const pairing = phrasePairing('nearest').create(context);
+		pairing.offer(unreadable(0.4, { reason: 'no-pitch' }));
+		const result = pairing.result();
+		expect(result.attacks).toEqual([0.4]);
+		expect(result.pairs[0].judged).toBeNull();
+		expect(judged).toBe(0);
+	});
+
+	it('lets a final reading replace a provisional one, whatever their readability', () => {
+		const plan = planOf([[F(0), F(1, 4)]], 30);
+		const pairing = phrasePairing('nearest').create(contextOf(plan, [['a']]));
+		// A provisional readable reading, then a final unreadable one: the final wins.
+		pairing.offer(attack(0.25, 'a', false));
+		pairing.offer(unreadable(0.25, { reason: 'unclear' }));
+		expect(pairing.result().pairs[0].judged).toBeNull();
+		// A provisional readable reading never degrades a final unreadable one.
+		pairing.offer(attack(0.25, 'a', false));
+		expect(pairing.result().pairs[0].judged).toBeNull();
+		// A final readable reading replaces it and is judged.
+		pairing.offer(attack(0.25, 'a'));
+		expect(pairing.result().pairs[0].judged?.correct).toBe(true);
+		// One attack only, however many readings.
+		expect(pairing.result().attacks).toEqual([0.25]);
 	});
 });

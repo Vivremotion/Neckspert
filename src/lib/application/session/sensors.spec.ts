@@ -42,6 +42,8 @@ describe('noteSensor', () => {
 			sustain: { frequencyHz: 0, clarity: 0.1 }
 		});
 		expect(seen[0].readable).toBe(false);
+		// The rejection carries the attack's instant: reliable even when the reading is not.
+		expect(seen[0].hasOnset).toBe(true);
 	});
 
 	it('stops the stream once unsubscribed', async () => {

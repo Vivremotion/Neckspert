@@ -3,11 +3,14 @@ import type { ChangeItem } from '$lib/domain/sets';
 import {
 	Fraction,
 	METER_4_4,
+	ROUND_MODES,
 	clickAccompaniment,
 	type CycleReport,
 	type Figure,
 	type LiveReading,
+	type PairingMode,
 	type ResponseValue,
+	type RoundModes,
 	type RoundPlan
 } from '$lib/domain/time';
 import type { PlannedItem } from '$lib/domain/types';
@@ -68,6 +71,8 @@ async function setup(
 		openedAfter?: number;
 		latencyOf?: (sensor: string) => CycleReport['latency'];
 		debug?: { lines(payload: unknown): string[] };
+		/** Modes injected for the test, beside the public registry's. */
+		modes?: RoundModes;
 	} = {}
 ) {
 	const clock = new FakeClock();
@@ -111,6 +116,7 @@ async function setup(
 		]),
 		expectation: { chord: told(t0 - 0.5) },
 		debug: options.debug,
+		modes: options.modes,
 		onEvent: (event) => events.push({ at: clock.now(), event })
 	});
 	// The controller routes each source's observations to the open round.
@@ -440,5 +446,107 @@ describe('a round that tells what it hears as it plays', () => {
 		heard(t0);
 		runTo(t0 + 2);
 		expect(told).toEqual([]);
+	});
+});
+
+describe('RoundRunner, an unreadable reading', () => {
+	/** A pairing mode that keeps unreliable readings' onsets and defers judgment, for this test. */
+	function keepingMode(kept: { time: number; readable: boolean }[]): PairingMode {
+		return {
+			id: 'keeping',
+			keepsUnreadableOnset: true,
+			defersJudgment: true,
+			create: () => ({
+				offer: (attack) => {
+					kept.push({ time: attack.time, readable: attack.readable });
+					return { fate: 'answer', judged: null };
+				},
+				advance: () => {},
+				done: () => false,
+				droppable: () => false,
+				shownMisses: () => [],
+				result: () => ({
+					pairs: [],
+					missed: [],
+					dropped: [],
+					extra: [],
+					shift: null,
+					clampedWindows: 0,
+					attacks: kept.map((attack) => attack.time)
+				})
+			})
+		};
+	}
+
+	function keepingPlan(): RoundPlan {
+		const base = changePlan(planned, METER_4_4);
+		return { ...base, policy: { ...base.policy, pairing: { mode: 'keeping' } } };
+	}
+
+	it('offers an unreadable reading with a reliable onset to a mode that keeps it', async () => {
+		const kept: { time: number; readable: boolean }[] = [];
+		const ctx = await setup({
+			plan: keepingPlan(),
+			modes: {
+				pairings: { ...ROUND_MODES.pairings, keeping: keepingMode(kept) },
+				verdicts: ROUND_MODES.verdicts
+			}
+		});
+		ctx.runner.observe('chord', {
+			time: ctx.t0 + 0.02,
+			payload: { reason: 'no-pitch' },
+			readable: false,
+			hasOnset: true
+		});
+		// The instant reached the pairing, filed as an answer with no anticipated verdict.
+		expect(kept).toEqual([{ time: ctx.t0 + 0.02, readable: false }]);
+		expect(ctx.runner.span.snapshot().at(-1)).toMatchObject({ fate: 'answer', correct: null });
+	});
+
+	it('files an unreadable reading without a reliable onset as unreadable, offered to no one', async () => {
+		const kept: { time: number; readable: boolean }[] = [];
+		const ctx = await setup({
+			plan: keepingPlan(),
+			modes: {
+				pairings: { ...ROUND_MODES.pairings, keeping: keepingMode(kept) },
+				verdicts: ROUND_MODES.verdicts
+			}
+		});
+		ctx.runner.observe('chord', {
+			time: ctx.t0 + 0.02,
+			payload: { reason: 'no-pitch' },
+			readable: false
+		});
+		expect(kept).toEqual([]);
+		expect(ctx.runner.span.snapshot().at(-1)).toMatchObject({ fate: 'unreadable', correct: null });
+	});
+
+	it('anticipates no verdict on a readable reading when the mode defers judgment', async () => {
+		const kept: { time: number; readable: boolean }[] = [];
+		const ctx = await setup({
+			plan: keepingPlan(),
+			modes: {
+				pairings: { ...ROUND_MODES.pairings, keeping: keepingMode(kept) },
+				verdicts: ROUND_MODES.verdicts
+			}
+		});
+		ctx.runner.observe('chord', {
+			time: ctx.t0 + 0.02,
+			payload: { decided: RIGHT },
+			readable: true
+		});
+		// The mode judges at the close: the runner does not judge against the first expectation.
+		expect(ctx.runner.span.snapshot().at(-1)).toMatchObject({ fate: 'answer', correct: null });
+	});
+
+	it('keeps the existing modes refusing an unreadable reading, onset reliable or not', async () => {
+		const ctx = await setup();
+		ctx.runner.observe('chord', {
+			time: ctx.t0 + 0.02,
+			payload: { decided: RIGHT },
+			readable: false,
+			hasOnset: true
+		});
+		expect(ctx.runner.span.snapshot().at(-1)).toMatchObject({ fate: 'unreadable', correct: null });
 	});
 });

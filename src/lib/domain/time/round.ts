@@ -48,6 +48,11 @@ export interface PlanObservation {
 	time: number;
 	sensor: string;
 	readable: boolean;
+	/**
+	 * The instant is reliable even when the reading is not: the sensor dated an attack it could
+	 * not read. Offered to the pairing only by a mode that keeps such onsets.
+	 */
+	hasOnset?: boolean;
 	payload: unknown;
 	/** The sensor will not revise this reading. */
 	final?: boolean;
@@ -97,6 +102,10 @@ export class PlanRound {
 	readonly #context: VerdictContext;
 	readonly #sensors: Set<string>;
 	readonly #shown = new Set<number>();
+	/** The mode keeps an attack whose reading is unreadable but whose instant is reliable. */
+	readonly #keepsUnreadableOnset: boolean;
+	/** The mode judges at the close: no verdict is anticipated at each offer. */
+	readonly #defersJudgment: boolean;
 	#settled = false;
 
 	constructor(input: {
@@ -156,6 +165,13 @@ export class PlanRound {
 				return content ? judges(content.kind).judge(content.value, payload) : null;
 			}
 		});
+		this.#keepsUnreadableOnset = pairingMode.keepsUnreadableOnset === true;
+		this.#defersJudgment = pairingMode.defersJudgment === true;
+	}
+
+	/** The mode judges at the close: a runner must not anticipate a verdict at each offer. */
+	get defersJudgment(): boolean {
+		return this.#defersJudgment;
 	}
 
 	/** Offers an observation to the round's pairing; says what became of it and what the round says now. */
@@ -163,7 +179,8 @@ export class PlanRound {
 		if (!this.#sensors.has(observation.sensor)) {
 			return { fate: 'other-sensor', judged: null, event: { kind: 'none' } };
 		}
-		if (!observation.readable) {
+		// An unreadable reading is refused unless its instant is reliable and the mode keeps it.
+		if (!observation.readable && !(observation.hasOnset === true && this.#keepsUnreadableOnset)) {
 			return { fate: 'unreadable', judged: null, event: { kind: 'none' } };
 		}
 		if (this.#settled) return { fate: 'settled', judged: null, event: { kind: 'none' } };
@@ -171,6 +188,7 @@ export class PlanRound {
 			time: observation.time,
 			sensor: observation.sensor,
 			final: observation.final ?? true,
+			readable: observation.readable,
 			payload: observation.payload
 		});
 		// Only an attack taken moves the round; time alone moves it through `advance`.

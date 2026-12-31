@@ -14,6 +14,11 @@ export interface Attack {
 	sensor: string;
 	/** False: a better reading of the same attack may still come. */
 	final: boolean;
+	/**
+	 * False: the reading could not be read. The instant may still be reliable; a mode that keeps
+	 * such attacks (`keepsUnreadableOnset`) places them and leaves their content unknown.
+	 */
+	readable: boolean;
 	payload: unknown;
 }
 
@@ -89,6 +94,17 @@ export interface PairingMode {
 	 * `roundTimes`); absent, the engine keeps `base`.
 	 */
 	times?(plan: RoundPlan, clock: RoundClock, chained: boolean, base: RoundTimes): RoundTimes;
+	/**
+	 * The mode keeps an attack whose reading is unreadable but whose instant is reliable: it
+	 * places the instant and leaves the content unknown. Absent: unreadable readings are
+	 * refused before the pairing sees them.
+	 */
+	keepsUnreadableOnset?: boolean;
+	/**
+	 * The mode judges the content when the round closes, not at each offer: a runner must not
+	 * anticipate a verdict by judging the payload against the first expectation's content.
+	 */
+	defersJudgment?: boolean;
 	create(context: PairingContext): Pairing;
 }
 

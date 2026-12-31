@@ -111,7 +111,7 @@ describe('responseVerdict', () => {
 			clock,
 			judge: (_, payload) => payload as Judged
 		});
-		pairing.offer({ time: 6.6, sensor: 'note', final: true, payload: WRONG });
+		pairing.offer({ time: 6.6, sensor: 'note', final: true, readable: true, payload: WRONG });
 		const paired = pairing.result();
 		expect(paired.pairs[0]).toMatchObject({ late: true, judged: WRONG });
 		const judged = responseVerdict.outcome(paired, context(plan, clock));

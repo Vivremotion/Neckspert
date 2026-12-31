@@ -16,6 +16,12 @@ export interface Observation {
 	/** False when the sensor perceived something but could not read it (its payload says why). */
 	readable: boolean;
 	/**
+	 * True when the instant is reliable even though the reading is not: the sensor dated an
+	 * attack it could not read. A mode that keeps such onsets (`keepsUnreadableOnset`) may place
+	 * the instant and leave the content unknown.
+	 */
+	hasOnset?: boolean;
+	/**
 	 * False when a better reading of the same attack (same `time`) will follow. Omitted: final,
 	 * as every note and tap is.
 	 */
@@ -48,7 +54,8 @@ export type NoteRejectionPayload = Omit<NoteRejection, 'time'>;
 
 /**
  * Played notes: each attack, dated minus the calibrated latency. An attack whose pitch could not
- * be read is still an observation, unreadable.
+ * be read is still an observation, unreadable; its instant is the attack's, reliable (`hasOnset`),
+ * as the rejection contract dates it.
  */
 export function noteSensor(detector: NoteDetectorPort): SensorFactory {
 	return ({ latencyMs }) => ({
@@ -64,7 +71,8 @@ export function noteSensor(detector: NoteDetectorPort): SensorFactory {
 				callback({
 					time: time - latencyMs / 1000,
 					payload: reason satisfies NoteRejectionPayload,
-					readable: false
+					readable: false,
+					hasOnset: true
 				})
 			);
 			return () => {
