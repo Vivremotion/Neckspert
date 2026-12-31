@@ -244,6 +244,7 @@ describe('alignmentPairing', () => {
 			expectation: expected.pairs[0].expectation,
 			time: heard[expected.pairs[0].attack],
 			judged: null,
+			readable: true,
 			late: false,
 			pending: false,
 			correction: null,

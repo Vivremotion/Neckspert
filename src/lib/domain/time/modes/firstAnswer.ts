@@ -147,6 +147,8 @@ class FirstAnswerPairing implements Pairing {
 				expectation: index,
 				time: answer.time,
 				judged: answer.judged,
+				// This mode keeps no unreadable onset: every answer comes from a readable reading.
+				readable: true,
 				late: zone.span === 'point' && answer.time > zone.inTimeEndS + EDGE_TOLERANCE_S,
 				pending: answer.pending,
 				correction: state.correction,

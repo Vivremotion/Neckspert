@@ -32,6 +32,7 @@ function pair(
 		expectation,
 		time,
 		judged,
+		readable: true,
 		late: false,
 		pending: false,
 		correction: null,

@@ -5,6 +5,7 @@ import { Fraction } from '../time/fraction';
 import { ROUND_MODES } from '../time/modes';
 import type { PlacementStrategy } from '../time/judge/optionalPlacement';
 import { phrasePairing } from '../time/modes/phrase';
+import { phraseCounts, phraseReportOf, phraseVerdict } from '../time/modes/phraseVerdict';
 import type { PairingResult, RoundModes, VerdictMode } from '../time/modes/types';
 import type { RoundPlan } from '../time/plan';
 import { PlanRound, type RoundOutcome } from '../time/round';
@@ -320,5 +321,32 @@ describe('a phrase round, unreadable readings', () => {
 			payload: { reason: 'no-pitch' }
 		});
 		expect(observed.fate).toBe('unreadable');
+	});
+});
+
+describe('a phrase round judged by the real phrase verdict', () => {
+	it('decides nothing globally where the capture verdict passed, and reports the attacks', () => {
+		withPitchClasses(() => {
+			const round = new PlanRound({
+				plan: { ...phrasePlan(30, [1, 2, 3, 4]), policy: { ...phrasePlan(30, [1, 2, 3, 4]).policy, verdict: 'phrase' } },
+				clock: { map: mapAt(100), start: Fraction.ZERO },
+				judges: contentJudges,
+				latency: { ms: 0, provenance: 'system' },
+				thresholds: null,
+				modes: {
+					pairings: { ...ROUND_MODES.pairings, phrase: phrasePairing('nearest') },
+					verdicts: { ...ROUND_MODES.verdicts, phrase: phraseVerdict() }
+				}
+			});
+			// Two attacks admitted to their ranges: the capture verdict would have passed.
+			round.observe({ time: 0.1, sensor: 'note', readable: true, payload: { midi: F_NOTE } });
+			round.observe({ time: 0.73, sensor: 'note', readable: true, payload: { midi: B } });
+			const outcome = round.close(round.listenUntilTime);
+			expect(outcome?.success).toBeNull();
+			expect(outcome?.correct).toBeNull();
+			const report = phraseReportOf(outcome?.verdict ?? null);
+			expect(report?.attacks).toHaveLength(2);
+			expect(phraseCounts(report!)).toEqual({ attacks: 2, readable: 2, admitted: 2, placed: 2 });
+		});
 	});
 });

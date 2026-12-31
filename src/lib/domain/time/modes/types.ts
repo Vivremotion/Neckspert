@@ -29,6 +29,8 @@ export interface PairedAnswer {
 	expectation: number;
 	time: number;
 	judged: Judged | null; // null for an expectation without content
+	/** False when the reading was unreadable: the instant is kept, the content unknown. */
+	readable: boolean;
 	/** After the in-time zone: off the beat. */
 	late: boolean;
 	/** A reading that a better one of the same attack may still replace. */

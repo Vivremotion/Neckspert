@@ -390,6 +390,7 @@ describe('PlanRound routing', () => {
 											expectation: 0,
 											time: heard,
 											judged: null,
+											readable: true,
 											late: false,
 											pending: false,
 											correction: null,

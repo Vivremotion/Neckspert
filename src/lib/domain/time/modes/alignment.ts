@@ -133,6 +133,8 @@ class AlignmentPairing implements Pairing {
 				expectation: p.expectation,
 				time: attacks[p.attack],
 				judged: judged(p.expectation, p.attack),
+				// This mode keeps no unreadable onset: every attack comes from a readable reading.
+				readable: true,
 				late: false,
 				pending: false,
 				correction: null,

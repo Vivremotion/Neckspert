@@ -48,6 +48,7 @@ describe('firstAnswerPairing', () => {
 				expectation: 0,
 				time: 6.13,
 				judged: right,
+				readable: true,
 				late: false,
 				pending: false,
 				correction: null,

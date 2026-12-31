@@ -203,6 +203,7 @@ class PhrasePairing implements Pairing {
 				time,
 				// An unreadable reading keeps its instant only: no content is judged on it.
 				judged: reading.readable ? this.context.judge(range.expectation, reading.payload) : null,
+				readable: reading.readable,
 				late: false,
 				pending: !reading.final,
 				correction: null,
