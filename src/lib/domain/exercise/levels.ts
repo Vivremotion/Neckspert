@@ -87,6 +87,17 @@ export function exerciseLevelsOf(definition: ExerciseDefinition): readonly Level
 	return definition.levels && definition.levels.length > 0 ? definition.levels : IMPLICIT_LEVELS;
 }
 
+/**
+ * How the exercise's levels move, read on the levels actually written, before any implicit one:
+ * `'none'` without levels written, `'manual'` when the session holds the level chosen, `'automatic'`
+ * otherwise (the historical pass and drop rules).
+ */
+export function progressionOf(definition: ExerciseDefinition): 'none' | 'manual' | 'automatic' {
+	const written = definition.levels;
+	if (written === undefined || written.length === 0) return 'none';
+	return definition.progression === 'manual' ? 'manual' : 'automatic';
+}
+
 /** Level `index` of `levels` (0 = level 1); throws outside them. */
 function levelAt<P>(levels: readonly Level<P>[], index: number, what: string): Level<P> {
 	const highest = levels.length - 1;

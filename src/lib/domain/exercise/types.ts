@@ -119,6 +119,12 @@ export interface ExerciseDefinition {
 	 * (`resolvedParamsOf`), the tempo included; absent: one level that changes nothing.
 	 */
 	levels?: readonly Level<LevelOverrides>[];
+	/**
+	 * How its levels move: by their pass and drop rules (`'automatic'`, the default when it writes
+	 * levels), or held at the level chosen for the session (`'manual'`); refused without levels
+	 * written, and with no `pass`, `drop` or `flow.levelChange` while manual.
+	 */
+	progression?: 'automatic' | 'manual';
 	/** The figures it plays, written once in the exercise. */
 	figures?: readonly { id: string; figure: Figure }[];
 	/** The shapes its items move, written once (the set `placed-shape`). */

@@ -26,6 +26,7 @@ const KEYS: Record<keyof ExerciseDefinition, true> = {
 	howTo: true,
 	title: true,
 	levels: true,
+	progression: true,
 	figures: true,
 	shapes: true,
 	pick: true,
@@ -110,6 +111,13 @@ function shapesOfKeys(json: Record<string, unknown>): void {
 	}
 	if (json.pick !== undefined && json.pick !== 'loop' && json.pick !== 'next') {
 		throw new Error('pick must be "loop" or "next"');
+	}
+	if (
+		json.progression !== undefined &&
+		json.progression !== 'automatic' &&
+		json.progression !== 'manual'
+	) {
+		throw new Error('progression must be "automatic" or "manual"');
 	}
 	if (json.view !== undefined && typeof json.view !== 'string')
 		throw new Error('view must be a string');

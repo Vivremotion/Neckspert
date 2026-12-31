@@ -245,6 +245,36 @@ function memoryProblem(definition: ExerciseDefinition): string | null {
 }
 
 /**
+ * Why the progression of the exercise's levels cannot be run: a mode unknown or written without
+ * levels, a `pass` or a `drop` on a manual level (its level never moves), a `flow.levelChange`
+ * written on a manual exercise. The ladder keeps its own rules, whatever the progression.
+ */
+function progressionProblem(definition: ExerciseDefinition): string | null {
+	const { progression, levels, flow } = definition;
+	if (progression === undefined) return null;
+	if (progression !== 'automatic' && progression !== 'manual') {
+		return `progression must be "automatic" or "manual", got ${JSON.stringify(progression)}`;
+	}
+	if (levels === undefined || levels.length === 0) {
+		return `progression is "${progression}" but the exercise writes no levels`;
+	}
+	if (progression !== 'manual') return null;
+	for (const [index, level] of levels.entries()) {
+		if (!isObject(level)) continue; // named by levelsProblem
+		if (level.pass !== undefined) {
+			return `levels[${index}] writes "pass", refused while progression is manual`;
+		}
+		if (level.drop !== undefined) {
+			return `levels[${index}] writes "drop", refused while progression is manual`;
+		}
+	}
+	if (flow?.levelChange !== undefined) {
+		return 'flow.levelChange is refused while progression is manual';
+	}
+	return null;
+}
+
+/**
  * Why a run could not start or end at a level's resolved params, once their values are known to
  * be runnable: neither a listen-in nor a counted bar (`checkStart` at run start; the listen-in is
  * 0 by default, the counted bar on by default), or a round judged by cycle with no
@@ -619,6 +649,8 @@ export function validateExercise(
 		if (flow?.demonstration !== undefined && typeof flow.demonstration !== 'boolean') {
 			return `flow.demonstration must be true or false, got ${String(flow.demonstration)}`;
 		}
+		const progression = progressionProblem(definition);
+		if (progression !== null) return progression;
 		const memory = memoryProblem(definition);
 		if (memory !== null) return memory;
 		const params = paramsProblem(definition);

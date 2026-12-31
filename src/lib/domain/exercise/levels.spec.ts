@@ -5,11 +5,12 @@ import {
 	overrideParams,
 	pacingAt,
 	presentationOf,
+	progressionOf,
 	resolvedParamsOf,
 	tempoOf
 } from './levels';
 import type { ExerciseDefinition } from './types';
-import { LOCATE_NECK } from '$lib/testing/catalog';
+import { LOCATE_NECK, RHYTHM_OFFBEATS } from '$lib/testing/catalog';
 import { wallClockMs } from '$lib/testing/wallClock';
 
 describe('overrideParams', () => {
@@ -227,5 +228,32 @@ describe('presentationOf', () => {
 		expect(
 			presentationOf({ ...presented, presentation: undefined }, { exerciseLevel: 1, itemLevel: 1 })
 		).toBeUndefined();
+	});
+});
+
+describe('progressionOf', () => {
+	it('tells the three rows of the launch contract apart', () => {
+		expect(progressionOf({ ...RHYTHM_OFFBEATS, levels: undefined })).toBe('none');
+		expect(progressionOf(RHYTHM_OFFBEATS)).toBe('automatic');
+		expect(progressionOf({ ...RHYTHM_OFFBEATS, progression: 'automatic' })).toBe('automatic');
+		expect(progressionOf({ ...RHYTHM_OFFBEATS, progression: 'manual' })).toBe('manual');
+	});
+
+	it('reads the levels actually written, before any implicit level', () => {
+		const unwritten = { ...RHYTHM_OFFBEATS, levels: [] };
+		expect(exerciseLevelsOf(unwritten)).toEqual([{ params: {} }]);
+		expect(progressionOf(unwritten)).toBe('none');
+	});
+
+	it('leaves a manual level a plain param override, whatever the judgment', () => {
+		const manual: ExerciseDefinition = {
+			...RHYTHM_OFFBEATS,
+			progression: 'manual',
+			levels: [{ params: {} }, { params: { 'windows.perfectMs': 20 } }]
+		};
+		const base = resolvedParamsOf(manual, { exerciseLevel: 0, itemLevel: null });
+		const tightened = resolvedParamsOf(manual, { exerciseLevel: 1, itemLevel: null });
+		expect(tightened.windows).toEqual({ ...(base.windows as Record<string, unknown>), perfectMs: 20 });
+		expect(progressionOf(manual)).toBe('manual');
 	});
 });

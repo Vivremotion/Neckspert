@@ -335,3 +335,24 @@ describe('exerciseFromJson practices', () => {
 		});
 	});
 });
+
+describe('exerciseFromJson progression', () => {
+	it('reads the progression of its levels', () => {
+		expect(exerciseFromJson({ ...arpeggioJson(), progression: 'manual' }).progression).toBe(
+			'manual'
+		);
+		expect(exerciseFromJson({ ...arpeggioJson(), progression: 'automatic' }).progression).toBe(
+			'automatic'
+		);
+		expect(exerciseFromJson(arpeggioJson()).progression).toBeUndefined();
+	});
+
+	it('refuses a progression that is no known mode, naming the field', () => {
+		expect(() => exerciseFromJson({ ...arpeggioJson(), progression: 'auto' })).toThrow(
+			'progression must be "automatic" or "manual"'
+		);
+		expect(() => exerciseFromJson({ ...arpeggioJson(), progression: 1 })).toThrow(
+			'progression must be "automatic" or "manual"'
+		);
+	});
+});
