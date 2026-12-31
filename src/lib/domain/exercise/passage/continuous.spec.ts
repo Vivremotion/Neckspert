@@ -146,10 +146,11 @@ describe('compileContinuousPassage', () => {
 		expect(first.span).toEqual({ until: Fraction.of(1, 4) });
 		expect(second.at).toEqual(Fraction.of(1, 4));
 		expect(second.span).toEqual({ until: Fraction.of(1) });
-		// The end and the listen limit are the total length; one prompt, no handover.
+		// The end and the listen limit are the total length; one prompt, a handover at the end
+		// (the receive delay past it is the controller's, task 7).
 		expect(plan.length).toEqual(Fraction.of(1));
 		expect(plan.listenUntil).toEqual(Fraction.of(1));
-		expect(plan.handover).toBeUndefined();
+		expect(plan.handover).toEqual(Fraction.of(1));
 		expect(plan.prompt).toEqual(Fraction.of(-1, 4));
 		// Each expectation keeps its own member's content.
 		const contents = plan.expectations.map((e) => (e.content?.value as { index: { pitches: string[] } }).index.pitches);

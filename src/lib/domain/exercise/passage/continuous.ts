@@ -6,7 +6,7 @@ import {
 import { barLength, type Meter } from '../../time/meter';
 import { validateRoundPlan, type Expectation, type RoundPlan } from '../../time/plan';
 import { createTempoMap } from '../../time/tempoMap';
-import type { PlannedItem } from '../../types';
+import type { PlannedItem, PlannedPassage } from '../../types';
 import { tempoOf } from '../levels';
 import { RoundCompileError, type ResolutionCache } from '../round/compile';
 import { isFigureEntry, type PointExpectationTemplate } from '../round/types';
@@ -23,7 +23,7 @@ export function continuousRound(
 	each: Readonly<Record<string, unknown>>,
 	items: readonly unknown[],
 	exerciseLevel: number
-): PlannedItem {
+): PlannedItem & { passage: PlannedPassage } {
 	const first = passageRound(definition, index, each, items[0], 0, items.length);
 	return {
 		...first,
@@ -188,6 +188,9 @@ export function compileContinuousPassage(
 		expectations,
 		length,
 		listenUntil: length,
+		// The round ends at its total length and listens on past it the receive delay, as a
+		// cycle does: what was played just before the end but reported after it still counts.
+		handover: length,
 		mutedBars: [],
 		policy: first.policy,
 		...(first.countEndsOn !== undefined && { countEndsOn: first.countEndsOn })

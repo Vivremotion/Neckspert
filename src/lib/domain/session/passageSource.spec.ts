@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compileRound } from '$lib/domain/exercise/round/compile';
 import type { ExerciseDefinition } from '$lib/domain/exercise/types';
 import { chordShapes } from '$lib/domain/families/guitar/chordShapes';
@@ -12,6 +12,10 @@ import type { ItemSource } from '$lib/domain/progress/selector';
 import { METER_4_4 } from '$lib/domain/time/meter';
 import type { SkillId } from '$lib/domain/skill/types';
 import { cardKey, type Attempt, type CardState, type PlannedItem } from '$lib/domain/types';
+import { FAMILIES, INDEX_DERIVATIONS, type Family } from '$lib/domain/families';
+import { pitchClasses } from '$lib/domain/families/music/pitchClasses';
+import { MUSIC_DERIVATIONS } from '$lib/domain/families/music/derivations';
+import { ROUND_MODES } from '$lib/domain/time';
 import { responseAttempt } from '$lib/testing/attempts';
 import {
 	alternatingGrid,
@@ -759,5 +763,127 @@ describe('a descriptive passage', () => {
 		}
 		// 6 passes out of 7 graded rounds reaches 0.8: the passage passed, no repetition.
 		expect(s.next(at(clock.now))!.exerciseId).toBe(JAM_PASSAGES.id);
+	});
+});
+
+describe('a whole passage served as one round', () => {
+	const GRID = 'passage-whole-test';
+	registerGrid(
+		{
+			id: GRID,
+			title: 'Whole',
+			beatsPerBar: 4,
+			bars: 1,
+			chords: [
+				{ bar: 1, beat: 1, symbol: 'Dm7' },
+				{ bar: 1, beat: 2, symbol: 'G7' }
+			]
+		},
+		'test'
+	);
+
+	/** A phrase exercise: one range per member, the whole passage played as one round. */
+	const definition: ExerciseDefinition = {
+		id: 'whole-test',
+		practices: 'grid-reading',
+		params: { windows: { perfectMs: 30 } },
+		tempo: 100,
+		round: {
+			prompt: { lead: 1 },
+			expectations: [
+				{
+					at: { beats: 0 },
+					until: { beats: { item: 'change-beats' } },
+					sensor: 'note',
+					content: { family: 'pitch-classes', of: 'change-triad' },
+					window: { ms: { param: 'windows.perfectMs' } }
+				}
+			],
+			length: { beats: { item: 'change-beats' } },
+			policy: {
+				unit: 'response',
+				verdict: 'phrase',
+				correction: false,
+				pairing: { mode: 'phrase', divisions: [1, 2, 3, 4] }
+			}
+		},
+		passages: { of: { grid: [GRID] }, members: { family: 'grid-changes' }, scope: 'grid' }
+	};
+
+	beforeEach(() => {
+		Object.assign(FAMILIES, { [pitchClasses.id]: pitchClasses });
+		Object.assign(INDEX_DERIVATIONS, MUSIC_DERIVATIONS);
+		Object.assign(ROUND_MODES.pairings as Record<string, unknown>, {
+			phrase: {
+				id: 'phrase',
+				wholePassage: true,
+				keepsUnreadableOnset: true,
+				defersJudgment: true,
+				create: () => {
+					throw new Error('not run');
+				}
+			}
+		});
+		Object.assign(ROUND_MODES.verdicts as Record<string, unknown>, {
+			phrase: {
+				id: 'phrase',
+				outcome: () => {
+					throw new Error('not run');
+				}
+			}
+		});
+	});
+	afterEach(() => {
+		Reflect.deleteProperty(FAMILIES as Record<string, Family>, pitchClasses.id);
+		for (const name of Object.keys(MUSIC_DERIVATIONS)) {
+			Reflect.deleteProperty(INDEX_DERIVATIONS as Record<string, unknown>, name);
+		}
+		Reflect.deleteProperty(ROUND_MODES.pairings as Record<string, unknown>, 'phrase');
+		Reflect.deleteProperty(ROUND_MODES.verdicts as Record<string, unknown>, 'phrase');
+	});
+
+	it('serves the whole passage in one call, then moves to the next exercise', () => {
+		const s = source([definition, JAM_PASSAGES]);
+		const first = s.next(at(NOW))!;
+		expect(first.exerciseId).toBe('whole-test');
+		expect(first.passage).toMatchObject({ rank: 0, length: 2, index: `grid=${GRID}` });
+		expect(first.passage!.items).toHaveLength(2);
+		expect(first.countIn).toBe(true);
+		expect(first.scope).toBe(GRID);
+		// One call delivered the whole passage: the next opens the next exercise's passage.
+		s.record(attemptOf(first, NOW + 1, true), NOW + 1);
+		const second = s.next(at(NOW + 2))!;
+		expect(second.passage!.id).not.toBe(first.passage!.id);
+		expect(second.exerciseId).toBe(JAM_PASSAGES.id);
+	});
+
+	it('brings a failed whole passage back whole under again', () => {
+		const def: ExerciseDefinition = {
+			...definition,
+			passages: { ...definition.passages!, again: 'until-passed' }
+		};
+		const s = source([def, JAM_PASSAGES]);
+		const first = s.next(at(NOW))!;
+		s.record(attemptOf(first, NOW + 1, false), NOW + 1);
+		const again = s.next(at(NOW + 2))!;
+		expect(again.exerciseId).toBe('whole-test');
+		expect(again.passage!.rank).toBe(0);
+		expect(again.passage!.items).toHaveLength(2);
+		expect(again.passage!.id).not.toBe(first.passage!.id);
+	});
+
+	it('serves no passage past its budget', () => {
+		const s = source([definition], ALL_OPEN, [], 0);
+		expect(s.next(at(NOW, 0))).toBeNull();
+	});
+
+	it('keeps a historical grid serving one round per member', () => {
+		const s = source([LINK_PASSAGES]);
+		const first = s.next(at(NOW))!;
+		const second = s.next(at(NOW + 1))!;
+		expect(first.passage!.rank).toBe(0);
+		expect(second.passage!.rank).toBe(1);
+		expect(second.passage!.id).toBe(first.passage!.id);
+		expect(second.passage!.items).toBe(first.passage!.items);
 	});
 });

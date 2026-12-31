@@ -550,3 +550,52 @@ describe('RoundRunner, an unreadable reading', () => {
 		expect(ctx.runner.span.snapshot().at(-1)).toMatchObject({ fate: 'unreadable', correct: null });
 	});
 });
+
+describe('RoundRunner, a round that listens to its end', () => {
+	it('wakes no settlement at the end itself: the close delay is the controller’s', async () => {
+		// A phrase plan: two contiguous ranges, the modes injected for the test, a handover at
+		// the end. The runner must not settle at the end on its own wake-ups.
+		const { phrasePairing } = await import('$lib/domain/time/modes/phrase');
+		const plan: RoundPlan = {
+			prompt: null,
+			expectations: [
+				{ at: Fraction.ZERO, span: { until: Fraction.of(1, 2) }, role: 'target', sensor: 'chord', content: null, window: { ms: 30 }, bar: 0 },
+				{ at: Fraction.of(1, 2), span: { until: Fraction.of(1) }, role: 'target', sensor: 'chord', content: null, window: { ms: 30 }, bar: 0 }
+			],
+			length: Fraction.of(1),
+			listenUntil: Fraction.of(1),
+			handover: Fraction.of(1),
+			mutedBars: [],
+			policy: { unit: 'response', verdict: 'capture', correction: false, pairing: { mode: 'phrase', divisions: [1, 2, 3, 4] } }
+		};
+		const ctx = await setup({
+			plan,
+			modes: {
+				pairings: { ...ROUND_MODES.pairings, phrase: phrasePairing('nearest') },
+				verdicts: {
+					...ROUND_MODES.verdicts,
+					capture: {
+						id: 'capture',
+						outcome: () => ({
+							success: null,
+							correct: null,
+							verdict: { relation: 'capture', version: 1, value: null },
+							measures: {},
+							detail: null
+						})
+					}
+				}
+			}
+		});
+		// The round opens at t0; its end is one whole note later at 120 bpm (2 s).
+		expect(ctx.runner.handoverTime).toBeCloseTo(ctx.t0 + 2, 9);
+		// Past the end, no wake-up of the runner settled the round: the controller closes it
+		// after its receive delay.
+		ctx.runTo(ctx.t0 + 2.5);
+		expect(ctx.events.map((e) => e.event.kind)).toEqual([]);
+		// Closed once, a second close gives nothing: never two settlements.
+		const first = ctx.runner.close(ctx.t0 + 2.5);
+		expect(first).not.toBeNull();
+		expect(ctx.runner.close(ctx.t0 + 2.6)).toBeNull();
+	});
+});

@@ -179,3 +179,23 @@ describe('compilePlan, a whole-passage mode', () => {
 		}
 	});
 });
+
+describe('roundGiven, a mode that defers judgment', () => {
+	it('settles past the end, as a cycle does, to receive what was heard late', () => {
+		const pairings = ROUND_MODES.pairings as Record<string, unknown>;
+		Object.assign(pairings, {
+			phrase: { id: 'phrase', defersJudgment: true, create: () => { throw new Error('not run'); } }
+		});
+		try {
+			const plan = {
+				...planOf(LOCATE_NECK, note),
+				policy: { ...planOf(LOCATE_NECK, note).policy, pairing: { mode: 'phrase' } }
+			};
+			expect(roundGiven(LOCATE_NECK, note, plan).settleAfter).toEqual(Fraction.of(1, 4));
+			// A mode that judges at each offer keeps the response round's close at its end.
+			expect(roundGiven(LOCATE_NECK, note, planOf(LOCATE_NECK, note)).settleAfter).toBeNull();
+		} finally {
+			Reflect.deleteProperty(pairings, 'phrase');
+		}
+	});
+});

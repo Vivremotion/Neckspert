@@ -84,7 +84,13 @@ export function roundGiven(
 		thresholds: ROUND_MODES.verdicts[plan.policy.verdict]?.readsThresholds
 			? params.thresholds
 			: null,
-		settleAfter: plan.policy.unit === 'cycle' ? SETTLE_AFTER_BARS : null,
+		// A round judged whole keeps taking what it captured but was heard late, settled past
+		// its end: cycles, and any mode that defers its judgment to the close.
+		settleAfter:
+			plan.policy.unit === 'cycle' ||
+			ROUND_MODES.pairings[plan.policy.pairing.mode]?.defersJudgment === true
+				? SETTLE_AFTER_BARS
+				: null,
 		liveMarks: params.liveMarks
 	};
 }
