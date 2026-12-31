@@ -432,3 +432,89 @@ describe('createDefinitionsService', () => {
 		expect(exerciseIds()).toContain('first-op-arpeggio');
 	});
 });
+
+describe('a continuous phrase file', () => {
+	afterEach(() => {
+		loadDefinitions({ catalog: CATALOG_FILES });
+	});
+
+	/** The lot-3 definition, as a file writes it: manual levels, one range per member. */
+	function phraseFile(): string {
+		return JSON.stringify({
+			format: 0,
+			grids: [
+				{
+					id: 'test-ii-v',
+					title: 'II V',
+					beatsPerBar: 4,
+					bars: 1,
+					chords: [
+						{ bar: 1, beat: 1, symbol: 'Dm7' },
+						{ bar: 1, beat: 2, symbol: 'G7' }
+					]
+				}
+			],
+			exercises: [
+				{
+					id: 'test-phrase',
+					practices: 'grid-reading',
+					progression: 'manual',
+					tempo: 100,
+					params: { windows: { perfectMs: 30 } },
+					levels: [
+						{ params: { 'windows.perfectMs': 30 } },
+						{ params: { 'windows.perfectMs': 20 } }
+					],
+					passages: {
+						of: { grid: ['test-ii-v'] },
+						members: { family: 'grid-changes' },
+						scope: 'grid'
+					},
+					round: {
+						prompt: { lead: 1 },
+						countEndsOn: 'target',
+						expectations: [
+							{
+								at: { beats: 0 },
+								until: { beats: { item: 'change-beats' } },
+								sensor: 'note',
+								content: { family: 'pitch-classes', of: 'change-triad' },
+								window: { ms: { param: 'windows.perfectMs' } }
+							}
+						],
+						length: { beats: { item: 'change-beats' } },
+						policy: {
+							unit: 'response',
+							verdict: 'phrase',
+							correction: false,
+							pairing: { mode: 'phrase', divisions: [1, 2, 3, 4] }
+						}
+					},
+					presentation: { primary: 'Joue sur la grille', target: 'Joue sur la grille' }
+				}
+			]
+		});
+	}
+
+	it('imports a continuous phrase definition unknown to the catalog, without refusal', () => {
+		const loaded = loadDefinitions({
+			catalog: CATALOG_FILES,
+			imported: { 'phrases.json': phraseFile() }
+		});
+		expect(loaded.imported.refusals).toEqual([]);
+		expect(loaded.catalog.refusals).toEqual([]);
+		expect(exerciseIds()).toContain('test-phrase');
+	});
+
+	it('refuses the file when the exercise asks an automatic progression on the descriptive verdict', () => {
+		const file = JSON.parse(phraseFile()) as { exercises: Record<string, unknown>[] };
+		file.exercises[0]['progression'] = 'automatic';
+		const loaded = loadDefinitions({
+			catalog: CATALOG_FILES,
+			imported: { 'phrases.json': JSON.stringify(file) }
+		});
+		expect(loaded.imported.refusals).toHaveLength(1);
+		expect(loaded.imported.refusals[0]).toMatchObject({ kind: 'exercise', id: 'test-phrase' });
+		expect(exerciseIds()).not.toContain('test-phrase');
+	});
+});

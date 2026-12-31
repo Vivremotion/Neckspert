@@ -15,14 +15,19 @@ import {
 } from './index';
 
 describe('families', () => {
-	it('keeps pitch selections unavailable until changes can listen for notes', () => {
-		expect(familyNamed('pitch-classes')).toBeNull();
-		expect(indexDerivation('pitch-classes', 'change', 'change-triad')).toBeNull();
-		expect(indexDerivation('pitch-classes', 'change', 'change-material')).toBeNull();
+	it('registers the pitch selections the changes can listen for notes with', () => {
+		expect(familyNamed('pitch-classes')).not.toBeNull();
+		expect(indexDerivation('pitch-classes', 'change', 'change-triad')).not.toBeNull();
+		expect(indexDerivation('pitch-classes', 'change', 'change-material')).not.toBeNull();
 	});
 
 	it('registers the guitar and music families by their id', () => {
-		expect(Object.keys(FAMILIES).sort()).toEqual(['chord-shapes', 'grid-changes', 'note-places']);
+		expect(Object.keys(FAMILIES).sort()).toEqual([
+			'chord-shapes',
+			'grid-changes',
+			'note-places',
+			'pitch-classes'
+		]);
 		for (const [id, family] of Object.entries(FAMILIES)) expect(family.id).toBe(id);
 		expect(familyNamed('note-places')).toBe(FAMILIES['note-places']);
 		expect(familyNamed('nothing')).toBeNull();

@@ -54,6 +54,11 @@ export function phraseCounts(report: PhraseReport): PhraseCounts {
 export function phraseVerdict(): VerdictMode {
 	return {
 		id: 'phrase',
+		descriptive: true,
+		validate: (plan) =>
+			plan.policy.pairing.mode === 'phrase'
+				? null
+				: `the phrase verdict needs the phrase pairing, not "${plan.policy.pairing.mode}"`,
 		outcome(result: PairingResult, _context: VerdictContext) {
 			const extra = new Set(result.extra);
 			const report: PhraseReport = {

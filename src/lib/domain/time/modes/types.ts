@@ -134,6 +134,11 @@ export interface VerdictMode {
 	 * none cannot run it.
 	 */
 	readsThresholds?: boolean;
+	/**
+	 * The verdict describes the round without deciding it globally (success and correct null):
+	 * no progression, no pass threshold, no repetition is read on it.
+	 */
+	descriptive?: boolean;
 	/** Null when the plan gives this mode what it reads to judge, else what it lacks. */
 	validate?(plan: RoundPlan): string | null;
 	outcome(result: PairingResult, context: VerdictContext): RoundOutcome;

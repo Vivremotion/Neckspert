@@ -1,6 +1,8 @@
 import { alignmentPairing } from './alignment';
 import { cycleVerdictMode } from './cycleVerdict';
 import { firstAnswerPairing } from './firstAnswer';
+import { phrasePairing } from './phrase';
+import { phraseVerdict } from './phraseVerdict';
 import { responseVerdict } from './responseVerdict';
 import type { PairingMode, RoundModes, VerdictMode } from './types';
 
@@ -19,8 +21,8 @@ const byId = <M extends { id: string }>(modes: M[]): Record<string, M> =>
 
 /** Every mode a round plan may name, by id: the engine reads them here and names none. */
 export const ROUND_MODES: RoundModes = {
-	pairings: byId<PairingMode>([firstAnswerPairing, alignmentPairing]),
-	verdicts: byId<VerdictMode>([responseVerdict, cycleVerdictMode])
+	pairings: byId<PairingMode>([firstAnswerPairing, alignmentPairing, phrasePairing('nearest')]),
+	verdicts: byId<VerdictMode>([responseVerdict, cycleVerdictMode, phraseVerdict()])
 };
 
 /**

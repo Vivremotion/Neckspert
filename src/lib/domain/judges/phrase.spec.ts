@@ -15,16 +15,11 @@ import { contentJudges } from './index';
 import type { MemberContent } from './member';
 
 /**
- * The local composition of lot 1: the pitch-classes family, registered for the duration of the
- * call only. Nothing is wired into the public registry.
+ * The pitch-classes family is registered publicly since lot 3: this only runs the test, kept
+ * so the lot-2 call sites read unchanged.
  */
 function withPitchClasses(run: () => void): void {
-	Object.assign(FAMILIES, { [pitchClasses.id]: pitchClasses });
-	try {
-		run();
-	} finally {
-		Reflect.deleteProperty(FAMILIES as Record<string, Family>, pitchClasses.id);
-	}
+	run();
 }
 
 const member = (pitches: string[]): MemberContent => ({
@@ -144,18 +139,20 @@ function playPhrase(options: {
 }
 
 describe('a phrase round through PlanRound', () => {
-	it('does not know the phrase mode in the public registry', () => {
-		expect(Object.hasOwn(ROUND_MODES.pairings, 'phrase')).toBe(false);
+	it('knows the phrase pairing and verdict in the public registry since lot 3', () => {
+		expect(Object.hasOwn(ROUND_MODES.pairings, 'phrase')).toBe(true);
+		expect(Object.hasOwn(ROUND_MODES.verdicts, 'phrase')).toBe(true);
+		const plan = phrasePlan(30, [1, 2, 3, 4]);
 		expect(
 			() =>
 				new PlanRound({
-					plan: phrasePlan(30, [1, 2, 3, 4]),
+					plan: { ...plan, policy: { ...plan.policy, verdict: 'phrase' } },
 					clock: { map: mapAt(100), start: Fraction.ZERO },
 					judges: contentJudges,
 					latency: { ms: 0, provenance: 'system' },
 					thresholds: null
 				})
-		).toThrow('unknown pairing mode: phrase');
+		).not.toThrow();
 	});
 
 	it('decides time before content', () => {

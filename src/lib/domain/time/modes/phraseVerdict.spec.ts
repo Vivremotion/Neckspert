@@ -15,14 +15,9 @@ import {
 } from './phraseVerdict';
 import { F, mapAt } from './testing/plans';
 
-/** The local composition of lot 1, registered for the duration of the call only. */
+/** The pitch-classes family is registered publicly since lot 3: this only runs the test. */
 function withPitchClasses(run: () => void): void {
-	Object.assign(FAMILIES, { [pitchClasses.id]: pitchClasses });
-	try {
-		run();
-	} finally {
-		Reflect.deleteProperty(FAMILIES as Record<string, Family>, pitchClasses.id);
-	}
+	run();
 }
 
 const member = (pitches: string[]): MemberContent => ({
@@ -256,5 +251,18 @@ describe('phraseVerdict', () => {
 		const report: PhraseReport = { attacks: [] };
 		const envelope: VerdictEnvelope = { relation: 'phrase', version: 1, value: report };
 		expect(phraseReportOf(envelope)).toEqual(report);
+	});
+});
+
+describe('phraseVerdict, the pairing couple', () => {
+	it('refuses a plan whose pairing is not the phrase mode', () => {
+		const plan = {
+			policy: { pairing: { mode: 'first-answer' } }
+		} as unknown as RoundPlan;
+		expect(phraseVerdict().validate?.(plan)).toMatch(/needs the phrase pairing/);
+		const own = {
+			policy: { pairing: { mode: 'phrase' } }
+		} as unknown as RoundPlan;
+		expect(phraseVerdict().validate?.(own)).toBeNull();
 	});
 });

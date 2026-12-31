@@ -14,6 +14,7 @@ import {
 	exerciseParamsOf,
 	isPresentationPath,
 	overrideParams,
+	progressionOf,
 	type LevelOverrides
 } from './levels';
 import {
@@ -40,7 +41,7 @@ import {
 	roundCheckCost
 } from './checkCost';
 import { BRIEFINGS, LEVEL_CHANGES, type ExerciseDefinition, type Ladder } from './types';
-import { wholePassageMode } from '../time/modes';
+import { ROUND_MODES, wholePassageMode } from '../time/modes';
 
 const finite = (value: unknown): value is number =>
 	typeof value === 'number' && Number.isFinite(value);
@@ -683,6 +684,17 @@ export function validateExercise(
 		}
 		const progression = progressionProblem(definition);
 		if (progression !== null) return progression;
+		// A descriptive verdict decides nothing globally: no automatic progression, no pass
+		// threshold, no repetition is read on its observations.
+		const verdictId = definition.round?.policy.verdict;
+		if (verdictId !== undefined && ROUND_MODES.verdicts[verdictId]?.descriptive === true) {
+			if (progressionOf(definition) === 'automatic') {
+				return 'progression is automatic on a descriptive verdict, which decides nothing';
+			}
+			if (definition.passages?.passes !== undefined || definition.passages?.again !== undefined) {
+				return 'passes and again are refused on a descriptive verdict';
+			}
+		}
 		const memory = memoryProblem(definition);
 		if (memory !== null) return memory;
 		const params = paramsProblem(definition);

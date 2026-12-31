@@ -7,6 +7,8 @@ import {
 } from './guitar/derivations';
 import { notePlaces } from './guitar/notePlaces';
 import { gridChangesFamily, MUSIC_PASSAGE_DERIVATIONS } from './music/gridChanges';
+import { pitchClasses } from './music/pitchClasses';
+import { MUSIC_DERIVATIONS } from './music/derivations';
 
 export type { Family, Filter, Member, Selection, SelectionContext } from './core/types';
 export { admitted, refusedBy, select, selectionProblem, type Selected } from './core/select';
@@ -15,7 +17,8 @@ export { admitted, refusedBy, select, selectionProblem, type Selected } from './
 export const FAMILIES: Readonly<Record<string, Family>> = {
 	[notePlaces.id]: notePlaces,
 	[chordShapes.id]: chordShapes,
-	[gridChangesFamily.id]: gridChangesFamily
+	[gridChangesFamily.id]: gridChangesFamily,
+	[pitchClasses.id]: pitchClasses
 };
 
 export function familyNamed(id: string): Family | null {
@@ -39,7 +42,10 @@ export interface IndexDerivation {
 	index(item: unknown, context: IndexContext): unknown;
 }
 
-export const INDEX_DERIVATIONS: Readonly<Record<string, IndexDerivation>> = GUITAR_DERIVATIONS;
+export const INDEX_DERIVATIONS: Readonly<Record<string, IndexDerivation>> = {
+	...GUITAR_DERIVATIONS,
+	...MUSIC_DERIVATIONS
+};
 
 /** The derivation `name` (or, absent, the one set `set` gives family `family`); null when none. */
 export function indexDerivation(

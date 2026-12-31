@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { FAMILIES, INDEX_DERIVATIONS, type Family } from '../../families';
 import { pitchClasses } from '../../families/music/pitchClasses';
 import { MUSIC_DERIVATIONS } from '../../families/music/derivations';
@@ -76,17 +76,6 @@ registerGrid(
 	'test'
 );
 
-/** The lot-1 composition, registered for each test only. */
-beforeEach(() => {
-	Object.assign(FAMILIES, { [pitchClasses.id]: pitchClasses });
-	Object.assign(INDEX_DERIVATIONS, MUSIC_DERIVATIONS);
-});
-afterEach(() => {
-	Reflect.deleteProperty(FAMILIES as Record<string, Family>, pitchClasses.id);
-	for (const name of Object.keys(MUSIC_DERIVATIONS)) {
-		Reflect.deleteProperty(INDEX_DERIVATIONS as Record<string, unknown>, name);
-	}
-});
 
 /** The phrase round of the lot: one range per member, from its start to its end. */
 function roundTemplate(over: Partial<RoundTemplate> = {}): RoundTemplate {
@@ -306,30 +295,111 @@ describe('compileContinuousPassage', () => {
 });
 
 describe('validateExercise, a continuous passage', () => {
-	/** The phrase modes registered for the test only, as task 9 will register them. */
-	function withPhraseModes(run: () => void): void {
-		const pairings = ROUND_MODES.pairings as Record<string, unknown>;
-		const verdicts = ROUND_MODES.verdicts as Record<string, unknown>;
-		Object.assign(pairings, { phrase: { id: 'phrase', wholePassage: true, create: () => { throw new Error('not run'); } } });
-		Object.assign(verdicts, { phrase: { id: 'phrase', outcome: () => { throw new Error('not run'); } } });
-		try {
-			run();
-		} finally {
-			Reflect.deleteProperty(pairings, 'phrase');
-			Reflect.deleteProperty(verdicts, 'phrase');
-		}
-	}
-
 	it('accepts a continuous passage whose members compile whole', () => {
-		withPhraseModes(() => {
-			expect(validateExercise(definition())).toBeNull();
-		});
+		expect(validateExercise(definition())).toBeNull();
 	});
 
 	it('refuses a continuous passage whose members do not compile whole, naming the index', () => {
-		withPhraseModes(() => {
-			const def = definition({ round: roundTemplate({ handover: 'end' }) });
-			expect(validateExercise(def)).toMatch(/continuous-test: .*grid=continuous-test/);
+		const def = definition({ round: roundTemplate({ handover: 'end' }) });
+		expect(validateExercise(def)).toMatch(/continuous-test: .*grid=continuous-test/);
+	});
+
+	it('refuses a descriptive verdict with an automatic progression or a pass threshold', () => {
+		expect(validateExercise(definition({ progression: 'automatic' }))).toMatch(/progression/);
+		const withPasses = definition({
+			passages: { ...definition().passages!, passes: 0.9 }
 		});
+		expect(validateExercise(withPasses)).toMatch(/passes and again/);
+		const withAgain = definition({
+			passages: { ...definition().passages!, again: 'until-passed' }
+		});
+		expect(validateExercise(withAgain)).toMatch(/passes and again/);
+	});
+
+	it('refuses the phrase verdict on another pairing, and another verdict on the phrase pairing', () => {
+		const otherVerdict = definition({
+			round: roundTemplate({
+				policy: { unit: 'response', verdict: 'response', correction: false, pairing: { mode: 'phrase', divisions: [1, 2, 3, 4] } }
+			})
+		});
+		expect(validateExercise(otherVerdict)).toMatch(/verdict|pairing|point|range/i);
+		const otherPairing = definition({
+			round: roundTemplate({
+				policy: { unit: 'response', verdict: 'phrase', correction: false, pairing: { mode: 'first-answer' } }
+			})
+		});
+		// The first-answer mode refuses ranges: the couple is refused at import, whichever mode speaks.
+		expect(validateExercise(otherPairing)).toMatch(/cannot be run by mode|point|range/i);
+	});
+});
+
+describe('compileContinuousPassage, the assigned material', () => {
+	it('accepts change-material by data alone, with or without divisions', () => {
+		const material = definition({
+			params: {
+				windows: { perfectMs: 30 },
+				materials: { [GRID]: [['D', 'F', 'A'], ['G', 'B', 'D']] }
+			},
+			round: roundTemplate({
+				expectations: [
+					{
+						at: { beats: 0 },
+						until: { beats: { item: 'change-beats' } },
+						sensor: 'note',
+						content: { family: pitchClasses.id, of: 'change-material' },
+						window: { ms: { param: 'windows.perfectMs' } }
+					}
+				]
+			})
+		});
+		expect(validateExercise(material)).toBeNull();
+		const plan = compileContinuousPassage(material, served(material, GRID, [0, 1]), METER_4_4, {
+			previewBeats: 0,
+			fromRunStart: null
+		});
+		const contents = plan.expectations.map(
+			(e) => (e.content?.value as { index: { pitches: string[] } }).index.pitches
+		);
+		expect(contents).toEqual([
+			['D', 'F', 'A'],
+			['G', 'B', 'D']
+		]);
+		// The same material without divisions: the placement is not judged, the round compiles.
+		const free = definition({
+			params: {
+				windows: { perfectMs: 30 },
+				materials: { [GRID]: [['D', 'F', 'A'], ['G', 'B', 'D']] }
+			},
+			round: roundTemplate({
+				expectations: [
+					{
+						at: { beats: 0 },
+						until: { beats: { item: 'change-beats' } },
+						sensor: 'note',
+						content: { family: pitchClasses.id, of: 'change-material' },
+						window: { ms: { param: 'windows.perfectMs' } }
+					}
+				],
+				policy: { unit: 'response', verdict: 'phrase', correction: false, pairing: { mode: 'phrase' } }
+			})
+		});
+		expect(validateExercise(free)).toBeNull();
+	});
+
+	it('refuses change-material without its materials param, naming it', () => {
+		const missing = definition({
+			round: roundTemplate({
+				expectations: [
+					{
+						at: { beats: 0 },
+						until: { beats: { item: 'change-beats' } },
+						sensor: 'note',
+						content: { family: pitchClasses.id, of: 'change-material' },
+						window: { ms: { param: 'windows.perfectMs' } }
+					}
+				]
+			})
+		});
+		expect(validateExercise(missing)).toMatch(/materials/);
 	});
 });
