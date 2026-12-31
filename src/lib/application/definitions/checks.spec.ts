@@ -39,6 +39,14 @@ describe('definitionChecks', () => {
 		expect(check({ ...LOCATE_NECK, practices: 'locate-note-string' })).toBeNull();
 	});
 
+	it('refuses a manual progression on a skill with cards', () => {
+		expect(check({ ...LOCATE_NECK, progression: 'manual', levels: [{ params: {} }] })).toBe(
+			'progression is manual on a skill with cards'
+		);
+		// A manual exercise on a skill without cards passes.
+		expect(check({ ...RHYTHM_TWO_FOUR, progression: 'manual' })).toBeNull();
+	});
+
 	it('refuses an exercise whose skill is missing', () => {
 		const { practices: _practices, ...rest } = LOCATE_NECK;
 		expect(check(rest as ExerciseDefinition)).toBe('practices is missing');

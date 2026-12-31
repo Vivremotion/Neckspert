@@ -7,7 +7,7 @@ import {
 } from '$lib/application/presentation/validate';
 import type { DefinitionChecks } from '$lib/domain/definitions';
 import type { ExerciseDefinition } from '$lib/domain/exercise/types';
-import { validateExercise } from '$lib/domain/exercise';
+import { progressionOf, validateExercise } from '$lib/domain/exercise';
 import { hasCards, hasSkill, skillById } from '$lib/domain/skill/registry';
 import { setOfSkill } from '$lib/domain/sets';
 import type { ItemSet } from '$lib/domain/sets/types';
@@ -175,6 +175,10 @@ export function definitionChecks(
 			if (!findPresenter(exercise, presenters, views)) {
 				const set = skillById(exercise.practices).items;
 				return `practices a skill whose item set "${set}" has no presenter`;
+			}
+			// A manual level is chosen for the session: a skill with cards moves item by item.
+			if (progressionOf(exercise) === 'manual' && hasCards(exercise.practices)) {
+				return 'progression is manual on a skill with cards';
 			}
 			const problem =
 				validateExercise(exercise, { sensors: SESSION_SENSORS, budget }) ??

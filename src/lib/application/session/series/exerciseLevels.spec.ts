@@ -47,6 +47,14 @@ const SILENT: ExerciseDefinition = {
 	levels: [{ params: { listenFirst: true, playAlong: true } }]
 };
 
+/** A manual exercise: three levels that only override the tempo, held at the one chosen. */
+const MANUAL: ExerciseDefinition = {
+	...CLIMB,
+	id: 'manual',
+	progression: 'manual',
+	levels: [{ params: { tempo: 80 } }, { params: { tempo: 90 } }, { params: { tempo: 100 } }]
+};
+
 /** The next round goes on without a gap. */
 const CHAINS = { chains: true, countIn: false };
 /** The next round comes after the breath of its plan, no count. */
@@ -56,17 +64,18 @@ function stored(exerciseId: string, scope: string, level: number): LevelState {
 	return { exerciseId, scope, item: '', level, successes: 0, failures: 0 };
 }
 
-async function setup(states: LevelState[] = []) {
+async function setup(states: LevelState[] = [], chosen?: ReadonlyMap<string, number>) {
 	const repository = new InMemoryLevelStateRepository();
 	for (const state of states) await repository.put(state);
-	const definitions = [CLIMB, PLAIN, RUNS, RHYTHM_OFFBEATS, SOUNDING, SILENT];
+	const definitions = [CLIMB, PLAIN, RUNS, RHYTHM_OFFBEATS, SOUNDING, SILENT, MANUAL];
 	const levels = new ExerciseLevels({
 		levels: repository,
 		exercise: (id) => {
 			const definition = definitions.find((d) => d.id === id);
 			if (!definition) throw new Error(`unknown ${id}`);
 			return definition;
-		}
+		},
+		...(chosen && { chosen })
 	});
 	await levels.load();
 	return { repository, levels };
@@ -341,6 +350,52 @@ describe('ExerciseLevels', () => {
 			playAlong: false
 		});
 		expect(levels.boundary(at, 0, 1000, CHAINS).next).toEqual({ role: 'round', playAlong: false });
+	});
+});
+
+describe('a manual exercise', () => {
+	it('holds the level chosen for the session, whatever the rounds settle', async () => {
+		const preloaded = { ...stored('manual', '', 0), successes: 2, failures: 1 };
+		const { levels, repository } = await setup([preloaded], new Map([['manual', 1]]));
+		expect(levels.played('manual')).toBe(1);
+		expect(levels.reached('manual')).toBe(1);
+		// Successes then failures beyond the usual thresholds move nothing.
+		for (let i = 0; i < 5; i++) {
+			expect(await levels.settle({ exerciseId: 'manual', level: 1, success: true })).toBeNull();
+		}
+		for (let i = 0; i < 5; i++) {
+			expect(await levels.settle({ exerciseId: 'manual', level: 1, success: false })).toBeNull();
+		}
+		expect(levels.played('manual')).toBe(1);
+		expect(levels.reached('manual')).toBe(1);
+		expect(levels.apply('manual')).toBeNull();
+		expect(levels.applyWithinRun('manual')).toBe(false);
+		// The stored state is left exactly as it was: neither read nor written.
+		expect(await repository.get({ exerciseId: 'manual', scope: '', item: '' })).toEqual(preloaded);
+	});
+
+	it('starts at the first level without a choice, the stored state unread', async () => {
+		const preloaded = stored('manual', '', 2);
+		const { levels, repository } = await setup([preloaded]);
+		expect(levels.played('manual')).toBe(0);
+		expect(levels.reached('manual')).toBe(0);
+		await levels.settle({ exerciseId: 'manual', level: 0, success: true });
+		expect(levels.played('manual')).toBe(0);
+		expect(await repository.get({ exerciseId: 'manual', scope: '', item: '' })).toEqual(preloaded);
+	});
+
+	it('gives every scope of a manual exercise the chosen level', async () => {
+		const { levels } = await setup([], new Map([['manual', 2]]));
+		expect(levels.played('manual', 'iohefy-a')).toBe(2);
+		expect(levels.played('manual', 'blues-f')).toBe(2);
+		expect(levels.played('manual')).toBe(2);
+	});
+
+	it('ignores a choice on an exercise whose levels move automatically', async () => {
+		const { levels } = await setup([], new Map([['climb', 2]]));
+		expect(levels.played('climb', 'blues-f')).toBe(0);
+		expect(await levels.settle(round(true))).toBeNull();
+		expect(await levels.settle(round(true))).toBe('up');
 	});
 });
 

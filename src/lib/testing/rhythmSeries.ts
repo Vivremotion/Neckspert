@@ -145,6 +145,8 @@ export async function rhythmSeries(
 		met?: boolean;
 		/** The exercise level stored before the series (0 = level 1); none stored when absent. */
 		level?: number;
+		/** The level chosen for a manual exercise (an index, from 0); held all session. */
+		chosen?: number;
 		/** The attack sensor's calibrated latency. */
 		latency?: SensorLatency;
 		/** Latencies of other sensors, beside the attack's. */
@@ -211,7 +213,10 @@ export async function rhythmSeries(
 		development: false,
 		random: () => 0,
 		takes,
-		memory
+		memory,
+		...(options.chosen !== undefined && {
+			chosenLevels: new Map([[exercise.id, options.chosen]])
+		})
 	};
 	const controller = new SessionController(
 		{ id: 'series', origin: { exercise: exercise.id } },

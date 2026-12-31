@@ -381,7 +381,11 @@ export class SessionController implements PlaySessionController {
 		this.transport = new Transport({ clock: deps.clock, sounds: deps.sounds });
 		this.takes = new SeriesTakes({ takes: deps.takes, sounds: deps.sounds });
 		this.items = new SeriesItems(deps, deps.exercise);
-		this.levels = new ExerciseLevels({ levels: deps.levels, exercise: deps.exercise });
+		this.levels = new ExerciseLevels({
+			levels: deps.levels,
+			exercise: deps.exercise,
+			chosen: deps.chosenLevels
+		});
 		this.sensors = new SeriesSensors({
 			clock: deps.clock,
 			sensors: deps.sensors,

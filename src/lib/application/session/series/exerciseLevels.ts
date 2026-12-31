@@ -1,4 +1,4 @@
-import { exerciseLevelsOf, pacingAt, tempoOf } from '$lib/domain/exercise/levels';
+import { exerciseLevelsOf, pacingAt, progressionOf, tempoOf } from '$lib/domain/exercise/levels';
 import type { ExerciseDefinition, ExerciseId } from '$lib/domain/exercise/types';
 import {
 	askListen,
@@ -53,6 +53,11 @@ export class ExerciseLevels {
 		private readonly deps: {
 			levels: LevelStateRepositoryPort;
 			exercise: (id: ExerciseId) => ExerciseDefinition;
+			/**
+			 * The level chosen for a manual exercise, by exercise id (an index, from 0): held for
+			 * the whole session, every scope alike; absent: the first level.
+			 */
+			chosen?: ReadonlyMap<ExerciseId, number>;
 		}
 	) {}
 
@@ -90,6 +95,8 @@ export class ExerciseLevels {
 	}): Promise<'up' | 'down' | null> {
 		const definition = this.deps.exercise(round.exerciseId);
 		const held = this.heldOf(round.exerciseId, round.scope);
+		// A manual exercise holds the level chosen for the session: no move, no write.
+		if (progressionOf(definition) === 'manual') return null;
 		const { state, changed } = settle(held.series, rulesOf(definition, Number.POSITIVE_INFINITY), {
 			level: round.level,
 			success: round.success
@@ -198,6 +205,8 @@ export class ExerciseLevels {
 		const key = keyOf(exerciseId, scope);
 		let held = this.held.get(key);
 		if (!held) {
+			// A manual exercise keeps its stored state out of the map: it is neither read nor written.
+			if (progressionOf(this.deps.exercise(exerciseId)) === 'manual') this.stored.delete(key);
 			const levelState = this.startOf(exerciseId, scope, this.stored.get(key));
 			held = { series: startSeries(levelState), played: levelState.level };
 			this.held.set(key, held);
@@ -208,13 +217,27 @@ export class ExerciseLevels {
 	/**
 	 * The stored state brought into the exercise's levels, `0..N-1` (an index below 0 the migration
 	 * did not shift, one above a top that came down), its runs started again; index 0 without one.
+	 * A manual exercise holds the level chosen for the session (the first without one), counters
+	 * zero: its stored state, if any, is left as it was.
 	 */
 	private startOf(
 		exerciseId: ExerciseId,
 		scope: string | undefined,
 		stored: LevelState | undefined
 	): LevelState {
-		const highest = exerciseLevelsOf(this.deps.exercise(exerciseId)).length - 1;
+		const definition = this.deps.exercise(exerciseId);
+		const highest = exerciseLevelsOf(definition).length - 1;
+		if (progressionOf(definition) === 'manual') {
+			const chosen = this.deps.chosen?.get(exerciseId) ?? 0;
+			return {
+				exerciseId,
+				scope: scope ?? '',
+				item: '',
+				level: Math.min(highest, Math.max(0, chosen)),
+				successes: 0,
+				failures: 0
+			};
+		}
 		const state: LevelState = stored ?? {
 			exerciseId,
 			scope: scope ?? '',

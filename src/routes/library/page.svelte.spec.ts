@@ -13,13 +13,15 @@ describe('/library page', () => {
 					exerciseId: 'a',
 					title: { fr: 'Exercice A', en: 'Exercise A' },
 					routines: [],
-					playable: true
+					playable: true,
+					selectableLevels: null
 				},
 				{
 					exerciseId: 'b',
 					title: { fr: 'Exercice B', en: 'Exercise B' },
 					routines: [],
-					playable: false
+					playable: false,
+					selectableLevels: null
 				}
 			]
 		});
