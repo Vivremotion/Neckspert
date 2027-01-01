@@ -113,22 +113,23 @@ async function benchTake(
 	strategy: PlacementStrategy
 ): Promise<TakeBenchReport> {
 	const ranges = buildPhraseRanges(take);
+	// Ambiguous attacks are excluded from matching and reporting in both paths.
+	const scoredTruth = take.attacks.filter((a) => !a.ambiguous);
 
-	// Ideal clock path: ground truth times, latency subtracted once, placed directly.
-	const idealDetected = idealClockAttacks(take, ranges, divisions, windowMs);
-	const idealTruth = take.attacks.filter((a) => !a.ambiguous);
-	const idealMatch = matchAttacks(idealTruth, idealDetected, matchThresholdMs);
+	// Ideal clock path: ground truth times placed directly, no latency subtraction.
+	const idealDetected = idealClockAttacks(take, ranges, divisions, windowMs, strategy);
+	const idealMatch = matchAttacks(scoredTruth, idealDetected, matchThresholdMs);
 	const idealReport = computePathReport({
-		truth: take.attacks,
+		truth: scoredTruth,
 		detected: idealDetected,
 		match: idealMatch
 	});
 
-	// Audio chain path: WAV through production detectors, then placed.
-	const audioDetected = await audioChainAttacks(take, ranges, divisions, windowMs, wavDir);
-	const audioMatch = matchAttacks(take.attacks, audioDetected, matchThresholdMs);
+	// Audio chain path: WAV through production detectors, latency subtracted once, then placed.
+	const audioDetected = await audioChainAttacks(take, ranges, divisions, windowMs, strategy, wavDir);
+	const audioMatch = matchAttacks(scoredTruth, audioDetected, matchThresholdMs);
 	const audioReport = computePathReport({
-		truth: take.attacks,
+		truth: scoredTruth,
 		detected: audioDetected,
 		match: audioMatch
 	});

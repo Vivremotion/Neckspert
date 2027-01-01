@@ -142,14 +142,14 @@ describe('placeDetectedAttacks', () => {
 });
 
 describe('idealClockAttacks', () => {
-	it('subtracts latency once from ground truth times', () => {
+	it('does not subtract latency (ideal path tests placement in isolation)', () => {
 		const take = { ...TAKE, latencyMs: 25 };
 		const ranges = buildPhraseRanges(take);
 		const attacks = idealClockAttacks(take, ranges, [1, 2, 3, 4], 30);
 		expect(attacks).toHaveLength(2);
-		// Ground truth at 0.1 and 0.7, latency 25ms → corrected to 0.075 and 0.675
-		expect(attacks[0].timeSec).toBeCloseTo(0.075, 5);
-		expect(attacks[1].timeSec).toBeCloseTo(0.675, 5);
+		// Ground truth at 0.1 and 0.7, injected as-is — latency belongs to the audio chain.
+		expect(attacks[0].timeSec).toBeCloseTo(0.1, 5);
+		expect(attacks[1].timeSec).toBeCloseTo(0.7, 5);
 	});
 
 	it('carries the ground truth pitch and readability', () => {

@@ -144,23 +144,23 @@ describe('computePathReport', () => {
 		expect(report.placementTotal).toBe(3);
 	});
 
-	it('excludes ambiguous truth attacks from all denominators', () => {
+	it('counts all truth attacks when the caller pre-filters ambiguous ones', () => {
+		// The caller filters ambiguous attacks before matching and reporting.
+		// computePathReport receives only scored attacks and counts them all.
 		const truth: GroundTruthAttack[] = [
 			{ timeSec: 0.1, midi: 65, rangeIndex: 0 },
-			{ timeSec: 0.7, midi: 71, rangeIndex: 1, ambiguous: true },
 			{ timeSec: 1.3, midi: 67, rangeIndex: 1 }
 		];
 		const detected: DetectedAttack[] = [
 			{ timeSec: 0.1, midi: 65, readable: true, rangeIndex: 0, placement: 'inside', offsetMs: 0 },
-			{ timeSec: 0.7, midi: 71, readable: true, rangeIndex: 1, placement: 'inside', offsetMs: 0 },
 			{ timeSec: 1.3, midi: 67, readable: true, rangeIndex: 1, placement: 'inside', offsetMs: 0 }
 		];
 		const match = matchAttacks(truth, detected, 150);
 		const report = computePathReport({ truth, detected, match });
-		// The ambiguous attack is excluded from truthAttacks denominator
 		expect(report.truthAttacks).toBe(2);
-		// But it still appears in detectedAttacks (it was detected)
-		expect(report.detectedAttacks).toBe(3);
+		expect(report.detectedAttacks).toBe(2);
+		expect(report.matched).toBe(2);
+		expect(report.losses).toBe(0);
 	});
 
 	it('handles empty inputs', () => {

@@ -144,19 +144,21 @@ function heardRangeIndex(timeSec: number, ranges: readonly PhraseRange[]): numbe
 }
 
 /**
- * The ideal-clock path: ground-truth attacks, latency subtracted once, placed by the production
- * computation. Ambiguous attacks are skipped. Pitch and readability come from the annotation.
+ * The ideal-clock path: ground-truth attacks placed by the production computation, in isolation
+ * from the audio chain. No latency is subtracted — the ideal path tests the placement engine
+ * with the annotated times as they stand; latency correction belongs to the audio chain.
+ * Ambiguous attacks are skipped. Pitch and readability come from the annotation.
  */
 export function idealClockAttacks(
 	take: PhraseTakeAnnotation,
 	ranges: PhraseRanges,
 	divisions: readonly number[] | null,
-	windowMs: number
+	windowMs: number,
+	strategy: PlacementStrategy = 'nearest'
 ): DetectedAttack[] {
-	const latencyS = take.latencyMs / 1000;
 	const scored = take.attacks.filter((a) => !a.ambiguous);
-	const times = scored.map((a) => a.timeSec - latencyS);
-	const placed = placeDetectedAttacks(times, ranges, take.tempoBpm, divisions, windowMs);
+	const times = scored.map((a) => a.timeSec);
+	const placed = placeDetectedAttacks(times, ranges, take.tempoBpm, divisions, windowMs, strategy);
 	return placed.map((attack, i) => ({
 		...attack,
 		midi: scored[i].midi,
@@ -175,6 +177,7 @@ export async function audioChainAttacks(
 	ranges: PhraseRanges,
 	divisions: readonly number[] | null,
 	windowMs: number,
+	strategy: PlacementStrategy = 'nearest',
 	wavDir?: string
 ): Promise<DetectedAttack[]> {
 	const wavPath = wavDir ? resolve(wavDir, take.wav) : resolve(take.wav);
@@ -211,7 +214,7 @@ export async function audioChainAttacks(
 	detected.sort((a, b) => a.timeSec - b.timeSec);
 
 	const times = detected.map((d) => d.timeSec);
-	const placed = placeDetectedAttacks(times, ranges, take.tempoBpm, divisions, windowMs);
+	const placed = placeDetectedAttacks(times, ranges, take.tempoBpm, divisions, windowMs, strategy);
 	return placed.map((attack, i) => ({
 		...attack,
 		midi: detected[i].midi,

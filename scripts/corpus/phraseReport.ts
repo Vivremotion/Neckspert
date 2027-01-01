@@ -3,8 +3,8 @@
  * pairs, the ground-truth annotations and the detected attacks (with their phrase-computation
  * results). Every count carries its denominator explicitly; no global score is computed.
  *
- * Ambiguous ground-truth attacks are excluded from every denominator but still appear in the
- * detected count when the chain heard them.
+ * The caller pre-filters ambiguous attacks from the truth list before matching and reporting;
+ * this function receives only scored attacks and needs no ambiguous handling of its own.
  */
 import type { GroundTruthAttack } from './phraseAnnotations.ts';
 import type { MatchResult } from './phraseMatch.ts';
@@ -31,13 +31,13 @@ export interface PathReportInput {
 }
 
 export interface PathReport {
-	/** Non-ambiguous ground-truth attacks (denominator for losses). */
+	/** Ground-truth attacks (denominator for losses). */
 	truthAttacks: number;
-	/** All detected attacks, including those matching ambiguous truth. */
+	/** All detected attacks. */
 	detectedAttacks: number;
 	/** Bijective matched pairs. */
 	matched: number;
-	/** Non-ambiguous truth attacks with no detected match. */
+	/** Truth attacks with no detected match. */
 	losses: number;
 	/** Detected attacks with no truth match. */
 	extras: number;
@@ -64,22 +64,11 @@ export interface PathReport {
 }
 
 /**
- * Reduces one path's inputs to its report. Ambiguous truth attacks are excluded from the truth
- * denominator and from loss counting; a detected attack matched to an ambiguous truth attack
- * still counts as detected and as matched.
+ * Reduces one path's inputs to its report. The truth list is expected to be pre-filtered by the
+ * caller (ambiguous attacks removed); every count reads the same index space as the match.
  */
 export function computePathReport(input: PathReportInput): PathReport {
 	const { truth, detected, match } = input;
-	const ambiguous = new Set<number>();
-	for (const [i, attack] of truth.entries()) {
-		if (attack.ambiguous) ambiguous.add(i);
-	}
-
-	const scoredTruth = truth.filter((_, i) => !ambiguous.has(i));
-	const scoredTruthIndices = new Set<number>();
-	for (const [i] of truth.entries()) {
-		if (!ambiguous.has(i)) scoredTruthIndices.add(i);
-	}
 
 	let unreadable = 0;
 	for (const attack of detected) {
@@ -116,12 +105,6 @@ export function computePathReport(input: PathReportInput): PathReport {
 		}
 	}
 
-	// Losses: non-ambiguous truth attacks with no match.
-	let losses = 0;
-	for (const index of match.unmatchedTruth) {
-		if (!ambiguous.has(index)) losses++;
-	}
-
 	const meanAbsolute =
 		absoluteOffsets.length > 0
 			? absoluteOffsets.reduce((sum, v) => sum + v, 0) / absoluteOffsets.length
@@ -129,10 +112,10 @@ export function computePathReport(input: PathReportInput): PathReport {
 	const maxAbsolute = absoluteOffsets.length > 0 ? Math.max(...absoluteOffsets) : null;
 
 	return {
-		truthAttacks: scoredTruth.length,
+		truthAttacks: truth.length,
 		detectedAttacks: detected.length,
 		matched: match.pairs.length,
-		losses,
+		losses: match.unmatchedTruth.length,
 		extras: match.unmatchedDetected.length,
 		unreadable,
 		pitchErrors,

@@ -230,11 +230,12 @@ describe('noise', () => {
 });
 
 describe('latency', () => {
-	it('is applied exactly once on the ideal clock path', () => {
+	it('is not applied on the ideal clock path (placement tested in isolation)', () => {
 		const take = { ...takeAt(100, [{ timeSec: 0.1, midi: 65, rangeIndex: 0 }]), latencyMs: 25 };
 		const ranges = buildPhraseRanges(take);
 		const attacks = idealClockAttacks(take, ranges, [1, 2, 3, 4], 30);
-		expect(attacks[0].timeSec).toBeCloseTo(0.075, 5);
+		// The ideal path injects raw truth times; latency belongs to the audio chain.
+		expect(attacks[0].timeSec).toBeCloseTo(0.1, 5);
 	});
 
 	it('zero latency leaves times unchanged', () => {
