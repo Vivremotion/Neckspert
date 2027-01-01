@@ -71,8 +71,10 @@ function memberProblem(plan: RoundPlan, rank: number): string | null {
 	if (e.span.until.compare(plan.length) !== 0) {
 		return `${where} ends its range at ${e.span.until}, not at its end ${plan.length}`;
 	}
-	if (e.role !== 'target') return `${where} is a judged rest, a continuous passage leaves silence free`;
-	if (plan.handover !== undefined) return `${where} hands over, a continuous passage chains no member`;
+	if (e.role !== 'target')
+		return `${where} is a judged rest, a continuous passage leaves silence free`;
+	if (plan.handover !== undefined)
+		return `${where} hands over, a continuous passage chains no member`;
 	if (plan.mutedBars.length > 0) return `${where} mutes bars, a continuous passage plays them all`;
 	if (plan.barOffset !== undefined) {
 		return `${where} offsets its bar, a continuous passage starts on the downbeat`;
@@ -197,7 +199,11 @@ export function compileContinuousPassage(
 	};
 	// The candidates a phrase mode would generate, counted before any position is generated.
 	const divisions = plan.policy.pairing.divisions;
-	if (Array.isArray(divisions) && divisions.length > 0 && divisions.every((d) => typeof d === 'number')) {
+	if (
+		Array.isArray(divisions) &&
+		divisions.length > 0 &&
+		divisions.every((d) => typeof d === 'number')
+	) {
 		const map = createTempoMap(0, [
 			{ at: Fraction.ZERO, bpm: tempoOf(definition, served.exerciseLevel), unit: meter.unit }
 		]);

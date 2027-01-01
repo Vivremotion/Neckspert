@@ -101,7 +101,10 @@ export interface AppServices {
 	 * `options.level` chooses the level of a manual exercise (counted from 1, the first by
 	 * default); refused on any other exercise, and before anything starts.
 	 */
-	startExercise(exerciseId: ExerciseId, options?: { level?: number }): Promise<PlaySessionController>;
+	startExercise(
+		exerciseId: ExerciseId,
+		options?: { level?: number }
+	): Promise<PlaySessionController>;
 }
 
 const APP_SERVICES = Symbol('app-services');

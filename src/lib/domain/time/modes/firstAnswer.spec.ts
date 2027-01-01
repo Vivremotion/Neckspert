@@ -316,7 +316,9 @@ describe('firstAnswerPairing', () => {
 			clock,
 			judge: () => null
 		});
-		expect(pairing.offer({ time: 6.1, sensor: 'note', final: false, readable: true, payload: null })).toEqual({
+		expect(
+			pairing.offer({ time: 6.1, sensor: 'note', final: false, readable: true, payload: null })
+		).toEqual({
 			fate: 'answer',
 			judged: null
 		});

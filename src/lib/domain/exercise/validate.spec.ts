@@ -802,18 +802,18 @@ describe('validateExercise progression', () => {
 	});
 
 	it('refuses a progression written on an exercise without levels', () => {
-		expect(
-			validateExercise({ ...RHYTHM_OFFBEATS, levels: undefined, progression: 'manual' })
-		).toBe('rhythm-offbeats: progression is "manual" but the exercise writes no levels');
+		expect(validateExercise({ ...RHYTHM_OFFBEATS, levels: undefined, progression: 'manual' })).toBe(
+			'rhythm-offbeats: progression is "manual" but the exercise writes no levels'
+		);
 	});
 
 	it('refuses an unknown progression mode, naming the field', () => {
 		expect(
 			validateExercise({ ...RHYTHM_OFFBEATS, progression: 'auto' as unknown as 'manual' })
 		).toMatch(/^rhythm-offbeats: progression /);
-		expect(
-			validateExercise({ ...RHYTHM_OFFBEATS, progression: 1 as unknown as 'manual' })
-		).toMatch(/^rhythm-offbeats: progression /);
+		expect(validateExercise({ ...RHYTHM_OFFBEATS, progression: 1 as unknown as 'manual' })).toMatch(
+			/^rhythm-offbeats: progression /
+		);
 	});
 
 	it('refuses pass and drop on a manual level, naming the level', () => {

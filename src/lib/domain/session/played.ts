@@ -6,7 +6,11 @@ import {
 	type ExerciseId,
 	type PlayedExercise
 } from '$lib/domain/types';
-import { phraseCounts, phraseReportOf, type PhraseCounts } from '$lib/domain/time/modes/phraseVerdict';
+import {
+	phraseCounts,
+	phraseReportOf,
+	type PhraseCounts
+} from '$lib/domain/time/modes/phraseVerdict';
 import { isChange, passageIdOf } from './misses';
 
 /** An exercise and scope, as a line of the summary is keyed. */

@@ -76,7 +76,6 @@ registerGrid(
 	'test'
 );
 
-
 /** The phrase round of the lot: one range per member, from its start to its end. */
 function roundTemplate(over: Partial<RoundTemplate> = {}): RoundTemplate {
 	return {
@@ -142,7 +141,9 @@ describe('compileContinuousPassage', () => {
 		expect(plan.handover).toEqual(Fraction.of(1));
 		expect(plan.prompt).toEqual(Fraction.of(-1, 4));
 		// Each expectation keeps its own member's content.
-		const contents = plan.expectations.map((e) => (e.content?.value as { index: { pitches: string[] } }).index.pitches);
+		const contents = plan.expectations.map(
+			(e) => (e.content?.value as { index: { pitches: string[] } }).index.pitches
+		);
 		expect(contents).toEqual([
 			['D', 'F', 'A'],
 			['G', 'B', 'D']
@@ -164,10 +165,15 @@ describe('compileContinuousPassage', () => {
 	it('sees the members the grid gives, two contiguous equal symbols merged into one', () => {
 		const def = definition();
 		// Dm7 on beats 1 and 3 merges into one change lasting the bar; G7 lasts the second bar.
-		const plan = compileContinuousPassage(def, served(def, 'continuous-merged', [0, 1]), METER_4_4, {
-			previewBeats: 0,
-			fromRunStart: null
-		});
+		const plan = compileContinuousPassage(
+			def,
+			served(def, 'continuous-merged', [0, 1]),
+			METER_4_4,
+			{
+				previewBeats: 0,
+				fromRunStart: null
+			}
+		);
 		expect(plan.expectations).toHaveLength(2);
 		expect(plan.expectations[0].span).toEqual({ until: Fraction.of(1) });
 		expect(plan.expectations[1].at).toEqual(Fraction.of(1));
@@ -176,15 +182,19 @@ describe('compileContinuousPassage', () => {
 	});
 
 	it('refuses a member whose range leaves a gap at its start', () => {
-		const def = definition({ round: roundTemplate({ expectations: [
-			{
-				at: { beats: 0.5 },
-				until: { beats: 1 },
-				sensor: 'note',
-				content: { family: pitchClasses.id, of: 'change-triad' },
-				window: { ms: { param: 'windows.perfectMs' } }
-			}
-		] }) });
+		const def = definition({
+			round: roundTemplate({
+				expectations: [
+					{
+						at: { beats: 0.5 },
+						until: { beats: 1 },
+						sensor: 'note',
+						content: { family: pitchClasses.id, of: 'change-triad' },
+						window: { ms: { param: 'windows.perfectMs' } }
+					}
+				]
+			})
+		});
 		// Half a beat late: the range compiles but starts after the member's start.
 		expect(() =>
 			compileContinuousPassage(def, served(def, GRID, [0, 1]), METER_4_4, {
@@ -195,15 +205,19 @@ describe('compileContinuousPassage', () => {
 	});
 
 	it('refuses a member whose range ends before its end', () => {
-		const def = definition({ round: roundTemplate({ expectations: [
-			{
-				at: { beats: 0 },
-				until: { beats: 1 },
-				sensor: 'note',
-				content: { family: pitchClasses.id, of: 'change-triad' },
-				window: { ms: { param: 'windows.perfectMs' } }
-			}
-		] }) });
+		const def = definition({
+			round: roundTemplate({
+				expectations: [
+					{
+						at: { beats: 0 },
+						until: { beats: 1 },
+						sensor: 'note',
+						content: { family: pitchClasses.id, of: 'change-triad' },
+						window: { ms: { param: 'windows.perfectMs' } }
+					}
+				]
+			})
+		});
 		// The second member lasts three beats; its range ends at one beat.
 		expect(() =>
 			compileContinuousPassage(def, served(def, GRID, [0, 1]), METER_4_4, {
@@ -283,7 +297,11 @@ describe('compileContinuousPassage', () => {
 					pairing: { mode: 'phrase', divisions: [960] }
 				}
 			}),
-			passages: { of: { grid: ['continuous-huge'] }, members: { family: 'grid-changes' }, scope: 'grid' }
+			passages: {
+				of: { grid: ['continuous-huge'] },
+				members: { family: 'grid-changes' },
+				scope: 'grid'
+			}
 		});
 		expect(() =>
 			compileContinuousPassage(def, served(def, 'continuous-huge', [0, 1]), METER_4_4, {
@@ -319,13 +337,23 @@ describe('validateExercise, a continuous passage', () => {
 	it('refuses the phrase verdict on another pairing, and another verdict on the phrase pairing', () => {
 		const otherVerdict = definition({
 			round: roundTemplate({
-				policy: { unit: 'response', verdict: 'response', correction: false, pairing: { mode: 'phrase', divisions: [1, 2, 3, 4] } }
+				policy: {
+					unit: 'response',
+					verdict: 'response',
+					correction: false,
+					pairing: { mode: 'phrase', divisions: [1, 2, 3, 4] }
+				}
 			})
 		});
 		expect(validateExercise(otherVerdict)).toMatch(/verdict|pairing|point|range/i);
 		const otherPairing = definition({
 			round: roundTemplate({
-				policy: { unit: 'response', verdict: 'phrase', correction: false, pairing: { mode: 'first-answer' } }
+				policy: {
+					unit: 'response',
+					verdict: 'phrase',
+					correction: false,
+					pairing: { mode: 'first-answer' }
+				}
 			})
 		});
 		// The first-answer mode refuses ranges: the couple is refused at import, whichever mode speaks.
@@ -338,7 +366,12 @@ describe('compileContinuousPassage, the assigned material', () => {
 		const material = definition({
 			params: {
 				windows: { perfectMs: 30 },
-				materials: { [GRID]: [['D', 'F', 'A'], ['G', 'B', 'D']] }
+				materials: {
+					[GRID]: [
+						['D', 'F', 'A'],
+						['G', 'B', 'D']
+					]
+				}
 			},
 			round: roundTemplate({
 				expectations: [
@@ -368,7 +401,12 @@ describe('compileContinuousPassage, the assigned material', () => {
 		const free = definition({
 			params: {
 				windows: { perfectMs: 30 },
-				materials: { [GRID]: [['D', 'F', 'A'], ['G', 'B', 'D']] }
+				materials: {
+					[GRID]: [
+						['D', 'F', 'A'],
+						['G', 'B', 'D']
+					]
+				}
 			},
 			round: roundTemplate({
 				expectations: [
@@ -380,7 +418,12 @@ describe('compileContinuousPassage, the assigned material', () => {
 						window: { ms: { param: 'windows.perfectMs' } }
 					}
 				],
-				policy: { unit: 'response', verdict: 'phrase', correction: false, pairing: { mode: 'phrase' } }
+				policy: {
+					unit: 'response',
+					verdict: 'phrase',
+					correction: false,
+					pairing: { mode: 'phrase' }
+				}
 			})
 		});
 		expect(validateExercise(free)).toBeNull();

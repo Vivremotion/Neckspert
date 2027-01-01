@@ -156,7 +156,13 @@ describe('compilePlan, a whole-passage mode', () => {
 		// A mode that plays whole passages, registered for the test only.
 		const pairings = ROUND_MODES.pairings as Record<string, unknown>;
 		Object.assign(pairings, {
-			phrase: { id: 'phrase', wholePassage: true, create: () => { throw new Error('not run'); } }
+			phrase: {
+				id: 'phrase',
+				wholePassage: true,
+				create: () => {
+					throw new Error('not run');
+				}
+			}
 		});
 		try {
 			const definition: ExerciseDefinition = {
@@ -168,7 +174,16 @@ describe('compilePlan, a whole-passage mode', () => {
 			};
 			const item: PlannedItem = {
 				...note,
-				passage: { id: 's:0', index: 'g', of: {}, rank: 0, length: 1, each: {}, previous: null, items: [] }
+				passage: {
+					id: 's:0',
+					index: 'g',
+					of: {},
+					rank: 0,
+					length: 1,
+					each: {},
+					previous: null,
+					items: []
+				}
 			};
 			// The continuous composition refuses a passage telling no member.
 			expect(() => planOf(definition, item)).toThrow(/needs its members/);
@@ -184,7 +199,13 @@ describe('roundGiven, a mode that defers judgment', () => {
 	it('settles past the end, as a cycle does, to receive what was heard late', () => {
 		const pairings = ROUND_MODES.pairings as Record<string, unknown>;
 		Object.assign(pairings, {
-			phrase: { id: 'phrase', defersJudgment: true, create: () => { throw new Error('not run'); } }
+			phrase: {
+				id: 'phrase',
+				defersJudgment: true,
+				create: () => {
+					throw new Error('not run');
+				}
+			}
 		});
 		try {
 			const plan = {

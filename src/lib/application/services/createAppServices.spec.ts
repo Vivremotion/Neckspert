@@ -11,7 +11,12 @@ import type {
 	CalibrationPort,
 	CalibrationProgress
 } from '$lib/application/ports';
-import type { LaneEntry, PlaySessionController, PlayView, PromptView } from '$lib/application/session/contract';
+import type {
+	LaneEntry,
+	PlaySessionController,
+	PlayView,
+	PromptView
+} from '$lib/application/session/contract';
 import type { PromptStageModel } from '$lib/application/presentation';
 import type { SessionDeps } from '$lib/application/session/SessionDeps';
 import {
@@ -58,7 +63,12 @@ import {
 import { exerciseTitle } from '$lib/application/session/playOrigin';
 import { skillById } from '$lib/domain/skill/registry';
 import { TraceBuilder } from '$lib/domain/session';
-import { RHYTHM_OFFBEATS, RHYTHM_SILENT_BARS, RHYTHM_TWO_FOUR, GESTURE_JAM } from '$lib/testing/catalog';
+import {
+	RHYTHM_OFFBEATS,
+	RHYTHM_SILENT_BARS,
+	RHYTHM_TWO_FOUR,
+	GESTURE_JAM
+} from '$lib/testing/catalog';
 
 class FakeBackup implements BackupPort {
 	async exportAll(): Promise<BackupFile> {
@@ -1785,9 +1795,7 @@ describe('a manual exercise started at a chosen level', () => {
 		}
 		await expect(services.startExercise('manual-jam', { level: 3 })).rejects.toThrow(/level/);
 		// No choice on an exercise that holds none: automatic levels, or a skill with cards.
-		await expect(services.startExercise(RHYTHM_TWO_FOUR.id, { level: 1 })).rejects.toThrow(
-			/level/
-		);
+		await expect(services.startExercise(RHYTHM_TWO_FOUR.id, { level: 1 })).rejects.toThrow(/level/);
 		await expect(services.startExercise('locate-note-string', { level: 1 })).rejects.toThrow(
 			/level/
 		);

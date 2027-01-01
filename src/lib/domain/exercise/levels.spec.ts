@@ -253,7 +253,10 @@ describe('progressionOf', () => {
 		};
 		const base = resolvedParamsOf(manual, { exerciseLevel: 0, itemLevel: null });
 		const tightened = resolvedParamsOf(manual, { exerciseLevel: 1, itemLevel: null });
-		expect(tightened.windows).toEqual({ ...(base.windows as Record<string, unknown>), perfectMs: 20 });
+		expect(tightened.windows).toEqual({
+			...(base.windows as Record<string, unknown>),
+			perfectMs: 20
+		});
 		expect(progressionOf(manual)).toBe('manual');
 	});
 });

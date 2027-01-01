@@ -147,7 +147,10 @@ export function createAppServices(
 	 * (its progression is not manual, or it practises a skill with cards), or a level that is no
 	 * integer of 1..N.
 	 */
-	const chosenLevelOf = (definition: ExerciseDefinition, level: number | undefined): number | undefined => {
+	const chosenLevelOf = (
+		definition: ExerciseDefinition,
+		level: number | undefined
+	): number | undefined => {
 		if (level === undefined) return undefined;
 		if (progressionOf(definition) !== 'manual' || hasCards(definition.practices)) {
 			throw new Error(`Exercise ${definition.id} holds no level to choose`);
@@ -286,19 +289,24 @@ export function createAppServices(
 		ids: readonly ExerciseId[],
 		options: { chosenLevels?: ReadonlyMap<ExerciseId, number> } = {}
 	) =>
-		playSession(origin, plays, async (sessionId) => {
-			const [cards, attempts] = await Promise.all([deps.cards.all(), deps.attempts.all()]);
-			const exercises = ids.map((id) => exerciseOf(id));
-			const skills = new Set(exercises.map((exercise) => exercise.practices));
-			const source = createPassageSource({
-				exercises,
-				cards,
-				attempts: attempts.filter((attempt) => skills.has(attempt.skill)),
-				sessionId,
-				durationMs: SESSION_MS
-			});
-			return { source, durationMs: SESSION_MS };
-		}, options);
+		playSession(
+			origin,
+			plays,
+			async (sessionId) => {
+				const [cards, attempts] = await Promise.all([deps.cards.all(), deps.attempts.all()]);
+				const exercises = ids.map((id) => exerciseOf(id));
+				const skills = new Set(exercises.map((exercise) => exercise.practices));
+				const source = createPassageSource({
+					exercises,
+					cards,
+					attempts: attempts.filter((attempt) => skills.has(attempt.skill)),
+					sessionId,
+					durationMs: SESSION_MS
+				});
+				return { source, durationMs: SESSION_MS };
+			},
+			options
+		);
 
 	/** What a routine's session plays, deduced from its exercises: no routine is named. */
 	const startRoutine = async (
@@ -605,8 +613,7 @@ export function createAppServices(
 			const definition = exerciseFound(exerciseId)!;
 			// The choice is validated and converted once, before anything starts.
 			const chosen = chosenLevelOf(definition, options.level);
-			const chosenLevels =
-				chosen === undefined ? undefined : new Map([[definition.id, chosen]]);
+			const chosenLevels = chosen === undefined ? undefined : new Map([[definition.id, chosen]]);
 			// Alone in its session: only the sensors its round names open. What it plays is the
 			// predicate the Library reads (`playableAlone`).
 			const source = aloneSourceOf(definition);
@@ -620,12 +627,9 @@ export function createAppServices(
 				);
 			}
 			if (source === 'passages') {
-				return playPassages(
-					{ exercise: definition.id },
-					[definition.id],
-					[definition.id],
-					{ chosenLevels }
-				);
+				return playPassages({ exercise: definition.id }, [definition.id], [definition.id], {
+					chosenLevels
+				});
 			}
 			if (source === null) {
 				throw new Error(`Exercise ${exerciseId} is not played in an exercise session`);

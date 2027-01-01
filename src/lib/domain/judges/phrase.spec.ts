@@ -325,7 +325,10 @@ describe('a phrase round judged by the real phrase verdict', () => {
 	it('decides nothing globally where the capture verdict passed, and reports the attacks', () => {
 		withPitchClasses(() => {
 			const round = new PlanRound({
-				plan: { ...phrasePlan(30, [1, 2, 3, 4]), policy: { ...phrasePlan(30, [1, 2, 3, 4]).policy, verdict: 'phrase' } },
+				plan: {
+					...phrasePlan(30, [1, 2, 3, 4]),
+					policy: { ...phrasePlan(30, [1, 2, 3, 4]).policy, verdict: 'phrase' }
+				},
 				clock: { map: mapAt(100), start: Fraction.ZERO },
 				judges: contentJudges,
 				latency: { ms: 0, provenance: 'system' },

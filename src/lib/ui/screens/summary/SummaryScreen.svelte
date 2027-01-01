@@ -269,8 +269,8 @@
 							<strong>{t.run(index + 1)}</strong>
 							<span>{t.levelName(run.level)}</span>
 							{#if run.graded > 0}
-							<span>{t.runCycles(run.successes, run.graded)}</span>
-						{/if}
+								<span>{t.runCycles(run.successes, run.graded)}</span>
+							{/if}
 							{#if run.ended === 'interrupted'}<span>{t.runCut}</span>{/if}
 							{#each Object.entries(run.measures) as [id, measure] (id)}
 								{@const term = termOfMeasure(id as MeasureId)}

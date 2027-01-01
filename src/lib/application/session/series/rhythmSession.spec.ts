@@ -2215,7 +2215,14 @@ describe('a manual figure exercise, held at the level chosen', () => {
 	it('starts at the first level when no level is chosen', async () => {
 		const { controller, stored, advance, levels } = await rhythmSeries(MANUAL, { met: true });
 		// A stored state at the top level: a manual exercise never reads it.
-		await levels.put({ exerciseId: MANUAL.id, scope: '', item: '', level: 2, successes: 2, failures: 1 });
+		await levels.put({
+			exerciseId: MANUAL.id,
+			scope: '',
+			item: '',
+			level: 2,
+			successes: 2,
+			failures: 1
+		});
 		await controller.ready();
 		await controller.start();
 		// A bar at ♩ = 60, the tempo of the first level.

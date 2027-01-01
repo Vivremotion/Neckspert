@@ -559,14 +559,35 @@ describe('RoundRunner, a round that listens to its end', () => {
 		const plan: RoundPlan = {
 			prompt: null,
 			expectations: [
-				{ at: Fraction.ZERO, span: { until: Fraction.of(1, 2) }, role: 'target', sensor: 'chord', content: null, window: { ms: 30 }, bar: 0 },
-				{ at: Fraction.of(1, 2), span: { until: Fraction.of(1) }, role: 'target', sensor: 'chord', content: null, window: { ms: 30 }, bar: 0 }
+				{
+					at: Fraction.ZERO,
+					span: { until: Fraction.of(1, 2) },
+					role: 'target',
+					sensor: 'chord',
+					content: null,
+					window: { ms: 30 },
+					bar: 0
+				},
+				{
+					at: Fraction.of(1, 2),
+					span: { until: Fraction.of(1) },
+					role: 'target',
+					sensor: 'chord',
+					content: null,
+					window: { ms: 30 },
+					bar: 0
+				}
 			],
 			length: Fraction.of(1),
 			listenUntil: Fraction.of(1),
 			handover: Fraction.of(1),
 			mutedBars: [],
-			policy: { unit: 'response', verdict: 'capture', correction: false, pairing: { mode: 'phrase', divisions: [1, 2, 3, 4] } }
+			policy: {
+				unit: 'response',
+				verdict: 'capture',
+				correction: false,
+				pairing: { mode: 'phrase', divisions: [1, 2, 3, 4] }
+			}
 		};
 		const ctx = await setup({
 			plan,

@@ -1746,7 +1746,8 @@ export async function playService(
 			return false;
 		}
 		checked++;
-		if (answer === 'none') return !free && contents.some((c) => c !== null) && attempt!.success === true;
+		if (answer === 'none')
+			return !free && contents.some((c) => c !== null) && attempt!.success === true;
 		return attempt!.success !== true;
 	});
 	const series = deps.memory

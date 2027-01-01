@@ -53,7 +53,9 @@ export function responseAttempt<D>(fields: ResponseAttemptFields<D>): Attempt<D>
 	const decided =
 		typeof verdict === 'string'
 			? fields.correct === true && verdict !== 'offbeat'
-			: (success === undefined ? false : success);
+			: success === undefined
+				? false
+				: success;
 	return {
 		...rest,
 		verdict: envelope,

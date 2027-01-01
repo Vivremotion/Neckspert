@@ -4,7 +4,11 @@ import { directRecallOf, directRecallWithin, type DirectRecall } from './recall'
 
 type Fields = Parameters<DirectRecall>[0];
 
-const response = (leadMs: number | null, reactionMs: number | null, success: boolean | null = true): Fields => ({
+const response = (
+	leadMs: number | null,
+	reactionMs: number | null,
+	success: boolean | null = true
+): Fields => ({
 	success,
 	reactionMs,
 	leadBeats: null,

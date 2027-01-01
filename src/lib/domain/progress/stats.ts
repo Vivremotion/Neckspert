@@ -37,7 +37,8 @@ function locateOffsets(attempts: readonly Attempt[], pool: 'cold' | 'all' = 'col
 function lastColdRecallMs(key: string, attempts: readonly Attempt[]): number | null {
 	let latest: { at: number; ms: number } | null = null;
 	for (const attempt of attempts) {
-		if (attempt.cardKey !== key || attempt.temperature !== 'cold' || attempt.success !== true) continue;
+		if (attempt.cardKey !== key || attempt.temperature !== 'cold' || attempt.success !== true)
+			continue;
 		if (attempt.leadBeats === null) continue;
 		const tempo = attempt.tempoBpm;
 		if (tempo === null || tempo <= 0) continue;

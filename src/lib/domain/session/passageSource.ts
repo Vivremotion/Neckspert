@@ -6,10 +6,7 @@ import {
 	isUnplayable,
 	passageRound
 } from '$lib/domain/exercise/passage/round';
-import {
-	compileContinuousPassage,
-	continuousRound
-} from '$lib/domain/exercise/passage/continuous';
+import { compileContinuousPassage, continuousRound } from '$lib/domain/exercise/passage/continuous';
 import type { PassageIndex } from '$lib/domain/exercise/passage/types';
 import { MAX_PASSAGE_MEMBERS } from '$lib/domain/exercise/passage/validate';
 import { compiledExtra, roundCheckCost } from '$lib/domain/exercise/checkCost';
@@ -161,7 +158,8 @@ class PassageSource implements ItemSource {
 		if (context.elapsedMs >= this.durationMs || context.fatigued) return null;
 		const whole = finished ? this.passedWhole(finished) : null;
 		// A passage neither passed nor failed (no graded round) is not played again.
-		const passage = (finished && whole === false && this.again(finished)) || this.start(context.now);
+		const passage =
+			(finished && whole === false && this.again(finished)) || this.start(context.now);
 		if (!passage) return null;
 		this.passage = passage;
 		this.previous = null;
