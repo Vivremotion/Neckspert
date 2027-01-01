@@ -398,19 +398,9 @@ describe('compileRound', () => {
 			return memberJudge.judge(plan.expectations[0].content!.value, { midi }).correct;
 		}
 
-		// Keep these selections local until the change presenter can listen for notes.
-		const names = Object.keys(MUSIC_DERIVATIONS);
-		expect(Object.hasOwn(FAMILIES, pitchClasses.id)).toBe(false);
-		for (const name of names) expect(Object.hasOwn(INDEX_DERIVATIONS, name)).toBe(false);
-		try {
-			Object.assign(FAMILIES, { [pitchClasses.id]: pitchClasses });
-			Object.assign(INDEX_DERIVATIONS, MUSIC_DERIVATIONS);
-			expect([65, 69, 64].map((m) => accepts('change-triad', m))).toEqual([true, true, false]);
-			expect([65, 69, 64].map((m) => accepts('change-material', m))).toEqual([false, true, true]);
-		} finally {
-			Reflect.deleteProperty(FAMILIES, pitchClasses.id);
-			for (const name of names) Reflect.deleteProperty(INDEX_DERIVATIONS, name);
-		}
+		// The pitch selections are registered publicly since lot 3: no local composition.
+		expect([65, 69, 64].map((m) => accepts('change-triad', m))).toEqual([true, true, false]);
+		expect([65, 69, 64].map((m) => accepts('change-material', m))).toEqual([false, true, true]);
 	});
 
 	it('reads a number a level gives (the lead) and one a definition writes (a window)', () => {

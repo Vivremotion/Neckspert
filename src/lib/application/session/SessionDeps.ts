@@ -78,4 +78,9 @@ export interface SessionControllerDeps {
 	takes: TakeBufferPort;
 	/** Where a series leaves its trace and its takes for the summary. */
 	memory: SessionMemory;
+	/**
+	 * The level chosen for a manual exercise, by exercise id (an index, from 0): held for the
+	 * whole session, every scope alike; absent: a manual exercise starts at its first level.
+	 */
+	chosenLevels?: ReadonlyMap<ExerciseId, number>;
 }

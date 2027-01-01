@@ -787,3 +787,72 @@ describe('validateExercise limits', () => {
 		);
 	});
 });
+
+describe('validateExercise progression', () => {
+	it('accepts the historical rules and a manual exercise whose levels only override params', () => {
+		expect(validateExercise(RHYTHM_OFFBEATS)).toBeNull();
+		expect(validateExercise({ ...RHYTHM_OFFBEATS, progression: 'automatic' })).toBeNull();
+		expect(
+			validateExercise({
+				...RHYTHM_OFFBEATS,
+				progression: 'manual',
+				levels: [{ params: {} }, { params: { 'windows.perfectMs': 20 } }]
+			})
+		).toBeNull();
+	});
+
+	it('refuses a progression written on an exercise without levels', () => {
+		expect(validateExercise({ ...RHYTHM_OFFBEATS, levels: undefined, progression: 'manual' })).toBe(
+			'rhythm-offbeats: progression is "manual" but the exercise writes no levels'
+		);
+	});
+
+	it('refuses an unknown progression mode, naming the field', () => {
+		expect(
+			validateExercise({ ...RHYTHM_OFFBEATS, progression: 'auto' as unknown as 'manual' })
+		).toMatch(/^rhythm-offbeats: progression /);
+		expect(validateExercise({ ...RHYTHM_OFFBEATS, progression: 1 as unknown as 'manual' })).toMatch(
+			/^rhythm-offbeats: progression /
+		);
+	});
+
+	it('refuses pass and drop on a manual level, naming the level', () => {
+		expect(
+			validateExercise({
+				...RHYTHM_OFFBEATS,
+				progression: 'manual',
+				levels: [{ params: {}, pass: { successes: 2 } }]
+			})
+		).toBe('rhythm-offbeats: levels[0] writes "pass", refused while progression is manual');
+		expect(
+			validateExercise({
+				...RHYTHM_OFFBEATS,
+				progression: 'manual',
+				levels: [{ params: {}, drop: { failures: 3 } }]
+			})
+		).toBe('rhythm-offbeats: levels[0] writes "drop", refused while progression is manual');
+	});
+
+	it('refuses a level change written on a manual exercise', () => {
+		expect(
+			validateExercise({
+				...RHYTHM_OFFBEATS,
+				progression: 'manual',
+				flow: { ...RHYTHM_OFFBEATS.flow, levelChange: 'next-round' }
+			})
+		).toBe('rhythm-offbeats: flow.levelChange is refused while progression is manual');
+	});
+
+	it('leaves the ladder rules untouched by a manual progression', () => {
+		expect(
+			validateExercise({
+				...RHYTHM_OFFBEATS,
+				progression: 'manual',
+				params: {
+					...RHYTHM_OFFBEATS.params,
+					ladder: [{ params: { leadBeats: null }, pass: { successes: 2 } }]
+				}
+			})
+		).toBeNull();
+	});
+});

@@ -29,7 +29,7 @@ function pairingOf(plan: RoundPlan, clock: RoundClock = { map, start: F(2) }): P
 }
 
 function attack(time: number, judged: Judged = right, sensor = 'note', final = true): Attack {
-	return { time, sensor, final, payload: judged };
+	return { time, sensor, final, readable: true, payload: judged };
 }
 
 describe('firstAnswerPairing', () => {
@@ -48,6 +48,7 @@ describe('firstAnswerPairing', () => {
 				expectation: 0,
 				time: 6.13,
 				judged: right,
+				readable: true,
 				late: false,
 				pending: false,
 				correction: null,
@@ -315,7 +316,9 @@ describe('firstAnswerPairing', () => {
 			clock,
 			judge: () => null
 		});
-		expect(pairing.offer({ time: 6.1, sensor: 'note', final: false, payload: null })).toEqual({
+		expect(
+			pairing.offer({ time: 6.1, sensor: 'note', final: false, readable: true, payload: null })
+		).toEqual({
 			fate: 'answer',
 			judged: null
 		});

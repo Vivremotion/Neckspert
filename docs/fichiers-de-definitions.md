@@ -204,7 +204,10 @@ Chaque entrée de `items` donne une clé d'élément de l'ensemble `placed-voici
 Un exercice écrit ses niveaux dans `levels`. Un exercice de mémoire écrit aussi l'échelle de chaque élément dans `params.ladder`. Les deux s'écrivent de la même façon.
 
 - **Un niveau est sa place dans la liste.** Le premier est le niveau 1, le suivant le niveau 2. On commence au niveau 1, et un élément nouveau aussi. Rien n'est propre au niveau 1 : ce qu'il montre ou fait sonner, il l'écrit comme les autres.
-- **On monte et on descend** par ce que le niveau écrit : `"pass": { "successes": 3 }`, les réussites de suite qui font monter (3 par défaut), et `"drop": { "failures": 2 }`, les échecs de suite qui font descendre (2 par défaut). On ne descend jamais sous le niveau 1. Rien d'autre ne fait changer de niveau, et rien ne se déclenche après des échecs : bloqué au niveau 1, le joueur continue jusqu'à la fin de la séance ou jusqu'à ce qu'il quitte.
+- **Sans `levels`**, omettre `progression`. L'exercice garde ses paramètres de base.
+- **Avec `levels`**, la progression est automatique par défaut. On peut écrire explicitement `"progression": "automatic"`.
+- **Avec `"progression": "manual"`**, le niveau choisi au lancement reste le même pendant toute la séance, même quand la portée change. Sans choix et dans une routine, le premier niveau s'applique. Le choix n'est pas mémorisé. Ne pas écrire `pass`, `drop` ni `flow.levelChange`. Le mode manuel est refusé pour une capacité à cartes. L'échelle d'une carte reste indépendante.
+- **En progression automatique, on monte et on descend** par ce que le niveau écrit : `"pass": { "successes": 3 }`, les réussites de suite qui font monter (3 par défaut), et `"drop": { "failures": 2 }`, les échecs de suite qui font descendre (2 par défaut). On ne descend jamais sous le niveau 1. Rien d'autre ne fait changer de niveau, et rien ne se déclenche après des échecs : bloqué au niveau 1, le joueur continue jusqu'à la fin de la séance ou jusqu'à ce qu'il quitte.
 - **Une réussite est une réussite du niveau où elle est jouée**, même après une écoute demandée.
 - **Un niveau réécrit des paramètres** par des chemins pointés : `{ "tempo": 90, "windows.perfectMs": 60 }`. Chaque chemin remplace sa valeur, et rien d'autre ; un objet écrit à un chemin remplace l'objet entier. Ce que le niveau n'écrit pas vient des paramètres de l'exercice. Pour un élément, l'échelle s'applique après le niveau de l'exercice.
 
@@ -551,6 +554,33 @@ Le refus nomme l'exercice et le champ ; les raisons sont dites comme le code les
 - `passages.again must be "until-passed"` ; `passages.restBars must be a whole number from 0 to 16` ; `passages.passes must be a number above 0 and at most 1` ; `passages.scope must name a key of passages.of` ; `passages.scope names "<nom>", which passages.of does not write`.
 
 Les limites, chacune vérifiée avant le travail qu'elle borne : 500 index (`passages.of gives <n> indices, more than 500`, ou `passages.of gives more than 500 indices` quand le produit dépasse la limite avant la dernière liste), 64 valeurs par paramètre de passage (`passages.each.<nom> has <n> values, more than 64`), 256 membres par passage (`passages.members gives <n> members for index <clé>, more than 256`, comptés sans les filtres ni la prise qui lisent un paramètre de passage, pour borner tous les passages de l'index) et 256 accords par grille. Les tours compilés au chargement sont au plus 5 000, comptés avant d'en compiler un (`passages gives <n> rounds to check in the first passage of each index, more than 5000`).
+
+## Une phrase sur une grille
+
+Un passage continu couvre toute la grille en un tour. Chaque changement définit une plage. Dans le fichier de test `test-phrase`, Dm7 commence au premier temps et G7 au deuxième. À 100 bpm, les deux débuts sont distants de 600 ms. Voici les champs de la règle du tour et les deux niveaux de cet exemple, extraits de la définition.
+
+```json
+{
+	"progression": "manual",
+	"levels": [{ "params": { "windows.perfectMs": 30 } }, { "params": { "windows.perfectMs": 20 } }],
+	"round": {
+		"policy": {
+			"unit": "response",
+			"verdict": "phrase",
+			"correction": false,
+			"pairing": { "mode": "phrase", "divisions": [1, 2, 3, 4] }
+		}
+	}
+}
+```
+
+Dans chaque attente, écrire `"window": { "ms": { "param": "windows.perfectMs" } }`. Les divisions autorisent le temps, ses moitiés, ses tiers et ses quarts. Un Si joué 30 ms avant G7 après correction de la latence appartient à G7 au niveau 1, borne incluse. Au niveau 2, il reste sur Dm7 et tombe hors fenêtre. Omettre `divisions` pour laisser le rythme libre. L'instant entendu détermine alors l'accord et le placement reste inconnu.
+
+Pour `content`, choisir la famille `pitch-classes`. Avec `"of": "change-triad"`, les notes de la triade du symbole sont admises à toute octave. Avec `"of": "change-material"`, fournir une liste de notes par changement dans `params.materials`, par exemple `{ "test-ii-v": [["D", "F", "A"], ["G", "A", "D"]] }`. Changer ces listes ne déplace aucune attaque.
+
+Le relevé `phrase` conserve l'instant, la plage, la lisibilité, le jugement de hauteur et le placement de chaque attaque. L'écart signé en millisecondes existe seulement pour une position associée. Le bilan compte les attaques entendues, lisibles, admises et placées. Un silence laisse le relevé vide. Ni réussite ni échec global, y compris pour un silence. La progression automatique et les conditions `passes` et `again` sont incompatibles avec ce verdict.
+
+La vérification parcourt chaque niveau et chaque combinaison de paramètres de passage, avec une limite de 5 000 combinaisons d’index, variantes et niveaux et de 5 000 membres cumulés. Le capteur `note` fournit la hauteur à `pitch-classes`. Les plages doivent être contiguës, couvrir le tour et partager le même capteur et la même fenêtre. Un passage continu accepte au plus 1 024 mesures, 64 attentes et 1 048 576 candidats de subdivision cumulés avant dédoublonnage. Le choix visuel du niveau et le détail du relevé à l'écran relèvent du lot 4.
 
 ## Une forme déplacée d'accord en accord
 

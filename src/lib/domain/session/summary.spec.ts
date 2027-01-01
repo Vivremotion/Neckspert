@@ -212,6 +212,7 @@ describe('summarizeSeries, response rounds', () => {
 			ended: 'complete',
 			levels: [1],
 			rounds: 3,
+			graded: 3,
 			successes: 2,
 			listens: 0
 		});
@@ -224,10 +225,41 @@ describe('summarizeSeries, response rounds', () => {
 				level: 1,
 				ended: 'done',
 				rounds: 3,
+				graded: 3,
 				successes: 2,
 				measures: {},
 				failed: [{ attemptId: 2, reasons: [] }]
 			}
 		]);
+	});
+});
+
+describe('summarizeSeries, descriptive rounds', () => {
+	/** A round observed but not graded: no global decision. */
+	const descriptive = (id: number): Attempt => ({
+		...attempt(id, []),
+		correct: null,
+		success: null,
+		verdict: { relation: 'phrase', version: 1, value: { attacks: [] } }
+	});
+
+	it('keeps the rounds played apart from those graded, on the runs and the series', () => {
+		const summary = summarizeSeries({
+			series: series([{ level: 0, attempts: [1, 2, 3] }]),
+			attempts: [attempt(1, []), descriptive(2), attempt(3, [])]
+		});
+		expect(summary).toMatchObject({ rounds: 3, graded: 2, successes: 2 });
+		expect(summary.runs[0]).toMatchObject({ rounds: 3, graded: 2, successes: 2 });
+		// A descriptive round is neither a success nor a failure.
+		expect(summary.runs[0].failed).toEqual([]);
+	});
+
+	it('tells no graded round and no success without an attempt', () => {
+		const summary = summarizeSeries({
+			series: series([{ level: 0, attempts: [] }]),
+			attempts: []
+		});
+		expect(summary).toMatchObject({ rounds: 0, graded: 0, successes: 0 });
+		expect(summary.runs[0]).toMatchObject({ rounds: 0, graded: 0, successes: 0 });
 	});
 });

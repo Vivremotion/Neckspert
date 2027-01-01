@@ -8,6 +8,7 @@ import {
 import { gridById, gridChanges } from '$lib/domain/grid';
 import { admittedMembers, MEMBER_CONTENT, type MemberContent } from '$lib/domain/judges';
 import type { Attempt, SummaryMiss } from '$lib/domain/types';
+import { isGraded } from '$lib/domain/types';
 import { passageOf } from './passageSource';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -108,6 +109,7 @@ export function summaryMisses(attempts: readonly Attempt[]): SummaryMiss[] {
 	return attempts
 		.filter(
 			(attempt) =>
+				isGraded(attempt) &&
 				isChange(attempt) &&
 				findExercise(attempt.exerciseId)?.passages !== undefined &&
 				attempt.correct !== true &&

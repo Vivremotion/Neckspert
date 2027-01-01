@@ -673,6 +673,10 @@ describe('target attempts', () => {
 		expect(problem({ success: 'yes' })).toThrow(
 			'Invalid attempts entry at index 0: success must be a boolean'
 		);
+		// Strict until the descriptive envelope is authorized (lot 3, task 8): null is refused.
+		expect(problem({ success: null })).toThrow(
+			'Invalid attempts entry at index 0: success must be a boolean'
+		);
 		expect(problem({ correct: 'yes' })).toThrow(
 			'Invalid attempts entry at index 0: correct must be a boolean or null'
 		);
@@ -691,6 +695,89 @@ describe('target attempts', () => {
 		expect(problem({ plan: undefined })).toThrow(
 			'Invalid attempts entry at index 0: plan is required (null without one)'
 		);
+	});
+
+	it('accepts a null success only with a valid phrase report, coherent with its plan', () => {
+		const report = {
+			attacks: [
+				{
+					expectation: 0,
+					time: 0.1,
+					readable: true,
+					judged: { correct: true, answer: { midi: 65 }, confusion: null },
+					placement: 'inside',
+					offsetMs: 0
+				},
+				{
+					expectation: 1,
+					time: 0.67,
+					readable: false,
+					judged: null,
+					placement: 'inside',
+					offsetMs: -30
+				}
+			]
+		};
+		const plan = {
+			expectations: [{}, {}],
+			length: '1',
+			startAudioS: 0,
+			tempo: { bpm: 100, unit: '1/4', at: '0' },
+			policy: {},
+			mutedBars: []
+		};
+		const phrase = { relation: 'phrase', version: 1, value: report };
+		const timed = { ...plan, startAudioS: 2.5, tempo: { bpm: 100, unit: '1/4', at: '0' } };
+		const restoreAt = (time: number) =>
+			invalid({
+				success: null,
+				correct: null,
+				plan: timed,
+				verdict: { ...phrase, value: { attacks: [{ ...report.attacks[0], time }] } }
+			});
+		expect(() => restoreAt(4.899)).not.toThrow();
+		expect(() => restoreAt(4.9)).toThrow();
+		expect(() => restoreAt(9)).toThrow();
+		expect(() => invalid({ success: null, correct: null, verdict: phrase, plan })).not.toThrow();
+		const first = report.attacks[0];
+		for (const attacks of [
+			[first, first],
+			[{ ...first, readable: false }],
+			[{ ...first, time: -10 }],
+			[{ ...first, placement: 'outside' }]
+		]) {
+			expect(() =>
+				invalid({ success: null, correct: null, verdict: { ...phrase, value: { attacks } }, plan })
+			).toThrow();
+		}
+		for (const badPlan of [null, { ...plan, startAudioS: 2.5 }]) {
+			expect(() =>
+				invalid({ success: null, correct: null, verdict: phrase, plan: badPlan })
+			).toThrow();
+		}
+		expect(() => invalid({ success: true, correct: true, verdict: phrase, plan })).toThrow();
+		// Unknown version, malformed report, attack out of the plan's ranges: refused.
+		expect(() => invalid({ success: null, verdict: { ...phrase, version: 2 }, plan })).toThrow(
+			/success/
+		);
+		expect(() =>
+			invalid({
+				success: null,
+				verdict: { relation: 'phrase', version: 1, value: { attacks: 'no' } },
+				plan
+			})
+		).toThrow(/success/);
+		expect(() =>
+			invalid({
+				success: null,
+				verdict: { ...phrase, value: { attacks: [{ ...report.attacks[0], expectation: 5 }] } },
+				plan
+			})
+		).toThrow(/success/);
+		// An old boolean verdict with a null success stays refused.
+		expect(() =>
+			invalid({ success: null, verdict: { relation: 'beat', version: 1, value: 'perfect' } })
+		).toThrow(/success/);
 	});
 
 	it('accept an attempt without aids, as written since issue #19', () => {

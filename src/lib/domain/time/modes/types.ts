@@ -14,6 +14,11 @@ export interface Attack {
 	sensor: string;
 	/** False: a better reading of the same attack may still come. */
 	final: boolean;
+	/**
+	 * False: the reading could not be read. The instant may still be reliable; a mode that keeps
+	 * such attacks (`keepsUnreadableOnset`) places them and leaves their content unknown.
+	 */
+	readable: boolean;
 	payload: unknown;
 }
 
@@ -24,6 +29,8 @@ export interface PairedAnswer {
 	expectation: number;
 	time: number;
 	judged: Judged | null; // null for an expectation without content
+	/** False when the reading was unreadable: the instant is kept, the content unknown. */
+	readable: boolean;
 	/** After the in-time zone: off the beat. */
 	late: boolean;
 	/** A reading that a better one of the same attack may still replace. */
@@ -89,6 +96,22 @@ export interface PairingMode {
 	 * `roundTimes`); absent, the engine keeps `base`.
 	 */
 	times?(plan: RoundPlan, clock: RoundClock, chained: boolean, base: RoundTimes): RoundTimes;
+	/**
+	 * The mode keeps an attack whose reading is unreadable but whose instant is reliable: it
+	 * places the instant and leaves the content unknown. Absent: unreadable readings are
+	 * refused before the pairing sees them.
+	 */
+	keepsUnreadableOnset?: boolean;
+	/**
+	 * The mode judges the content when the round closes, not at each offer: a runner must not
+	 * anticipate a verdict by judging the payload against the first expectation's content.
+	 */
+	defersJudgment?: boolean;
+	/**
+	 * The mode plays a whole passage as one round: its members' plans compose into a single
+	 * timed round (`compileContinuousPassage`), which the source serves and the validator checks.
+	 */
+	wholePassage?: boolean;
 	create(context: PairingContext): Pairing;
 }
 
@@ -111,6 +134,11 @@ export interface VerdictMode {
 	 * none cannot run it.
 	 */
 	readsThresholds?: boolean;
+	/**
+	 * The verdict describes the round without deciding it globally (success and correct null):
+	 * no progression, no pass threshold, no repetition is read on it.
+	 */
+	descriptive?: boolean;
 	/** Null when the plan gives this mode what it reads to judge, else what it lacks. */
 	validate?(plan: RoundPlan): string | null;
 	outcome(result: PairingResult, context: VerdictContext): RoundOutcome;

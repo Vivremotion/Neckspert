@@ -29,6 +29,7 @@ const summary: SessionSummary = {
 		{
 			exerciseId: 'locate-note-string',
 			rounds: 10,
+			graded: 10,
 			passed: 8,
 			level: null,
 			tempo: { first: 92, last: 92 },
@@ -49,7 +50,9 @@ const played = (
 	tempo: null,
 	inPassages: false,
 	passages: null,
-	...fields
+	...fields,
+	// Historically every round played was graded: the graded count defaults to the played one.
+	graded: fields.graded ?? fields.rounds ?? 0
 });
 
 describe('SummaryScreen', () => {
@@ -185,7 +188,7 @@ describe('SummaryScreen of a gesture session', () => {
 				passed: 43,
 				tempo: { first: 80, last: 85 },
 				inPassages: true,
-				passages: { played: 4, passed: 3 }
+				passages: { played: 4, graded: 4, passed: 3 }
 			})
 		],
 		misses: [
@@ -260,7 +263,7 @@ describe('SummaryScreen of a gesture session', () => {
 					passed: 9,
 					tempo: { first: 80, last: 80 },
 					inPassages: true,
-					passages: { played: 1, passed: 1 }
+					passages: { played: 1, graded: 1, passed: 1 }
 				})
 			),
 			misses: []
@@ -306,7 +309,7 @@ describe('SummaryScreen of a rhythm session', () => {
 		i18n.locale = 'en';
 		const unaided: SessionSummary = {
 			...rhythm,
-			exercises: [{ ...rhythm.exercises[0], rounds: 1, passed: 1 }]
+			exercises: [{ ...rhythm.exercises[0], rounds: 1, graded: 1, passed: 1 }]
 		};
 		render(SummaryScreen, {
 			props: { summary: unaided, now: 0, onhome: () => {}, onmap: () => {} }
@@ -356,6 +359,7 @@ describe('SummaryScreen of a series in memory', () => {
 			ended: 'time',
 			levels: [1, 2, 0],
 			rounds: 8,
+			graded: 8,
 			successes: 3,
 			listens: 1,
 			playedShare: 0.62,
@@ -366,6 +370,7 @@ describe('SummaryScreen of a series in memory', () => {
 					level: 0,
 					ended: 'done',
 					rounds: 4,
+					graded: 4,
 					successes: 3,
 					measures: { regularity: { value: 24.4, unit: 'ms' } },
 					failed: [{ attemptId: 11, reasons: ['regularity', 'hold'] }]
@@ -376,6 +381,7 @@ describe('SummaryScreen of a series in memory', () => {
 					level: 1,
 					ended: 'interrupted',
 					rounds: 4,
+					graded: 4,
 					successes: 0,
 					measures: {},
 					failed: []
@@ -481,7 +487,7 @@ describe('SummaryScreen: one list for any session', () => {
 					passed: 9,
 					tempo: { first: 80, last: 85 },
 					inPassages: true,
-					passages: { played: 1, passed: 1 }
+					passages: { played: 1, graded: 1, passed: 1 }
 				}),
 				played({
 					exerciseId: 'grid-reading',
@@ -490,7 +496,7 @@ describe('SummaryScreen: one list for any session', () => {
 					passed: 6,
 					tempo: { first: 100, last: 100 },
 					inPassages: true,
-					passages: { played: 1, passed: 0 }
+					passages: { played: 1, graded: 1, passed: 0 }
 				}),
 				played({
 					exerciseId: 'rhythm-offbeats',
@@ -532,5 +538,26 @@ describe('SummaryScreen: one list for any session', () => {
 		expect(screen.getByText('2 cycles réussis sur 5')).toBeTruthy();
 		expect(screen.getByText('♩ = 80')).toBeTruthy();
 		expect(screen.queryByText(/Niveau atteint/)).toBeNull();
+	});
+});
+
+describe('SummaryScreen, descriptive rounds', () => {
+	it('shows the rate of the graded line and hides the undefined one', () => {
+		const mixed: SessionSummary = {
+			...summary,
+			chords: false,
+			memory: false,
+			exercises: [
+				played({ exerciseId: 'rhythm-offbeats', rounds: 3, graded: 2, passed: 1 }),
+				played({ exerciseId: 'rhythm-two-four', rounds: 2, graded: 0, passed: 0 })
+			]
+		};
+		render(SummaryScreen, {
+			props: { summary: mixed, now: 0, onhome: () => {}, onmap: () => {} }
+		});
+		// The graded line tells its rate over the graded rounds; the descriptive one tells none.
+		expect(screen.getByText('1 cycle réussi sur 2')).toBeTruthy();
+		expect(screen.queryByText('0 cycle réussi sur 0')).toBeNull();
+		expect(screen.queryByText('0 cycles réussis sur 2')).toBeNull();
 	});
 });

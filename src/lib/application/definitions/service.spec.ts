@@ -5,6 +5,7 @@ import { allExercises } from '$lib/domain/exercise/registry';
 import { hasSkill } from '$lib/domain/skill/registry';
 import { ARPEGGIO_EXERCISE } from '$lib/testing/arpeggioExercise';
 import { FakeLoadMark, InMemoryDefinitionFileRepository } from '$lib/testing/fakes';
+import { phraseFile } from '$lib/testing/phraseDefinition';
 import { TEST_PLACED_VOICING_SKILL } from '$lib/testing/testSkills';
 import { createDefinitionsService } from './service';
 
@@ -430,5 +431,71 @@ describe('createDefinitionsService', () => {
 		expect(marked).toHaveLength(1);
 		expect(all).toHaveBeenCalledTimes(1);
 		expect(exerciseIds()).toContain('first-op-arpeggio');
+	});
+});
+
+describe('a continuous phrase file', () => {
+	it('validates later passage variants at the last manual level', () => {
+		const file = JSON.parse(phraseFile({ material: [['D'], ['G']] }));
+		const exercise = file.exercises[0];
+		exercise.passages.each = { size: [1, 2] };
+		exercise.passages.members.take = { param: 'size' };
+		exercise.levels[1].params['materials.test-ii-v'] = [['D']];
+		const loaded = loadDefinitions({
+			catalog: CATALOG_FILES,
+			imported: { 'variant.json': JSON.stringify(file) }
+		});
+		expect(loaded.imported.refusals[0]?.reason).toMatch(/level 2.*materials/);
+	});
+	it('rejects a large product before expanding continuous variants', () => {
+		const file = JSON.parse(phraseFile());
+		file.exercises[0].passages.each = Object.fromEntries(
+			['a', 'b', 'c'].map((k) => [k, Array.from({ length: 64 }, (_, i) => i + 1)])
+		);
+		const loaded = loadDefinitions({
+			catalog: CATALOG_FILES,
+			imported: { 'huge.json': JSON.stringify(file) }
+		});
+		expect(loaded.imported.refusals[0]?.reason).toMatch(/passages.each.*combinations/);
+	});
+	it.each(['sensor', 'level'])('refuses an unplayable phrase at import: %s', (failure) => {
+		const file = JSON.parse(phraseFile({ material: [['D'], ['G']] }));
+		const exercise = file.exercises[0];
+		if (failure === 'sensor') exercise.round.expectations[0].sensor = 'attack';
+		else exercise.levels[1].params['materials.test-ii-v'] = [['D']];
+		const loaded = loadDefinitions({
+			catalog: CATALOG_FILES,
+			imported: { 'bad.json': JSON.stringify(file) }
+		});
+		expect(loaded.imported.refusals[0]?.reason).toMatch(
+			failure === 'sensor' ? /sensor/ : /level 2.*materials/
+		);
+		expect(exerciseIds()).not.toContain('test-phrase');
+	});
+
+	afterEach(() => {
+		loadDefinitions({ catalog: CATALOG_FILES });
+	});
+
+	it('imports a continuous phrase definition unknown to the catalog, without refusal', () => {
+		const loaded = loadDefinitions({
+			catalog: CATALOG_FILES,
+			imported: { 'phrases.json': phraseFile() }
+		});
+		expect(loaded.imported.refusals).toEqual([]);
+		expect(loaded.catalog.refusals).toEqual([]);
+		expect(exerciseIds()).toContain('test-phrase');
+	});
+
+	it('refuses the file when the exercise asks an automatic progression on the descriptive verdict', () => {
+		const file = JSON.parse(phraseFile()) as { exercises: Record<string, unknown>[] };
+		file.exercises[0]['progression'] = 'automatic';
+		const loaded = loadDefinitions({
+			catalog: CATALOG_FILES,
+			imported: { 'phrases.json': JSON.stringify(file) }
+		});
+		expect(loaded.imported.refusals).toHaveLength(1);
+		expect(loaded.imported.refusals[0]).toMatchObject({ kind: 'exercise', id: 'test-phrase' });
+		expect(exerciseIds()).not.toContain('test-phrase');
 	});
 });

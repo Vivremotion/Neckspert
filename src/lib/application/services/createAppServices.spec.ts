@@ -11,7 +11,12 @@ import type {
 	CalibrationPort,
 	CalibrationProgress
 } from '$lib/application/ports';
-import type { LaneEntry, PlayView, PromptView } from '$lib/application/session/contract';
+import type {
+	LaneEntry,
+	PlaySessionController,
+	PlayView,
+	PromptView
+} from '$lib/application/session/contract';
 import type { PromptStageModel } from '$lib/application/presentation';
 import type { SessionDeps } from '$lib/application/session/SessionDeps';
 import {
@@ -58,7 +63,12 @@ import {
 import { exerciseTitle } from '$lib/application/session/playOrigin';
 import { skillById } from '$lib/domain/skill/registry';
 import { TraceBuilder } from '$lib/domain/session';
-import { RHYTHM_OFFBEATS, RHYTHM_SILENT_BARS, RHYTHM_TWO_FOUR } from '$lib/testing/catalog';
+import {
+	RHYTHM_OFFBEATS,
+	RHYTHM_SILENT_BARS,
+	RHYTHM_TWO_FOUR,
+	GESTURE_JAM
+} from '$lib/testing/catalog';
 
 class FakeBackup implements BackupPort {
 	async exportAll(): Promise<BackupFile> {
@@ -782,7 +792,7 @@ describe('the gesture track', () => {
 			expect((await deps.sessions.get(controller.sessionId))?.fatigueDetected).toBe(true)
 		);
 		const attempts = await deps.attempts.listBySession(controller.sessionId);
-		const runs = attempts.reduce<[string, boolean, number][]>((acc, attempt) => {
+		const runs = attempts.reduce<[string, boolean | null, number][]>((acc, attempt) => {
 			const last = acc.at(-1);
 			if (last && last[0] === attempt.exerciseId && last[1] === attempt.success) last[2]++;
 			else acc.push([attempt.exerciseId, attempt.success, 1]);
@@ -943,6 +953,7 @@ describe('the rhythm exercises', () => {
 				exerciseId: RHYTHM_OFFBEATS.id,
 				level: { shown: 2, of: 5 },
 				rounds: 3,
+				graded: 3,
 				passed: 2,
 				tempo: { first: 80, last: 80 },
 				inPassages: false,
@@ -1076,6 +1087,7 @@ describe('the rhythm exercises', () => {
 			{
 				exerciseId: 'rhythm-removed',
 				rounds: 2,
+				graded: 2,
 				passed: 1,
 				level: null,
 				tempo: { first: 80, last: 80 },
@@ -1662,5 +1674,141 @@ describe('the library', () => {
 			expect(controller.view.stage?.view, id).toBe(view);
 			controller.quit();
 		}
+	});
+});
+
+describe('a manual exercise started at a chosen level', () => {
+	afterEach(() => {
+		loadDefinitions({ catalog: CATALOG_FILES });
+		vi.restoreAllMocks();
+	});
+
+	/** A figure exercise whose levels only override the tempo, held at the one chosen. */
+	const MANUAL_FIGURE = {
+		...RHYTHM_TWO_FOUR,
+		id: 'manual-figure',
+		progression: 'manual' as const,
+		flow: { ...RHYTHM_TWO_FOUR.flow, demonstration: false },
+		levels: [{ params: { tempo: 70 } }, { params: { tempo: 90 } }]
+	};
+
+	/** A passages exercise without an opening: every index open, its levels manual. */
+	const MANUAL_PASSAGES = (() => {
+		const { opens: _opens, ...passages } = GESTURE_JAM.passages!;
+		return {
+			...GESTURE_JAM,
+			id: 'manual-jam',
+			progression: 'manual' as const,
+			levels: [{ params: {} }, { params: { tempo: 100 } }],
+			passages
+		};
+	})();
+
+	const register = async () => {
+		const { registerExercise } = await import('$lib/domain/exercise/registry');
+		registerTestSkills();
+		registerExercise(MANUAL_FIGURE, 'probe.json');
+		registerExercise(MANUAL_PASSAGES, 'probe.json');
+	};
+
+	/** Starts the controller, lets a round open, quits; the session record once ended. */
+	const playAWhile = async (
+		deps: {
+			clock: FakeClock;
+			sounds: unknown;
+			sessions: { get(id: string): Promise<SessionRecord | undefined> };
+		},
+		controller: PlaySessionController,
+		done: () => boolean
+	) => {
+		await controller.ready?.();
+		await controller.start();
+		await runOnTransport(deps, done, 0.01, 3000);
+		controller.quit();
+		await vi.waitFor(async () =>
+			expect((await deps.sessions.get(controller.sessionId))?.endedAt).not.toBeNull()
+		);
+		return deps.sessions.get(controller.sessionId);
+	};
+
+	/** A round of a figure exercise is under way. */
+	const playing = (controller: PlaySessionController) => () =>
+		(controller.view.stage?.model as FigureStageModel | undefined)?.phase === 'play';
+
+	it('holds a manual figure exercise at the level chosen, the stored state intact', async () => {
+		await register();
+		const { services, deps } = harness();
+		const preloaded = {
+			exerciseId: 'manual-figure',
+			scope: '',
+			item: '',
+			level: 0,
+			successes: 3,
+			failures: 2
+		};
+		await deps.levels.put(preloaded);
+		const controller = await services.startExercise('manual-figure', { level: 2 });
+		const record = await playAWhile(deps, controller, playing(controller));
+		// The level played is the one chosen (level 2, index 1), at its tempo.
+		expect(record?.levelReached).toBe(1);
+		expect(record?.executions[0]?.tempoBpm).toBe(90);
+		// The stored state was neither read nor written.
+		expect(await deps.levels.get({ exerciseId: 'manual-figure', scope: '', item: '' })).toEqual(
+			preloaded
+		);
+	});
+
+	it('starts a manual exercise at its first level when no level is chosen', async () => {
+		await register();
+		const { services, deps } = harness();
+		await deps.levels.put({
+			exerciseId: 'manual-figure',
+			scope: '',
+			item: '',
+			level: 1,
+			successes: 1,
+			failures: 1
+		});
+		const controller = await services.startExercise('manual-figure');
+		const record = await playAWhile(deps, controller, playing(controller));
+		expect(record?.levelReached).toBe(0);
+		expect(record?.executions[0]?.tempoBpm).toBe(70);
+	});
+
+	it('accepts the choice on a manual exercise that writes passages', async () => {
+		await register();
+		const { services, deps } = harness();
+		const controller = await services.startExercise('manual-jam', { level: 2 });
+		const record = await playAWhile(deps, controller, () => controller.view.status === 'awaiting');
+		// Every scope plays the chosen level: the first round opens at its tempo.
+		expect(record?.executions.length).toBeGreaterThan(0);
+		expect(record?.executions[0]?.tempoBpm).toBe(100);
+		// A manual exercise writes no level state.
+		expect(await deps.levels.all()).toEqual([]);
+	});
+
+	it('refuses a level choice before anything starts', async () => {
+		await register();
+		const { services, deps } = harness();
+		for (const level of [0, 1.5, NaN, 3, -1]) {
+			await expect(services.startExercise('manual-figure', { level })).rejects.toThrow(/level/);
+		}
+		await expect(services.startExercise('manual-jam', { level: 3 })).rejects.toThrow(/level/);
+		// No choice on an exercise that holds none: automatic levels, or a skill with cards.
+		await expect(services.startExercise(RHYTHM_TWO_FOUR.id, { level: 1 })).rejects.toThrow(/level/);
+		await expect(services.startExercise('locate-note-string', { level: 1 })).rejects.toThrow(
+			/level/
+		);
+		expect(await deps.sessions.list()).toEqual([]);
+	});
+
+	it('tells the library the levels a manual exercise lets the player choose', async () => {
+		await register();
+		const { services } = harness();
+		const byId = new Map((await services.library()).map((entry) => [entry.exerciseId, entry]));
+		expect(byId.get('manual-figure')?.selectableLevels).toBe(2);
+		expect(byId.get('manual-jam')?.selectableLevels).toBe(2);
+		expect(byId.get(RHYTHM_TWO_FOUR.id)?.selectableLevels).toBeNull();
+		expect(byId.get('locate-note-string')?.selectableLevels).toBeNull();
 	});
 });

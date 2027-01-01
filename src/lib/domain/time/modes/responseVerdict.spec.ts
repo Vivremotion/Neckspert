@@ -32,6 +32,7 @@ function pair(
 		expectation,
 		time,
 		judged,
+		readable: true,
 		late: false,
 		pending: false,
 		correction: null,
@@ -111,7 +112,7 @@ describe('responseVerdict', () => {
 			clock,
 			judge: (_, payload) => payload as Judged
 		});
-		pairing.offer({ time: 6.6, sensor: 'note', final: true, payload: WRONG });
+		pairing.offer({ time: 6.6, sensor: 'note', final: true, readable: true, payload: WRONG });
 		const paired = pairing.result();
 		expect(paired.pairs[0]).toMatchObject({ late: true, judged: WRONG });
 		const judged = responseVerdict.outcome(paired, context(plan, clock));
@@ -247,7 +248,8 @@ describe('responseVerdict', () => {
 			const clock = beatClock(bpm);
 			const start = 'map' in clock ? clock.map.toSeconds(clock.start) : 0;
 			const outcome = responseVerdict.outcome(result([pair(0, start)]), context(plan, clock));
-			return { value: valueOf(outcome), success: outcome.success };
+			// The response verdict always decides a boolean.
+			return { value: valueOf(outcome), success: outcome.success as boolean };
 		};
 		// A bar of four beats at 160 bpm: 1 500 ms.
 		const fast = lead(160);

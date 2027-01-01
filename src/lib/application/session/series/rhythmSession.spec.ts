@@ -2150,3 +2150,87 @@ describe('the rhythm on the series, from a stored level out of its list', () => 
 		controller.quit();
 	});
 });
+
+describe('a manual figure exercise, held at the level chosen', () => {
+	/** Offbeats with three levels that only override the tempo, the session holding the one chosen. */
+	const MANUAL = {
+		...counted(RHYTHM_OFFBEATS),
+		id: 'manual-offbeats',
+		progression: 'manual' as const,
+		levels: [{ params: { tempo: 60 } }, { params: { tempo: 90 } }, { params: { tempo: 120 } }]
+	};
+	/** A bar at ♩ = 90, the tempo of the level chosen (index 1, the middle one). */
+	const BAR_S = (60 / 90) * 4;
+
+	it('holds the chosen level through successes, misses, a breath and a pause', async () => {
+		const { controller, stored, advance, levels, sessions, player, clock } = await rhythmSeries(
+			MANUAL,
+			{ chosen: 1, met: true }
+		);
+		const preloaded = {
+			exerciseId: MANUAL.id,
+			scope: '',
+			item: '',
+			level: 0,
+			successes: 4,
+			failures: 3
+		};
+		await levels.put(preloaded);
+		await controller.ready();
+		await controller.start();
+		// Listen-in and counted bar, then cycles from bar 3, a run of four before the breath.
+		await advance(ORIGIN + 8.6 * BAR_S);
+		let attempts = await stored();
+		// Four successes in a row: past the three that would move an automatic level up.
+		expect(attempts.length).toBeGreaterThanOrEqual(4);
+		expect(attempts.every((a) => a.success === true)).toBe(true);
+		expect(attempts.every((a) => a.tempoBpm === 90)).toBe(true);
+		expect(attempts.every((a) => (a.data as FigureAttemptData).level === 1)).toBe(true);
+		expect(controller.view.announcement).toBeNull();
+		// Misses past the two failures that would drop an automatic level.
+		player.skip = 0;
+		await advance(ORIGIN + 15.6 * BAR_S);
+		attempts = await stored();
+		expect(attempts.some((a) => a.success === false)).toBe(true);
+		expect(attempts.every((a) => (a.data as FigureAttemptData).level === 1)).toBe(true);
+		expect(attempts.every((a) => a.tempoBpm === 90)).toBe(true);
+		expect(controller.view.announcement).toBeNull();
+		// A pause and a resume: the run opens again, still at the chosen level.
+		controller.pause();
+		await advance(clock.now() + BAR_S, false);
+		controller.resume();
+		await settled();
+		await advance(clock.now() + ORIGIN + 6 * BAR_S);
+		attempts = await stored();
+		expect(attempts.every((a) => (a.data as FigureAttemptData).level === 1)).toBe(true);
+		expect(controller.view.announcement).toBeNull();
+		controller.quit();
+		await settled();
+		const record = await sessions.get(controller.sessionId);
+		expect(record?.levelReached).toBe(1);
+		// The stored state was neither read nor written.
+		expect(await levels.get({ exerciseId: MANUAL.id, scope: '', item: '' })).toEqual(preloaded);
+	});
+
+	it('starts at the first level when no level is chosen', async () => {
+		const { controller, stored, advance, levels } = await rhythmSeries(MANUAL, { met: true });
+		// A stored state at the top level: a manual exercise never reads it.
+		await levels.put({
+			exerciseId: MANUAL.id,
+			scope: '',
+			item: '',
+			level: 2,
+			successes: 2,
+			failures: 1
+		});
+		await controller.ready();
+		await controller.start();
+		// A bar at ♩ = 60, the tempo of the first level.
+		await advance(ORIGIN + 6.6 * 4);
+		const attempts = await stored();
+		expect(attempts.length).toBeGreaterThan(0);
+		expect(attempts.every((a) => (a.data as FigureAttemptData).level === 0)).toBe(true);
+		expect(attempts.every((a) => a.tempoBpm === 60)).toBe(true);
+		controller.quit();
+	});
+});

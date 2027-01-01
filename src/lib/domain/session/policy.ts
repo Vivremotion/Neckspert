@@ -100,15 +100,17 @@ export function askListen(state: SeriesState, rules: SeriesRules): SeriesState {
 
 /**
  * A round settled: the level moves as `nextLevelState` says (decision 11 of issue #19: a success
- * at a level is a success at that level). A level it changes holds from the next run.
+ * at a level is a success at that level). A level it changes holds from the next run. A
+ * descriptive round (success null) decides nothing: the counters stay exactly as they were.
  */
 export function settle(
 	state: SeriesState,
 	rules: SeriesRules,
-	round: { level: number; success: boolean }
+	round: { level: number; success: boolean | null }
 ): { state: SeriesState; changed: 'up' | 'down' | null } {
 	// A round of another level than the one held: it was laid out before the level moved.
 	if (round.level !== state.levelState.level) return { state, changed: null };
+	if (round.success === null) return { state, changed: null };
 	const moved = nextLevelState(state.levelState, rules.levels, { success: round.success });
 	return { state: { ...state, levelState: moved.state }, changed: moved.changed };
 }

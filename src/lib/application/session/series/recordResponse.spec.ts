@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { summarizePlayed, summaryMisses } from '$lib/domain/session';
 import { contentJudges } from '$lib/domain/judges';
 import { changeSet, type ChangeItem } from '$lib/domain/sets';
@@ -9,6 +9,7 @@ import {
 	Fraction,
 	METER_4_4,
 	PlanRound,
+	phraseReportOf,
 	attackPositions,
 	createTempoMap,
 	type CycleReport,
@@ -32,8 +33,10 @@ import {
 	recordedAttempt,
 	roundPlanFromRecord,
 	roundPlanRecord,
-	type FigureAttemptData
+	type FigureAttemptData,
+	type RoundPlanRecord
 } from './recordResponse';
+import { passageOf } from '$lib/domain/session/passageSource';
 import { RHYTHM_OFFBEATS } from '$lib/testing/catalog';
 
 /** Change `index` of a jam's passage of iohefy-a (Dm7, G7, Dm7, G7…), in its scope. */
@@ -427,5 +430,56 @@ describe('AttemptRecorder.recordResponse', () => {
 		await recorder.settled();
 		const [completed] = await attempts.listByCard(attempt.cardKey);
 		expect(completed.observations?.map((o) => o.fate)).toEqual(['answer', 'settled']);
+	});
+});
+
+describe('recordedAttempt, a descriptive round', () => {
+	it('keeps the report in the verdict and the passage in the data, reading no response value', () => {
+		const item = change(1);
+		const plan = changePlan(item, METER_4_4);
+		const report = {
+			attacks: [
+				{
+					expectation: 0,
+					time: CHANGE_S,
+					readable: true,
+					judged: { correct: true, answer: { midi: 65 }, confusion: null },
+					placement: 'inside',
+					offsetMs: 0
+				}
+			]
+		};
+		const outcome: RoundOutcome = {
+			success: null,
+			correct: null,
+			verdict: { relation: 'phrase', version: 1, value: report },
+			measures: {},
+			detail: report
+		};
+		const data = vi.fn(() => ({ forced: true }));
+		const attempt = recordedAttempt({
+			outcome,
+			item,
+			plan,
+			data,
+			sessionId: 'sess-1',
+			execution: RUN,
+			promptedAt: 0,
+			cardKey: keyOf(item),
+			startAudioS: CHANGE_S,
+			tempo: TEMPO,
+			thresholds: null
+		});
+		// The response presenter's data is never read, no response value invented.
+		expect(data).not.toHaveBeenCalled();
+		expect(attempt.success).toBeNull();
+		expect(attempt.correct).toBeNull();
+		expect(attempt.reactionMs).toBeNull();
+		expect(attempt.timingOffsetMs).toBeNull();
+		// The report stays once, in the verdict; the passage stays readable in the data.
+		expect(phraseReportOf(attempt.verdict)).toEqual(report);
+		expect(passageOf(attempt)).toMatchObject({ id: 's:0', rank: 1 });
+		// The resolved plan survives the record and reads back whole.
+		expect(roundPlanFromRecord(attempt.plan as RoundPlanRecord)).toEqual(plan);
 	});
 });

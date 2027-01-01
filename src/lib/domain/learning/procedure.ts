@@ -121,6 +121,9 @@ class Procedure implements LearningProcedure {
 	 */
 	record(attempt: Attempt, now: number): RecordOutcome {
 		if (!this.plays(attempt)) return null;
+		// A descriptive attempt is kept in the store but decides nothing here: no recency, no
+		// history, no miss, no level, no retest, no recovery.
+		if (attempt.success === null) return null;
 		this.last.set(attempt.cardKey, attempt.promptedAt);
 		const list = this.history.get(attempt.cardKey) ?? [];
 		list.push(attempt);
@@ -190,7 +193,7 @@ class Procedure implements LearningProcedure {
 
 	/** A miss (recoveries left out) calls for a solid item next; a success clears it. */
 	private countMiss(attempt: Attempt): void {
-		if (attempt.success) {
+		if (attempt.success === true) {
 			this.missStreak = 0;
 			this.pendingRecovery = null;
 			return;
@@ -221,7 +224,7 @@ class Procedure implements LearningProcedure {
 				!waiting.has(card.key) &&
 				(this.history.get(card.key) ?? [])
 					.slice(-this.set.confusionLookback)
-					.every((attempt) => attempt.success) &&
+					.every((attempt) => attempt.success === true) &&
 				this.fitsWorkingSet(card.key)
 		);
 		const card = this.draw(solid, refOf);

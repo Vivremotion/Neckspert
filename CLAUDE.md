@@ -12,6 +12,10 @@ These instructions apply to every contributor and coding agent. `AGENTS.md` link
 
 A fretboard-memory trainer for guitarists, built as a rhythm game. The player hears a metronome, sees a prompt ("F, corde de B"), and plays the note on a real guitar on the beat (mode 1, _locate_), or taps the note name for a given string/fret (mode 2, _identify_). Spaced repetition (FSRS via `ts-fsrs`) decides what comes back; only the first, _cold_ attempt at a card after a delay feeds retention stats. Read `PRODUCT.md` for the product rules and `docs/projet.md` for the project (product, principles, engine, exercise language); the order of work is in `docs/feuille-de-route.md`, the backlog in GitHub issues. Product docs, plans and UI copy are in French; code, identifiers and comments are in English.
 
+## Manual levels and continuous phrases
+
+`startExercise(id, { level })` takes a one-based manual level. Without a choice, including in routines, use level 1. Never advance or persist a manual exercise level. A continuous phrase composes the passage into one round. The `phrase` verdict has nullable success and correctness, including for silence. Count attacks from the versioned report and exclude descriptive attempts from graded outcomes. See `docs/fichiers-de-definitions.md` and `src/lib/application/session/series/phraseSession.spec.ts` for the import-to-summary contract.
+
 ## Commands
 
 Node 22.23.3 (`.nvmrc`, `engine-strict=true`). Scripts are in `package.json`; `npm run check` is `svelte-kit sync` + `svelte-check`.

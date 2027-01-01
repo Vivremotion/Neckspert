@@ -13,6 +13,8 @@ import {
 	type Locale,
 	type Temperature
 } from '$lib/domain/types';
+import { Fraction } from '$lib/domain/time/fraction';
+import { phraseReportOf } from '$lib/domain/time/modes/phraseVerdict';
 import { V1_EXERCISE_IDS, convertV1, type V1Backup } from './legacy/v1';
 import { fromV2 } from './legacy/v2';
 import { backupV3ToV4, relationOfMechanic } from './migrations/v8';
@@ -281,7 +283,6 @@ function checkTargetOutcome(attempt: Fields): string | null {
 	if (attempt.correct !== null && typeof attempt.correct !== 'boolean') {
 		return 'correct must be a boolean or null';
 	}
-	if (typeof attempt.success !== 'boolean') return 'success must be a boolean';
 	const verdict = attempt.verdict;
 	if (
 		!isFields(verdict) ||
@@ -296,6 +297,46 @@ function checkTargetOutcome(attempt: Fields): string | null {
 		version: verdict.version as number,
 		value: verdict.value
 	};
+	if (typeof attempt.success !== 'boolean' || envelope.relation === 'phrase') {
+		// A null success is a descriptive attempt: accepted only with a phrase report of a known
+		// version and coherent shape, every attack in a range the kept plan holds. Any other
+		// relation keeps its boolean word.
+		const report = attempt.success === null ? phraseReportOf(envelope) : null;
+		if (
+			!report ||
+			attempt.correct !== null ||
+			!isFields(attempt.plan) ||
+			!Array.isArray(attempt.plan.expectations) ||
+			!attempt.plan.expectations.length
+		)
+			return 'success must be a boolean';
+		const { startAudioS: start, tempo, length } = attempt.plan;
+		if (
+			!isFiniteNumber(start) ||
+			start < 0 ||
+			!isFields(tempo) ||
+			!isFiniteNumber(tempo.bpm) ||
+			tempo.bpm <= 0 ||
+			typeof tempo.unit !== 'string' ||
+			typeof length !== 'string'
+		)
+			return 'invalid phrase clock';
+		let end: number;
+		try {
+			const unit = Fraction.parse(tempo.unit);
+			const duration = Fraction.parse(length);
+			if (unit.toNumber() <= 0 || duration.toNumber() <= 0) return 'invalid phrase duration';
+			end = start + (duration.div(unit).toNumber() * 60) / tempo.bpm;
+		} catch {
+			return 'invalid phrase duration';
+		}
+		if (!Number.isFinite(end) || report.attacks.some((a) => a.time < start || a.time >= end))
+			return 'attack outside phrase';
+		const ranges = attempt.plan.expectations.length;
+		if (report.attacks.some((attack) => attack.expectation >= ranges)) {
+			return 'success must be a boolean';
+		}
+	}
 	if (
 		RESPONSE_RELATIONS.includes(envelope.relation) &&
 		responseVerdictOf({ verdict: envelope }) === null

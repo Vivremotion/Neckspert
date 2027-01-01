@@ -113,11 +113,12 @@ describe('summarizePlayed of a session of changes', () => {
 			{
 				exerciseId: 'grid-reading',
 				rounds: 12,
+				graded: 12,
 				passed: 11,
 				level: null,
 				tempo: { first: 80, last: 80 },
 				inPassages: true,
-				passages: { played: 2, passed: 1 }
+				passages: { played: 2, graded: 2, passed: 1 }
 			}
 		]);
 	});
@@ -132,9 +133,10 @@ describe('summarizePlayed of a session of changes', () => {
 		expect(line).toMatchObject({
 			exerciseId: 'grid-reading',
 			rounds: 1,
+			graded: 1,
 			passed: 1,
 			inPassages: true,
-			passages: { played: 1, passed: 1 }
+			passages: { played: 1, graded: 1, passed: 1 }
 		});
 	});
 
@@ -169,21 +171,23 @@ describe('summarizePlayed of a session of changes', () => {
 				exerciseId: 'grid-reading',
 				scope: 'iohefy-a',
 				rounds: 10,
+				graded: 10,
 				passed: 10,
 				level: null,
 				tempo: { first: 80, last: 80 },
 				inPassages: true,
-				passages: { played: 1, passed: 1 }
+				passages: { played: 1, graded: 1, passed: 1 }
 			},
 			{
 				exerciseId: 'grid-reading',
 				scope: 'blues-f',
 				rounds: 1,
+				graded: 1,
 				passed: 0,
 				level: null,
 				tempo: { first: 100, last: 100 },
 				inPassages: true,
-				passages: { played: 1, passed: 0 }
+				passages: { played: 1, graded: 1, passed: 0 }
 			}
 		]);
 	});
@@ -200,10 +204,11 @@ describe('summarizePlayed of a session of changes', () => {
 		});
 		expect(line).toMatchObject({
 			rounds: 3,
+			graded: 3,
 			passed: 0,
 			tempo: { first: 80, last: 80 },
 			inPassages: true,
-			passages: { played: 2, passed: 0 }
+			passages: { played: 2, graded: 2, passed: 0 }
 		});
 	});
 });
@@ -223,6 +228,7 @@ describe('summarizePlayed of a figure exercise', () => {
 		expect(line).toEqual({
 			exerciseId: RHYTHM_OFFBEATS.id,
 			rounds: 4,
+			graded: 4,
 			passed: 3,
 			level: { shown: 3, of: 4 },
 			tempo: { first: 80, last: 80 },
@@ -384,5 +390,150 @@ describe('summaryMisses', () => {
 		expect(summaryMisses([linked]).map((miss) => [miss.symbol, miss.expected])).toEqual([
 			['Ebm', null]
 		]);
+	});
+});
+
+describe('descriptive rounds', () => {
+	/** A round of the offbeats, graded (`success` a boolean) or descriptive (null). */
+	const plain = (success: boolean | null, id: number): Attempt =>
+		responseAttempt({
+			id,
+			sessionId: 's1',
+			exerciseId: RHYTHM_OFFBEATS.id,
+			skill: 'figure-independence',
+			cardKey: 'figure-independence:offbeats-1@0',
+			phase: 'free',
+			temperature: 'hot',
+			promptedAt: id,
+			tempoBpm: 80,
+			leadBeats: null,
+			timingOffsetMs: null,
+			reactionMs: null,
+			correct: success,
+			verdict: { relation: 'cycle', version: 1, value: { passed: success === true } },
+			success,
+			data: null,
+			observations: []
+		});
+
+	it('keeps the rounds played apart from those graded, and counts the passed ones', () => {
+		const lines = summarizePlayed({
+			executions: [],
+			attempts: [plain(true, 1), plain(null, 2), plain(false, 3)]
+		});
+		expect(lines).toHaveLength(1);
+		expect(lines[0]).toMatchObject({ rounds: 3, graded: 2, passed: 1 });
+	});
+
+	it('tells no graded round and no passed one when every round is descriptive', () => {
+		const lines = summarizePlayed({ executions: [], attempts: [plain(null, 1)] });
+		expect(lines[0]).toMatchObject({ rounds: 1, graded: 0, passed: 0 });
+	});
+
+	it('keeps a descriptive change out of the missed changes', () => {
+		const heard = shapeId('D', 'maj', [3, 2, 1], '7-7-5');
+		const graded = change('grid-reading', 'p1', 0, 'wrong', heard, { id: 7 });
+		const descriptive = {
+			...change('grid-reading', 'p1', 1, 'wrong', null, { id: 8 }),
+			correct: null,
+			success: null,
+			verdict: { relation: 'phrase', version: 1, value: { attacks: [] } }
+		};
+		const misses = summaryMisses([graded, descriptive]);
+		expect(misses.map((miss) => miss.attemptId)).toEqual([7]);
+	});
+});
+
+describe('summarizePlayed, phrase rounds', () => {
+	/** A phrase attempt: its report in the verdict, no global decision. */
+	const phrase = (id: number, attacks: object[]): Attempt =>
+		responseAttempt({
+			id,
+			sessionId: 's1',
+			exerciseId: RHYTHM_OFFBEATS.id,
+			skill: 'figure-independence',
+			cardKey: 'figure-independence:offbeats-1@0',
+			phase: 'free',
+			temperature: 'hot',
+			promptedAt: id,
+			tempoBpm: 80,
+			leadBeats: null,
+			timingOffsetMs: null,
+			reactionMs: null,
+			correct: null,
+			verdict: { relation: 'phrase', version: 1, value: { attacks } },
+			success: null,
+			data: null,
+			observations: []
+		});
+
+	const attack = (expectation: number, correct: boolean | null, placement: string) => ({
+		expectation,
+		time: 0.1 * expectation,
+		readable: correct !== null,
+		judged: correct === null ? null : { correct, answer: { midi: 65 }, confusion: null },
+		placement,
+		offsetMs: placement === 'inside' ? 0 : null
+	});
+
+	it('sums the descriptive counts of its phrase rounds, each attack counted once', () => {
+		const lines = summarizePlayed({
+			executions: [],
+			attempts: [
+				phrase(1, [attack(0, true, 'inside'), { ...attack(0, false, 'inside'), time: 0.05 }]),
+				phrase(2, [attack(1, null, 'inside'), { ...attack(1, true, 'outside'), time: 0.15 }]),
+				// A graded round beside them keeps its own counts.
+				responseAttempt({
+					id: 3,
+					sessionId: 's1',
+					exerciseId: RHYTHM_OFFBEATS.id,
+					skill: 'figure-independence',
+					cardKey: 'figure-independence:offbeats-1@0',
+					phase: 'free',
+					temperature: 'hot',
+					promptedAt: 3,
+					tempoBpm: 80,
+					leadBeats: null,
+					timingOffsetMs: null,
+					reactionMs: null,
+					correct: null,
+					verdict: { relation: 'cycle', version: 1, value: { passed: true } },
+					success: true,
+					data: null,
+					observations: []
+				})
+			]
+		});
+		expect(lines).toHaveLength(1);
+		expect(lines[0]).toMatchObject({ rounds: 3, graded: 1, passed: 1 });
+		expect(lines[0].phrase).toEqual({ attacks: 4, readable: 3, admitted: 2, placed: 3 });
+	});
+
+	it('tells no phrase counts on a line without a phrase round', () => {
+		const lines = summarizePlayed({
+			executions: [],
+			attempts: [
+				responseAttempt({
+					id: 1,
+					sessionId: 's1',
+					exerciseId: RHYTHM_OFFBEATS.id,
+					skill: 'figure-independence',
+					cardKey: 'figure-independence:offbeats-1@0',
+					phase: 'free',
+					temperature: 'hot',
+					promptedAt: 1,
+					tempoBpm: 80,
+					leadBeats: null,
+					timingOffsetMs: null,
+					reactionMs: null,
+					correct: null,
+					verdict: { relation: 'cycle', version: 1, value: { passed: true } },
+					success: true,
+					data: null,
+					observations: []
+				})
+			]
+		});
+		expect(lines[0].phrase).toBeUndefined();
 	});
 });

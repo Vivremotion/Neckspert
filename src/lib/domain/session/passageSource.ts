@@ -6,6 +6,7 @@ import {
 	isUnplayable,
 	passageRound
 } from '$lib/domain/exercise/passage/round';
+import { compileContinuousPassage, continuousRound } from '$lib/domain/exercise/passage/continuous';
 import type { PassageIndex } from '$lib/domain/exercise/passage/types';
 import { MAX_PASSAGE_MEMBERS } from '$lib/domain/exercise/passage/validate';
 import { compiledExtra, roundCheckCost } from '$lib/domain/exercise/checkCost';
@@ -13,6 +14,7 @@ import type { ExerciseDefinition, ExerciseId } from '$lib/domain/exercise/types'
 import { familyNamed, passageDerivation, select, type Family } from '$lib/domain/families';
 import { admittedMembers } from '$lib/domain/judges';
 import type { ItemSource, RecordOutcome, SelectorContext } from '$lib/domain/progress/selector';
+import { METER_4_4, wholePassageMode } from '$lib/domain/time';
 import type { Attempt, AttemptPassage, CardState, PlannedItem } from '$lib/domain/types';
 
 type Values = Readonly<Record<string, unknown>>;
@@ -61,6 +63,8 @@ export function passageOf(attempt: Pick<Attempt, 'data'>): AttemptPassage | null
 interface Exercise {
 	definition: ExerciseDefinition;
 	indices: PassageIndex[];
+	/** Its pairing mode plays a whole passage as one round (`wholePassage`). */
+	whole: boolean;
 }
 
 /** What the source remembers of an index, from the history and this session. */
@@ -86,8 +90,8 @@ interface Passage {
 	/** A break of silence before its counted bar: it follows a passage of the session, and is not one played again. */
 	rests: boolean;
 	next: number;
-	/** Whether each round passed, as `record` learned it. */
-	passed: (boolean | undefined)[];
+	/** Whether each round passed, as `record` learned it; null: received but not graded; undefined: no attempt. */
+	passed: (boolean | null | undefined)[];
 	/** The families of the member contents each round served judges, by rank. */
 	families: Map<number, Family[]>;
 }
@@ -124,7 +128,11 @@ class PassageSource implements ItemSource {
 		);
 		this.exercises = definitions
 			.filter((definition) => definition.passages !== undefined)
-			.map((definition) => ({ definition, indices: openIndices(definition, acquired) }))
+			.map((definition) => ({
+				definition,
+				indices: openIndices(definition, acquired),
+				whole: wholePassageMode(definition.round?.policy.pairing.mode ?? '')
+			}))
 			.filter((exercise) => exercise.indices.length > 0);
 		const ids = new Set(this.exercises.map((exercise) => exercise.definition.id));
 		const history = attempts
@@ -148,8 +156,10 @@ class PassageSource implements ItemSource {
 		const finished = this.passage;
 		this.passage = null;
 		if (context.elapsedMs >= this.durationMs || context.fatigued) return null;
+		const whole = finished ? this.passedWhole(finished) : null;
+		// A passage neither passed nor failed (no graded round) is not played again.
 		const passage =
-			(finished && !this.passedWhole(finished) && this.again(finished)) || this.start(context.now);
+			(finished && whole === false && this.again(finished)) || this.start(context.now);
 		if (!passage) return null;
 		this.passage = passage;
 		this.previous = null;
@@ -163,6 +173,8 @@ class PassageSource implements ItemSource {
 		passage.passed[recorded.rank] = attempt.success;
 		const state = this.state(attempt.exerciseId, recorded.index);
 		state.lastPlayedAt = Math.max(state.lastPlayedAt, attempt.promptedAt);
+		// A whole passage deduces no previous member from its phrase's notes.
+		if (passage.exercise.whole) return null;
 		const answer = isRecord(attempt.data) ? attempt.data.answer : undefined;
 		if (answer === undefined || answer === null) return null;
 		// Whatever member was heard, of the round's index or not: it still rings.
@@ -188,11 +200,22 @@ class PassageSource implements ItemSource {
 		return state;
 	}
 
-	/** Every round served and recorded passed in a share of at least `passes`; else not passed. */
-	private passedWhole(passage: Passage): boolean {
+	/**
+	 * Whether the passage passed: the share of its graded rounds right and in time, at least
+	 * `passes`. A round that got no attempt counts as not passed; a descriptive round (null) is
+	 * left out of the share. Null when no round was graded: neither passed nor failed.
+	 */
+	private passedWhole(passage: Passage): boolean | null {
 		const passes = passage.exercise.definition.passages?.passes ?? 1;
-		const count = passage.passed.filter((passed) => passed === true).length;
-		return count / passage.items.length >= passes;
+		// A whole passage is one round: its single result decides it, not its members' ranks.
+		const results = passage.exercise.whole
+			? [passage.passed[0]]
+			: passage.items.map((_, rank) => passage.passed[rank]);
+		const graded = results.filter((result) => result === true || result === false);
+		if (graded.length === 0) return null;
+		const descriptive = results.filter((result) => result === null).length;
+		const count = graded.filter((result) => result === true).length;
+		return count / (results.length - descriptive) >= passes;
 	}
 
 	/** A failed passage again, whole, on its index with the values it started with; null when its exercise does not ask it. */
@@ -339,14 +362,31 @@ class PassageSource implements ItemSource {
 	}
 
 	private serve(passage: Passage): PlannedItem {
-		const rank = passage.next++;
-		this.followTurn(passage, rank);
-		const round = this.round(passage, rank);
+		// A whole passage is one round: its members told to the compiler, the cursor at its end.
+		const whole = passage.exercise.whole;
+		const rank = whole ? 0 : passage.next++;
+		let round: PlannedItem;
+		if (whole) {
+			passage.next = passage.items.length;
+			const base = continuousRound(
+				passage.exercise.definition,
+				passage.index,
+				passage.each,
+				passage.items,
+				0
+			);
+			round = { ...base, passage: { ...base.passage, id: passage.id, previous: this.previous } };
+		} else {
+			this.followTurn(passage, rank);
+			round = this.round(passage, rank);
+		}
 		// Compiled once already, with no member heard, when the passage was found playable.
-		const families = roundMemberContents(passage.exercise.definition, round).flatMap(
-			({ content }) => familyNamed(content.family) ?? []
-		);
-		passage.families.set(rank, families);
+		const families = whole
+			? []
+			: roundMemberContents(passage.exercise.definition, round).flatMap(
+					({ content }) => familyNamed(content.family) ?? []
+				);
+		if (!whole) passage.families.set(rank, families);
 		if (rank === 0) this.served++;
 		const { passages } = passage.exercise.definition;
 		const restBars = passages?.restBars ?? 0;
@@ -389,6 +429,23 @@ function playableItems(
 		}
 		const items = members.map((member) => derivation.itemOf(member));
 		const weight = roundCheckCost(definition);
+		if (wholePassageMode(definition.round?.policy.pairing.mode ?? '')) {
+			// The whole passage must compile as one round, as the load checks it.
+			cost += weight * items.length;
+			try {
+				const plan = compileContinuousPassage(
+					definition,
+					continuousRound(definition, index, each, items, 0),
+					definition.meter ?? METER_4_4,
+					{ previewBeats: definition.flow?.previewBeats ?? 0, fromRunStart: null }
+				);
+				cost += compiledExtra(definition.round, plan.expectations.length);
+				return { items, cost };
+			} catch (error) {
+				if (isUnplayable(error)) return { items: null, cost };
+				throw error;
+			}
+		}
 		const playable = items.every((item, rank) => {
 			const round = passageRound(definition, index, each, item, rank, items.length);
 			cost += weight;

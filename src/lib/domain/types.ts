@@ -1,6 +1,7 @@
 import type { SeriesSummary } from './session/summary';
 import type { PitchName, StringNumber } from './music/types';
 import type { IgnoreReason } from './time/modes/types';
+import type { PhraseCounts } from './time/modes/phraseVerdict';
 import type { Execution, ExerciseId } from './exercise/types';
 import type { SkillId } from './skill/types';
 import { RESPONSE_VERDICTS, type ResponseVerdict } from './time/modes/responseVerdict';
@@ -114,8 +115,11 @@ export interface Attempt<D = unknown> {
 	reactionMs: number | null;
 	/** The judge's word on the content played, whatever the timing; null when nothing was judged. */
 	correct: boolean | null;
-	/** The relation's word on whether the round passed: what stats, grades and pacing read. */
-	success: boolean;
+	/**
+	 * The relation's word on whether the round passed: what stats, grades and pacing read. Null
+	 * for a descriptive round, which is kept in the history but decides nothing.
+	 */
+	success: boolean | null;
 	/** The relation's own verdict (`responseVerdictOf` for a one-answer relation). */
 	verdict: VerdictEnvelope;
 	/** Measures of the round; {} for the one-answer relations. */
@@ -133,6 +137,14 @@ export interface Attempt<D = unknown> {
 	contested?: boolean;
 	/** Why it was contested, when the judge gave reasons (a cycle's `CycleFailure`). */
 	contestReason?: string;
+}
+
+/**
+ * Whether an attempt was graded globally: its success is a boolean. A descriptive attempt (null)
+ * is kept in the history but decides nothing: no counter, level, recall or FSRS reads it.
+ */
+export function isGraded<D>(attempt: Attempt<D>): attempt is Attempt<D> & { success: boolean } {
+	return attempt.success !== null;
 }
 
 /** What became of an observation heard during a prompt: the answer, or why it was not. */
@@ -407,10 +419,12 @@ export interface PlayedExercise {
 	exerciseId: ExerciseId;
 	scope?: string;
 	/**
-	 * Rounds played, and those that passed (`Attempt.success`). A round of an exercise that plays
-	 * passages is one of their changes.
+	 * Rounds played, those graded globally (`Attempt.success` a boolean) and those passed. A
+	 * descriptive round (null) is played but graded neither passed nor failed. A round of an
+	 * exercise that plays passages is one of their changes.
 	 */
 	rounds: number;
+	graded: number;
 	passed: number;
 	/**
 	 * The level held at the end, as the screen numbers it (« niveau 3 sur 6 »);
@@ -423,10 +437,16 @@ export interface PlayedExercise {
 	/** Its rounds were played in passages: they are changes, told as right and in time. */
 	inPassages: boolean;
 	/**
-	 * Passages played and passed, for rounds played in passages of an exercise a file still
-	 * defines (its threshold is known); null otherwise.
+	 * Passages played, those whose result is decided (a graded change at least) and those passed,
+	 * for rounds played in passages of an exercise a file still defines (its threshold is known);
+	 * null otherwise.
 	 */
-	passages: { played: number; passed: number } | null;
+	passages: { played: number; graded: number; passed: number } | null;
+	/**
+	 * The descriptive counts of its phrase rounds, summed from their reports (one attack counted
+	 * once, after revisions); absent when the line played no phrase round.
+	 */
+	phrase?: PhraseCounts;
 }
 
 /** A missed change; `heard` and `expected` are the frets of a shape ("7-7-5"). */

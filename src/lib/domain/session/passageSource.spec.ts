@@ -12,6 +12,10 @@ import type { ItemSource } from '$lib/domain/progress/selector';
 import { METER_4_4 } from '$lib/domain/time/meter';
 import type { SkillId } from '$lib/domain/skill/types';
 import { cardKey, type Attempt, type CardState, type PlannedItem } from '$lib/domain/types';
+import { FAMILIES, INDEX_DERIVATIONS, type Family } from '$lib/domain/families';
+import { pitchClasses } from '$lib/domain/families/music/pitchClasses';
+import { MUSIC_DERIVATIONS } from '$lib/domain/families/music/derivations';
+import { ROUND_MODES } from '$lib/domain/time';
 import { responseAttempt } from '$lib/testing/attempts';
 import {
 	alternatingGrid,
@@ -694,5 +698,145 @@ describe('createPassageSource', () => {
 		it('serves nothing when nothing is open', () => {
 			expect(source(PASSAGE_EXERCISES, []).next(at(NOW))).toBeNull();
 		});
+	});
+});
+
+describe('a descriptive passage', () => {
+	/** The attempt of a planned round, observed but not graded (success and correct null). */
+	function descriptiveOf(planned: PlannedItem, promptedAt: number): Attempt {
+		const passage = planned.passage!;
+		return responseAttempt({
+			sessionId: 's1',
+			exerciseId: planned.exerciseId,
+			skill: planned.skill,
+			cardKey: cardKey(planned.skill, `round-${passage.rank}`),
+			phase: 'free',
+			temperature: 'hot',
+			promptedAt,
+			tempoBpm: 80,
+			leadBeats: null,
+			timingOffsetMs: null,
+			reactionMs: null,
+			correct: null,
+			verdict: { relation: 'phrase', version: 1, value: { attacks: [] } },
+			success: null,
+			data: {
+				item: planned.item,
+				answer: null,
+				confusion: null,
+				passage: { id: passage.id, index: passage.index, rank: passage.rank, each: passage.each }
+			},
+			observations: []
+		});
+	}
+
+	it('neither passes nor fails the passage, and forces no repetition', () => {
+		const s = source([LINK_PASSAGES, JAM_PASSAGES]);
+		const clock = { now: NOW };
+		// Every round of the link's passage recorded descriptive.
+		for (;;) {
+			const planned = s.next(at(clock.now))!;
+			clock.now += 1000;
+			s.record(descriptiveOf(planned, clock.now), clock.now);
+			if (planned.passage!.rank === planned.passage!.length - 1) break;
+		}
+		// No repetition forced by `again: 'until-passed'`: the source moves on.
+		expect(s.next(at(clock.now))!.exerciseId).toBe(JAM_PASSAGES.id);
+	});
+
+	it('counts a descriptive round neither in the share nor against it', () => {
+		// The link's passage has 8 rounds: one pass short of 0.8 over all 8 (6/8), one descriptive
+		// round left out and one miss: the share is 6/7 over the graded rounds, which reaches 0.8.
+		const lenient: ExerciseDefinition = {
+			...LINK_PASSAGES,
+			passages: { ...LINK_PASSAGES.passages!, passes: 0.8 }
+		};
+		const s = source([lenient, JAM_PASSAGES]);
+		const clock = { now: NOW };
+		for (;;) {
+			const planned = s.next(at(clock.now))!;
+			clock.now += 1000;
+			const rank = planned.passage!.rank;
+			if (rank === 1) s.record(descriptiveOf(planned, clock.now), clock.now);
+			else s.record(attemptOf(planned, clock.now, rank !== 2), clock.now);
+			if (rank === planned.passage!.length - 1) break;
+		}
+		// 6 passes out of 7 graded rounds reaches 0.8: the passage passed, no repetition.
+		expect(s.next(at(clock.now))!.exerciseId).toBe(JAM_PASSAGES.id);
+	});
+});
+
+describe('a whole passage served as one round', () => {
+	const GRID = 'passage-whole-test';
+	registerGrid(
+		{
+			id: GRID,
+			title: 'Whole',
+			beatsPerBar: 4,
+			bars: 1,
+			chords: [
+				{ bar: 1, beat: 1, symbol: 'Dm7' },
+				{ bar: 1, beat: 2, symbol: 'G7' }
+			]
+		},
+		'test'
+	);
+
+	/** A phrase exercise: one range per member, the whole passage played as one round. */
+	const definition: ExerciseDefinition = {
+		id: 'whole-test',
+		practices: 'grid-reading',
+		params: { windows: { perfectMs: 30 } },
+		tempo: 100,
+		round: {
+			prompt: { lead: 1 },
+			expectations: [
+				{
+					at: { beats: 0 },
+					until: { beats: { item: 'change-beats' } },
+					sensor: 'note',
+					content: { family: 'pitch-classes', of: 'change-triad' },
+					window: { ms: { param: 'windows.perfectMs' } }
+				}
+			],
+			length: { beats: { item: 'change-beats' } },
+			policy: {
+				unit: 'response',
+				verdict: 'phrase',
+				correction: false,
+				pairing: { mode: 'phrase', divisions: [1, 2, 3, 4] }
+			}
+		},
+		passages: { of: { grid: [GRID] }, members: { family: 'grid-changes' }, scope: 'grid' }
+	};
+
+	it('serves the whole passage in one call, then moves to the next exercise', () => {
+		const s = source([definition, JAM_PASSAGES]);
+		const first = s.next(at(NOW))!;
+		expect(first.exerciseId).toBe('whole-test');
+		expect(first.passage).toMatchObject({ rank: 0, length: 2, index: `grid=${GRID}` });
+		expect(first.passage!.items).toHaveLength(2);
+		expect(first.countIn).toBe(true);
+		expect(first.scope).toBe(GRID);
+		// One call delivered the whole passage: the next opens the next exercise's passage.
+		s.record(attemptOf(first, NOW + 1, true), NOW + 1);
+		const second = s.next(at(NOW + 2))!;
+		expect(second.passage!.id).not.toBe(first.passage!.id);
+		expect(second.exerciseId).toBe(JAM_PASSAGES.id);
+	});
+
+	it('serves no passage past its budget', () => {
+		const s = source([definition], ALL_OPEN, [], 0);
+		expect(s.next(at(NOW, 0))).toBeNull();
+	});
+
+	it('keeps a historical grid serving one round per member', () => {
+		const s = source([LINK_PASSAGES]);
+		const first = s.next(at(NOW))!;
+		const second = s.next(at(NOW + 1))!;
+		expect(first.passage!.rank).toBe(0);
+		expect(second.passage!.rank).toBe(1);
+		expect(second.passage!.id).toBe(first.passage!.id);
+		expect(second.passage!.items).toBe(first.passage!.items);
 	});
 });

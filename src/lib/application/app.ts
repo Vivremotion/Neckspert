@@ -48,6 +48,11 @@ export interface LibraryEntry {
 	routines: { fr: string; en: string }[];
 	/** It has something to play now, alone. */
 	playable: boolean;
+	/**
+	 * The levels the player may choose from when starting it alone, for an exercise whose
+	 * progression is manual; null when its levels move on their own or it writes none.
+	 */
+	selectableLevels: number | null;
 }
 
 /** Everything the screens need. Implemented by the application layer, wired by the composition root. */
@@ -93,8 +98,13 @@ export interface AppServices {
 	 * Any exercise of the registry, alone (D7), not yet started: a memory exercise freely among
 	 * its items, a passages exercise on its passages, another cycle after cycle as an exercise
 	 * session plays it. Rejects an exercise no file defines, or one nothing can serve.
+	 * `options.level` chooses the level of a manual exercise (counted from 1, the first by
+	 * default); refused on any other exercise, and before anything starts.
 	 */
-	startExercise(exerciseId: ExerciseId): Promise<PlaySessionController>;
+	startExercise(
+		exerciseId: ExerciseId,
+		options?: { level?: number }
+	): Promise<PlaySessionController>;
 }
 
 const APP_SERVICES = Symbol('app-services');

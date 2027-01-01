@@ -14,6 +14,7 @@ import {
 	METER_4_4,
 	beatPositions,
 	clickAccompaniment,
+	phraseReportOf,
 	renderSounds,
 	type Accompaniment,
 	type LiveReading,
@@ -381,7 +382,11 @@ export class SessionController implements PlaySessionController {
 		this.transport = new Transport({ clock: deps.clock, sounds: deps.sounds });
 		this.takes = new SeriesTakes({ takes: deps.takes, sounds: deps.sounds });
 		this.items = new SeriesItems(deps, deps.exercise);
-		this.levels = new ExerciseLevels({ levels: deps.levels, exercise: deps.exercise });
+		this.levels = new ExerciseLevels({
+			levels: deps.levels,
+			exercise: deps.exercise,
+			chosen: deps.chosenLevels
+		});
 		this.sensors = new SeriesSensors({
 			clock: deps.clock,
 			sensors: deps.sensors,
@@ -1339,17 +1344,24 @@ export class SessionController implements PlaySessionController {
 		// It sounds as the run did, its muted bars heard: the pulse found again, not the silence
 		// practised; its last bar counted only where the run's level counts one.
 		const setup = this.runSetupOf(played);
-		const { to } = this.transport.breath(from, breathMinMs ?? 0, {
+		// A continuous passage can be scheduled before the previous round settles.
+		// Keep the requested silent bars before the breath and its counted bar.
+		const breathFrom = from + (taken.restBars ?? 0);
+		const { to } = this.transport.breath(breathFrom, breathMinMs ?? 0, {
 			accompaniment: setup.listenIn ?? this.seriesClick,
 			countIn: setup.countIn
 		});
-		this.breath = { from, to };
+		this.breath = { from: breathFrom, to };
 		this.accompaniedUntil = to;
 		this.pending = this.leveled(taken);
 		this.wakeAt(Fraction.of(from), (time) => {
 			this.endRun(time, 'done');
-			this.log?.open('breath', time);
+			this.log?.open(breathFrom > from ? 'rest' : 'breath', time);
 		});
+		if (breathFrom > from)
+			this.wakeAt(Fraction.of(breathFrom), (time) => {
+				this.log?.open('breath', time);
+			});
 		const after = round?.given.settleAfter ?? Fraction.ZERO;
 		this.wakeAt(end.add(after), (now) => {
 			if (round) this.settleLingering(round, now);
@@ -1754,7 +1766,13 @@ export class SessionController implements PlaySessionController {
 		}
 		if (this.round === round && !round.closed) this.view.status = 'verdict';
 		if (this.round === round) {
-			this.showStage(item, { value, success: outcome.success }, round);
+			// A descriptive round shows no response verdict: its reading is told by its report
+			// (the detailed restitution is a later lot), never read as a response value.
+			this.showStage(
+				item,
+				phraseReportOf(outcome.verdict) ? null : { value, success: outcome.success },
+				round
+			);
 		} else if (followsBeats(definition)) {
 			// The run's marks are on show while the next round plays.
 			this.showNow();
@@ -1819,7 +1837,7 @@ export class SessionController implements PlaySessionController {
 	 */
 	private showStage(
 		item: PlannedItem,
-		settled: { value: ResponseValue; success: boolean } | null,
+		settled: { value: ResponseValue; success: boolean | null } | null,
 		round: Omit<StagePlace, 'history'> & { plan?: RoundPlan }
 	): void {
 		const spelled = this.spelling.get(item) ?? 0;

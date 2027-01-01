@@ -5,24 +5,21 @@ import { Fraction } from '../time/fraction';
 import { ROUND_MODES } from '../time/modes';
 import type { PlacementStrategy } from '../time/judge/optionalPlacement';
 import { phrasePairing } from '../time/modes/phrase';
+import { phraseCounts, phraseReportOf, phraseVerdict } from '../time/modes/phraseVerdict';
 import type { PairingResult, RoundModes, VerdictMode } from '../time/modes/types';
 import type { RoundPlan } from '../time/plan';
 import { PlanRound, type RoundOutcome } from '../time/round';
 import { F, mapAt } from '../time/modes/testing/plans';
+import { identifyPlan } from '$lib/testing/plans';
 import { contentJudges } from './index';
 import type { MemberContent } from './member';
 
 /**
- * The local composition of lot 1: the pitch-classes family, registered for the duration of the
- * call only. Nothing is wired into the public registry.
+ * The pitch-classes family is registered publicly since lot 3: this only runs the test, kept
+ * so the lot-2 call sites read unchanged.
  */
 function withPitchClasses(run: () => void): void {
-	Object.assign(FAMILIES, { [pitchClasses.id]: pitchClasses });
-	try {
-		run();
-	} finally {
-		Reflect.deleteProperty(FAMILIES as Record<string, Family>, pitchClasses.id);
-	}
+	run();
 }
 
 const member = (pitches: string[]): MemberContent => ({
@@ -105,10 +102,17 @@ function phraseModes(
 function playPhrase(options: {
 	windowMs: number;
 	divisions?: number[];
-	attacks: { time: number; midi: number; final?: boolean }[];
+	attacks: {
+		time: number;
+		midi?: number;
+		final?: boolean;
+		/** False: an unreadable reading; its instant reliable only with `hasOnset`. */
+		readable?: boolean;
+		hasOnset?: boolean;
+	}[];
 	strategy?: PlacementStrategy;
 	closeAt?: number;
-}): { result: PairingResult | null; outcome: RoundOutcome | null } {
+}): { result: PairingResult | null; outcome: RoundOutcome | null; fates: string[] } {
 	const captured: { result: PairingResult | null } = { result: null };
 	const round = new PlanRound({
 		plan: phrasePlan(options.windowMs, options.divisions),
@@ -118,32 +122,37 @@ function playPhrase(options: {
 		thresholds: null,
 		modes: phraseModes(options.strategy ?? 'exclusive', captured)
 	});
+	const fates: string[] = [];
 	for (const attack of options.attacks) {
-		round.observe({
+		const observed = round.observe({
 			time: attack.time,
 			sensor: 'note',
-			readable: true,
-			payload: { midi: attack.midi },
+			readable: attack.readable ?? true,
+			hasOnset: attack.hasOnset,
+			payload: attack.readable === false ? { reason: 'no-pitch' } : { midi: attack.midi },
 			final: attack.final ?? true
 		});
+		fates.push(observed.fate);
 	}
 	const outcome = round.close(options.closeAt ?? round.listenUntilTime);
-	return { result: captured.result, outcome };
+	return { result: captured.result, outcome, fates };
 }
 
 describe('a phrase round through PlanRound', () => {
-	it('does not know the phrase mode in the public registry', () => {
-		expect(Object.hasOwn(ROUND_MODES.pairings, 'phrase')).toBe(false);
+	it('knows the phrase pairing and verdict in the public registry since lot 3', () => {
+		expect(Object.hasOwn(ROUND_MODES.pairings, 'phrase')).toBe(true);
+		expect(Object.hasOwn(ROUND_MODES.verdicts, 'phrase')).toBe(true);
+		const plan = phrasePlan(30, [1, 2, 3, 4]);
 		expect(
 			() =>
 				new PlanRound({
-					plan: phrasePlan(30, [1, 2, 3, 4]),
+					plan: { ...plan, policy: { ...plan.policy, verdict: 'phrase' } },
 					clock: { map: mapAt(100), start: Fraction.ZERO },
 					judges: contentJudges,
 					latency: { ms: 0, provenance: 'system' },
 					thresholds: null
 				})
-		).toThrow('unknown pairing mode: phrase');
+		).not.toThrow();
 	});
 
 	it('decides time before content', () => {
@@ -256,6 +265,88 @@ describe('a phrase round through PlanRound', () => {
 				]
 			});
 			expect(notRevised.result!.pairs[0].judged?.correct).toBe(true);
+		});
+	});
+});
+
+describe('a phrase round, unreadable readings', () => {
+	it('keeps the reliable instant of an unreadable reading and judges no height on it', () => {
+		withPitchClasses(() => {
+			// 0.695 s raw and 25 ms of latency give 0.670 s corrected, 30 ms before the change.
+			const { result, fates } = playPhrase({
+				windowMs: 30,
+				divisions: [1, 2, 3, 4],
+				attacks: [{ time: 0.67, readable: false, hasOnset: true }]
+			});
+			expect(fates).toEqual(['answer']);
+			expect(result!.attacks).toEqual([0.67]);
+			const pair = result!.pairs[0];
+			// Placed on the G7 range by its instant alone, its height unknown.
+			expect(pair.expectation).toBe(1);
+			expect(pair.offsetMs).toBeCloseTo(-30);
+			expect(pair.judged).toBeNull();
+		});
+	});
+
+	it('refuses an unreadable event without a reliable attack instant', () => {
+		withPitchClasses(() => {
+			const { result, fates } = playPhrase({
+				windowMs: 30,
+				divisions: [1, 2, 3, 4],
+				attacks: [{ time: 0.67, readable: false }]
+			});
+			expect(fates).toEqual(['unreadable']);
+			expect(result!.attacks).toEqual([]);
+		});
+	});
+
+	it('leaves the public modes refusing an unreadable reading, onset reliable or not', () => {
+		// The first-answer mode keeps no unreadable onset: even a reliable instant is refused.
+		// Identify plays in free time: its clock is the prompt's instant.
+		const round = new PlanRound({
+			plan: identifyPlan({ string: 6, fret: 3 }),
+			clock: { promptS: 0 },
+			judges: contentJudges,
+			latency: { ms: 0, provenance: 'system' },
+			thresholds: null
+		});
+		const observed = round.observe({
+			time: 0.67,
+			sensor: 'tap',
+			readable: false,
+			hasOnset: true,
+			payload: { reason: 'no-pitch' }
+		});
+		expect(observed.fate).toBe('unreadable');
+	});
+});
+
+describe('a phrase round judged by the real phrase verdict', () => {
+	it('decides nothing globally where the capture verdict passed, and reports the attacks', () => {
+		withPitchClasses(() => {
+			const round = new PlanRound({
+				plan: {
+					...phrasePlan(30, [1, 2, 3, 4]),
+					policy: { ...phrasePlan(30, [1, 2, 3, 4]).policy, verdict: 'phrase' }
+				},
+				clock: { map: mapAt(100), start: Fraction.ZERO },
+				judges: contentJudges,
+				latency: { ms: 0, provenance: 'system' },
+				thresholds: null,
+				modes: {
+					pairings: { ...ROUND_MODES.pairings, phrase: phrasePairing('nearest') },
+					verdicts: { ...ROUND_MODES.verdicts, phrase: phraseVerdict() }
+				}
+			});
+			// Two attacks admitted to their ranges: the capture verdict would have passed.
+			round.observe({ time: 0.1, sensor: 'note', readable: true, payload: { midi: F_NOTE } });
+			round.observe({ time: 0.73, sensor: 'note', readable: true, payload: { midi: B } });
+			const outcome = round.close(round.listenUntilTime);
+			expect(outcome?.success).toBeNull();
+			expect(outcome?.correct).toBeNull();
+			const report = phraseReportOf(outcome?.verdict ?? null);
+			expect(report?.attacks).toHaveLength(2);
+			expect(phraseCounts(report!)).toEqual({ attacks: 2, readable: 2, admitted: 2, placed: 2 });
 		});
 	});
 });

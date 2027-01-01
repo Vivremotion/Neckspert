@@ -7,7 +7,7 @@ import {
 } from '$lib/application/presentation/validate';
 import type { DefinitionChecks } from '$lib/domain/definitions';
 import type { ExerciseDefinition } from '$lib/domain/exercise/types';
-import { validateExercise } from '$lib/domain/exercise';
+import { progressionOf, validateExercise } from '$lib/domain/exercise';
 import { hasCards, hasSkill, skillById } from '$lib/domain/skill/registry';
 import { setOfSkill } from '$lib/domain/sets';
 import type { ItemSet } from '$lib/domain/sets/types';
@@ -176,6 +176,10 @@ export function definitionChecks(
 				const set = skillById(exercise.practices).items;
 				return `practices a skill whose item set "${set}" has no presenter`;
 			}
+			// A manual level is chosen for the session: a skill with cards moves item by item.
+			if (progressionOf(exercise) === 'manual' && hasCards(exercise.practices)) {
+				return 'progression is manual on a skill with cards';
+			}
 			const problem =
 				validateExercise(exercise, { sensors: SESSION_SENSORS, budget }) ??
 				presentationProblem(exercise) ??
@@ -185,6 +189,17 @@ export function definitionChecks(
 				// The validators name the exercise; a refusal carries its id apart.
 				const prefix = `${exercise.id}: `;
 				return problem.startsWith(prefix) ? problem.slice(prefix.length) : problem;
+			}
+			// Only the note sensor supplies the MIDI payload required for pitch membership.
+			for (const [i, expectation] of (exercise.round?.expectations ?? []).entries()) {
+				if (
+					'content' in expectation &&
+					isSelectionTemplate(expectation.content) &&
+					expectation.content.family === 'pitch-classes' &&
+					expectation.sensor !== 'note'
+				) {
+					return `round.expectations[${i}].sensor must be note for pitch-classes`;
+				}
 			}
 			const opens = passagesOpensProblem(exercise);
 			if (opens !== null) return opens;

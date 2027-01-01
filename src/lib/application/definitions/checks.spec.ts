@@ -23,6 +23,34 @@ import { exerciseById } from '$lib/domain/exercise/registry';
 const check = (exercise: ExerciseDefinition) => definitionChecks().exercise(exercise);
 
 describe('definitionChecks', () => {
+	it('rejects a descriptive policy for a card skill even without levels', () => {
+		expect(
+			check({
+				...LOCATE_NECK,
+				levels: undefined,
+				round: {
+					prompt: { lead: 1 },
+					length: { beats: 4 },
+					expectations: [
+						{
+							at: { beats: 0 },
+							until: { beats: 4 },
+							sensor: 'note',
+							content: { family: 'note-places' },
+							window: { ms: 30 }
+						}
+					],
+					policy: {
+						unit: 'response',
+						correction: false,
+						verdict: 'phrase',
+						pairing: { mode: 'phrase' }
+					}
+				}
+			})
+		).toMatch(/descriptive.*cards/);
+	});
+
 	it('accepts every exercise of the catalog', () => {
 		expect(allExercises().map((e) => [e.id, check(e)])).toEqual(
 			allExercises().map((e) => [e.id, null])
@@ -37,6 +65,14 @@ describe('definitionChecks', () => {
 
 	it('accepts a practices that names a registered skill', () => {
 		expect(check({ ...LOCATE_NECK, practices: 'locate-note-string' })).toBeNull();
+	});
+
+	it('refuses a manual progression on a skill with cards', () => {
+		expect(check({ ...LOCATE_NECK, progression: 'manual', levels: [{ params: {} }] })).toBe(
+			'progression is manual on a skill with cards'
+		);
+		// A manual exercise on a skill without cards passes.
+		expect(check({ ...RHYTHM_TWO_FOUR, progression: 'manual' })).toBeNull();
 	});
 
 	it('refuses an exercise whose skill is missing', () => {

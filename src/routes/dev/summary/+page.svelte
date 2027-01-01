@@ -43,6 +43,7 @@
 			{
 				exerciseId: figureExercise?.id ?? '',
 				rounds: 14,
+				graded: 14,
 				passed: 11,
 				level: { shown: 3, of: 6 },
 				tempo: { first: 80, last: 80 },

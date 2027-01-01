@@ -15,6 +15,7 @@ function entry(exerciseId: string, over: Partial<LibraryEntry> = {}): LibraryEnt
 		title: { fr: `Titre ${exerciseId}`, en: `Title ${exerciseId}` },
 		routines: [],
 		playable: true,
+		selectableLevels: null,
 		...over
 	};
 }

@@ -45,7 +45,7 @@ function viewOf(kind: string): ContentView | null {
 /** What a settled round tells: each answer by its content, and each expectation it missed. */
 export function stageVerdict(
 	plan: RoundPlan,
-	settled: { value: ResponseValue; success: boolean },
+	settled: { value: ResponseValue; success: boolean | null },
 	locale: Locale,
 	random: () => number
 ): StageVerdict {
@@ -59,9 +59,11 @@ export function stageVerdict(
 		return label == null ? [] : [label];
 	});
 	// A missed expectation: not right, or right only after a wrong first answer (`corrected`).
-	const missed = success
-		? []
-		: results.filter((result) => result.correct !== true || result.confusion != null);
+	// A descriptive round (success null) shows no graded miss.
+	const missed =
+		success === false
+			? results.filter((result) => result.correct !== true || result.confusion != null)
+			: [];
 	return {
 		verdict: value.verdict,
 		offsetMs: value.timingOffsetMs,
@@ -91,7 +93,7 @@ export function promptStage(input: {
 	definition: ExerciseDefinition;
 	item: PlannedItem;
 	plan: RoundPlan;
-	settled: { value: ResponseValue; success: boolean } | null;
+	settled: { value: ResponseValue; success: boolean | null } | null;
 	place: StagePlace;
 	beatsPerBar: number;
 	chordDiagram: ChordDiagramStyle;

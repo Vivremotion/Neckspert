@@ -11,7 +11,8 @@ export type ResponseAttemptFields<D = unknown> = Omit<
 	'verdict' | 'success' | 'aids' | 'measures' | 'plan'
 > & {
 	verdict: ResponseVerdict | VerdictEnvelope;
-	success?: boolean;
+	/** Null writes a descriptive attempt, which no global decision reads. */
+	success?: boolean | null;
 	aids?: Attempt['aids'];
 	measures?: Attempt['measures'];
 	plan?: unknown | null;
@@ -52,7 +53,9 @@ export function responseAttempt<D>(fields: ResponseAttemptFields<D>): Attempt<D>
 	const decided =
 		typeof verdict === 'string'
 			? fields.correct === true && verdict !== 'offbeat'
-			: (success ?? false);
+			: success === undefined
+				? false
+				: success;
 	return {
 		...rest,
 		verdict: envelope,

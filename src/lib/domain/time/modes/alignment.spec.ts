@@ -71,10 +71,17 @@ const note = (time: number, midi: number, final = true): Attack => ({
 	time,
 	sensor: 'attack',
 	final,
+	readable: true,
 	payload: { midi }
 });
 
-const attack = (time: number): Attack => ({ time, sensor: 'attack', final: true, payload: null });
+const attack = (time: number): Attack => ({
+	time,
+	sensor: 'attack',
+	final: true,
+	readable: true,
+	payload: null
+});
 
 describe('alignmentPairing', () => {
 	it('is the alignment mode and needs a tempo map', () => {
@@ -237,6 +244,7 @@ describe('alignmentPairing', () => {
 			expectation: expected.pairs[0].expectation,
 			time: heard[expected.pairs[0].attack],
 			judged: null,
+			readable: true,
 			late: false,
 			pending: false,
 			correction: null,

@@ -8,6 +8,7 @@ import {
 	type CycleThresholds,
 	type LiveReading,
 	type RoundEvent,
+	type RoundModes,
 	type RoundOutcome,
 	type RoundPlan,
 	type TempoMap
@@ -102,6 +103,8 @@ export class RoundRunner {
 		/** The presenter's lines for an observation's payload, written to the detection log. */
 		/** Its sensor tells which payload it is: a presenter describes its own sensors' only. */
 		debug?: { lines(payload: unknown, sensor: SensorKind): string[] };
+		/** Modes injected for a test, beside the public registry's. */
+		modes?: RoundModes;
 		onEvent: (event: RunnerEvent) => void;
 		/** Asked: told what the round can already tell, each time it can tell more. */
 		onLive?: (reading: LiveReading) => void;
@@ -123,7 +126,8 @@ export class RoundRunner {
 			chained: input.chained,
 			judges: contentJudges,
 			latency: first ? input.latencyOf(first.sensor) : null,
-			thresholds: input.thresholds ?? null
+			thresholds: input.thresholds ?? null,
+			modes: input.modes
 		});
 		this.handoverTime = this.#round.handoverTime;
 		this.span = new ObservationSpan(this.#round.promptTime, input.item);
@@ -149,7 +153,8 @@ export class RoundRunner {
 
 	/** Files an observation in the span with its fate and the judge's word, as it arrives. */
 	observe(sensor: SensorKind, observation: Observation): void {
-		if (!observation.readable) {
+		// An unreadable reading without a reliable instant is filed and never offered.
+		if (!observation.readable && observation.hasOnset !== true) {
 			this.span.add(sensor, observation, 'unreadable', null);
 			this.#log(sensor, observation, 'unreadable', null);
 			return;
@@ -157,12 +162,21 @@ export class RoundRunner {
 		const observed = this.#round.observe({
 			time: observation.time,
 			sensor,
-			readable: true,
+			readable: observation.readable,
+			hasOnset: observation.hasOnset,
 			payload: observation.payload,
 			final: observation.final
 		});
+		if (observed.fate === 'unreadable') {
+			// The mode keeps no unreadable onset: filed as such, its instant noted in the log.
+			this.span.add(sensor, observation, 'unreadable', null);
+			this.#log(sensor, observation, 'unreadable', null);
+			return;
+		}
+		// No verdict is anticipated: an unreadable payload is never judged, and a mode that
+		// defers judgment is left to judge at the close.
 		const correct =
-			observed.fate === 'other-sensor'
+			observed.fate === 'other-sensor' || !observation.readable || this.#round.defersJudgment
 				? null
 				: (observed.judged?.correct ?? this.#judge(sensor, observation.payload));
 		// Kept before the event is told: an attempt written on it includes its answer.
@@ -179,16 +193,20 @@ export class RoundRunner {
 	 * when taken.
 	 */
 	offerLate(sensor: SensorKind, observation: Observation): boolean {
-		if (this.#settled || !observation.readable) return false;
+		if (this.#settled || (!observation.readable && observation.hasOnset !== true)) return false;
 		const observed = this.#round.observe({
 			time: observation.time,
 			sensor,
-			readable: true,
+			readable: observation.readable,
+			hasOnset: observation.hasOnset,
 			payload: observation.payload,
 			final: observation.final
 		});
 		if (observed.fate !== 'answer') return false;
-		const correct = observed.judged?.correct ?? this.#judge(sensor, observation.payload);
+		const correct =
+			!observation.readable || this.#round.defersJudgment
+				? null
+				: (observed.judged?.correct ?? this.#judge(sensor, observation.payload));
 		this.span.add(sensor, observation, observed.fate, correct);
 		this.#log(sensor, observation, observed.fate, correct);
 		this.#tell(observed.event);
@@ -232,11 +250,17 @@ export class RoundRunner {
 		correct: boolean | null
 	): void {
 		const reason = FATE_LOG[fate];
-		const lines = [
-			...(reason ? [`raison : ${reason}`] : [`juste : ${correct ? 'oui' : 'non'}`]),
-			`capteur : ${sensor}, t = ${observation.time.toFixed(3)} s`
-		];
-		if (fate !== 'other-sensor' && fate !== 'unreadable') {
+		// An unreadable reading tells its readability, never a verdict anticipated on it; an
+		// instant kept despite the unreadable reading is told as such.
+		const first = reason
+			? `raison : ${reason}`
+			: observation.readable
+				? `juste : ${correct ? 'oui' : 'non'}`
+				: fate === 'answer'
+					? 'instant fiable conservé, lecture illisible'
+					: 'lecture illisible';
+		const lines = [first, `capteur : ${sensor}, t = ${observation.time.toFixed(3)} s`];
+		if (fate !== 'other-sensor' && fate !== 'unreadable' && observation.readable) {
 			lines.push(...(this.#debug?.lines(observation.payload, sensor) ?? []));
 		}
 		logDetection(fate === 'answer' ? 'observation prise' : 'observation ignorée', lines);
