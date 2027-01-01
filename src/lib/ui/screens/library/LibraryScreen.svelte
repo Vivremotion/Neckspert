@@ -27,8 +27,9 @@
 
 	/**
 	 * The level picked for each exercise with a choice, counted from 1, the first by default.
-	 * Component state only: nothing is written to the preferences, and the pick travels in
-	 * the session address, so the browser's back and forward keep it.
+	 * Component state only: nothing is written to the preferences, and coming back to the
+	 * Library resets the pick. The session address carries the level, so the session starts at
+	 * the chosen one and the browser's back and forward to that address keep it.
 	 */
 	let picks = $state<Readonly<Record<string, number>>>({});
 

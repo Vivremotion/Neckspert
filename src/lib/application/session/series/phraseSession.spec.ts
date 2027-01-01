@@ -724,6 +724,7 @@ describe('the detail of a phrase passage in the summary (lot 4, section 3)', () 
 			expect(passages[0].attacks[0]).toMatchObject({
 				change: 0,
 				symbol: 'Dm7',
+				readable: true,
 				midi: F_MIDI,
 				admitted: true,
 				placement: 'inside'
@@ -732,11 +733,17 @@ describe('the detail of a phrase passage in the summary (lot 4, section 3)', () 
 			expect(passages[0].attacks[1]).toEqual({
 				change: 1,
 				symbol: 'G7',
+				readable: true,
 				midi: F_MIDI,
 				admitted: false,
 				placement: 'outside',
 				offsetMs: null
 			});
+			// The conserved plan knows both ranges; each has its attack here.
+			expect(passages[0].ranges).toEqual([
+				{ change: 0, symbol: 'Dm7' },
+				{ change: 1, symbol: 'G7' }
+			]);
 		};
 		expected(await read(session.services));
 
@@ -744,6 +751,22 @@ describe('the detail of a phrase passage in the summary (lot 4, section 3)', () 
 		const reopened = harness(session.repos);
 		await reopened.services.definitions.ready();
 		expected(await read(reopened.services));
+	});
+
+	it('tells the silent Dm7 range when only G7 was played', async () => {
+		const session = await startPhraseSession(1);
+		// One Si on the change: the Dm7 range stays silent, the plan knows both ranges.
+		await emitAt(session, session.changeS, B_MIDI);
+		await settle(session);
+		const summary = await session.services.sessionSummary(session.controller.sessionId);
+		const detail = summary.exercises.find((e) => e.exerciseId === PHRASE_EXERCISE_ID)
+			?.phrasePassages?.[0];
+		expect(detail?.ranges).toEqual([
+			{ change: 0, symbol: 'Dm7' },
+			{ change: 1, symbol: 'G7' }
+		]);
+		expect(detail?.attacks.map((attack) => attack.change)).toEqual([1]);
+		expect(detail?.attacks[0]).toMatchObject({ symbol: 'G7', admitted: true, placement: 'inside' });
 	});
 });
 

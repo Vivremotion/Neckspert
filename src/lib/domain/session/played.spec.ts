@@ -543,7 +543,13 @@ describe('summarizePlayed, the detail of a phrase passage', () => {
 	function gridPhrase(
 		id: number,
 		attacks: object[],
-		over: { items?: unknown; passageId?: string; exerciseId?: string; data?: unknown } = {}
+		over: {
+			items?: unknown;
+			passageId?: string;
+			exerciseId?: string;
+			data?: unknown;
+			plan?: unknown;
+		} = {}
 	): Attempt {
 		const items =
 			over.items === undefined
@@ -573,6 +579,7 @@ describe('summarizePlayed, the detail of a phrase passage', () => {
 							passage: { id: over.passageId ?? 's:0', index: INDEX.key, rank: 0, each: {}, items }
 						}
 					: over.data,
+			plan: over.plan === undefined ? null : over.plan,
 			observations: []
 		});
 	}
@@ -593,6 +600,23 @@ describe('summarizePlayed, the detail of a phrase passage', () => {
 		offsetMs
 	});
 
+	/** The plan record a phrase round keeps: one range per change, as fractions text. */
+	const planOf = (ranges: number) => ({
+		expectations: Array.from({ length: ranges }, (_, i) => ({
+			at: `${i}/4`,
+			span: { until: `${i + 1}/4` },
+			role: 'target',
+			sensor: 'note',
+			content: null,
+			window: { ms: 30 },
+			bar: 0
+		})),
+		length: `${ranges}/4`,
+		policy: { unit: 'response', verdict: 'phrase', pairing: { mode: 'phrase' } },
+		mutedBars: [],
+		startAudioS: 1
+	});
+
 	it('tells each attack with its change, the pitch read, its membership and its placement', () => {
 		const lines = summarizePlayed({
 			executions: [],
@@ -608,10 +632,19 @@ describe('summarizePlayed, the detail of a phrase passage', () => {
 			{
 				passage: 's:0',
 				attacks: [
-					{ change: 0, symbol: 'Dm7', midi: 65, admitted: true, placement: 'inside', offsetMs: 0 },
+					{
+						change: 0,
+						symbol: 'Dm7',
+						readable: true,
+						midi: 65,
+						admitted: true,
+						placement: 'inside',
+						offsetMs: 0
+					},
 					{
 						change: 4,
 						symbol: 'Cmaj7',
+						readable: true,
 						midi: 71,
 						admitted: false,
 						placement: 'inside',
@@ -620,6 +653,7 @@ describe('summarizePlayed, the detail of a phrase passage', () => {
 					{
 						change: 4,
 						symbol: 'Cmaj7',
+						readable: true,
 						midi: 71,
 						admitted: true,
 						placement: 'outside',
@@ -628,9 +662,10 @@ describe('summarizePlayed, the detail of a phrase passage', () => {
 				]
 			}
 		]);
+		expect(lines[0].phrasePassages?.[0].ranges).toBeUndefined();
 	});
 
-	it('distinguishes an unreadable reading and a placement not evaluated', () => {
+	it('distinguishes an unreadable reading, a readable one without judgment, and a placement not evaluated', () => {
 		const lines = summarizePlayed({
 			executions: [],
 			attempts: [
@@ -643,14 +678,83 @@ describe('summarizePlayed, the detail of a phrase passage', () => {
 						placement: 'inside',
 						offsetMs: -30
 					},
+					// Readable, but the range judges no content: the pitch was heard, nothing judged.
+					{
+						expectation: 1,
+						time: (clock += 0.1),
+						readable: true,
+						judged: null,
+						placement: null,
+						offsetMs: null
+					},
 					heard(1, 67, true, null, null)
 				])
 			]
 		});
 		expect(lines[0].phrasePassages?.[0].attacks).toEqual([
-			{ change: 1, symbol: 'G7', midi: null, admitted: null, placement: 'inside', offsetMs: -30 },
-			{ change: 1, symbol: 'G7', midi: 67, admitted: true, placement: null, offsetMs: null }
+			{
+				change: 1,
+				symbol: 'G7',
+				readable: false,
+				midi: null,
+				admitted: null,
+				placement: 'inside',
+				offsetMs: -30
+			},
+			{
+				change: 1,
+				symbol: 'G7',
+				readable: true,
+				midi: null,
+				admitted: null,
+				placement: null,
+				offsetMs: null
+			},
+			{
+				change: 1,
+				symbol: 'G7',
+				readable: true,
+				midi: 67,
+				admitted: true,
+				placement: null,
+				offsetMs: null
+			}
 		]);
+	});
+
+	it('tells the ranges the conserved plan knows, so a silent range between two others shows', () => {
+		const lines = summarizePlayed({
+			executions: [],
+			attempts: [
+				gridPhrase(1, [heard(0, 65, true, 'inside', 0), heard(2, 71, false, 'outside', null)], {
+					plan: planOf(3)
+				})
+			]
+		});
+		const detail = lines[0].phrasePassages?.[0];
+		expect(detail?.ranges).toEqual([
+			{ change: 0, symbol: 'Dm7' },
+			{ change: 1, symbol: 'G7' },
+			{ change: 2, symbol: 'Dm7' }
+		]);
+		// The middle range has no attack: the screen tells it silent, between the two others.
+		expect(detail?.attacks.map((attack) => attack.change)).toEqual([0, 2]);
+	});
+
+	it('invents no range when the plan is absent or unreadable', () => {
+		for (const plan of [
+			null,
+			{},
+			{ expectations: 'no' },
+			{ expectations: [{ at: null, span: 'point' }] }
+		]) {
+			const lines = summarizePlayed({
+				executions: [],
+				attempts: [gridPhrase(1, [heard(0, 65, true, 'inside', 0)], { plan })]
+			});
+			expect(lines[0].phrasePassages?.[0].ranges).toBeUndefined();
+			expect(lines[0].phrasePassages?.[0].attacks).toHaveLength(1);
+		}
 	});
 
 	it('invents nothing when the grid or the passage data is gone', () => {
@@ -676,7 +780,15 @@ describe('summarizePlayed, the detail of a phrase passage', () => {
 			{
 				passage: 's:0',
 				attacks: [
-					{ change: 0, symbol: null, midi: 65, admitted: true, placement: 'inside', offsetMs: 0 }
+					{
+						change: 0,
+						symbol: null,
+						readable: true,
+						midi: 65,
+						admitted: true,
+						placement: 'inside',
+						offsetMs: 0
+					}
 				]
 			}
 		]);
@@ -685,7 +797,15 @@ describe('summarizePlayed, the detail of a phrase passage', () => {
 			{
 				passage: '',
 				attacks: [
-					{ change: 0, symbol: null, midi: 65, admitted: true, placement: 'inside', offsetMs: 0 }
+					{
+						change: 0,
+						symbol: null,
+						readable: true,
+						midi: 65,
+						admitted: true,
+						placement: 'inside',
+						offsetMs: 0
+					}
 				]
 			}
 		]);
@@ -693,6 +813,7 @@ describe('summarizePlayed, the detail of a phrase passage', () => {
 		expect(gone.phrasePassages?.[0].attacks[0]).toEqual({
 			change: 2,
 			symbol: 'Dm7',
+			readable: true,
 			midi: 71,
 			admitted: false,
 			placement: 'outside',

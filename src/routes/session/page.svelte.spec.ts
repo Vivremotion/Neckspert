@@ -2,10 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/svelte';
 import { createFakeAppServices } from '$lib/ui/screens/calibration/fakeServices';
 import type { PlaySessionController } from '$lib/application/session/contract';
+import { LevelChoiceError } from '$lib/application/services/levelChoice';
+import { i18n } from '$lib/i18n/index.svelte';
 import { stageModel } from '$lib/ui/play/views/testing/promptStage';
 import SessionHarness from './SessionHarness.svelte';
 
 const nav = vi.hoisted(() => ({ search: '', goto: vi.fn(async () => {}) }));
+
+afterEach(() => {
+	i18n.locale = 'fr';
+});
 
 vi.mock('$app/navigation', () => ({ goto: nav.goto }));
 vi.mock('$app/state', () => ({
@@ -76,16 +82,62 @@ describe('/session page, an exercise alone', () => {
 		}
 	);
 
-	it('tells the refusal of a level out of the exercise’s list, starting nothing', async () => {
-		nav.search = '?exercise=grid-reading&level=99';
+	it('tells an invalid level in the player’s language, starting nothing', async () => {
+		for (const [search, locale, text] of [
+			['?exercise=grid-reading&level=abc', 'fr', 'Niveau invalide dans l’adresse : « abc »'],
+			['?exercise=grid-reading&level=0x10', 'fr', 'Niveau invalide dans l’adresse : « 0x10 »'],
+			['?exercise=grid-reading&level=abc', 'en', 'Invalid level in the address: "abc"']
+		] as const) {
+			i18n.locale = locale;
+			nav.search = search;
+			const startExercise = vi.fn(async () => idleController());
+			const services = createFakeAppServices({ startExercise });
+			render(SessionHarness, { props: { services } });
+			await waitFor(() => expect(screen.getByText(text)).toBeTruthy());
+			expect(startExercise).not.toHaveBeenCalled();
+			cleanup();
+		}
+		i18n.locale = 'fr';
+	});
+
+	it('tells a level out of the exercise’s list in the player’s language, starting nothing', async () => {
+		for (const [locale, text] of [
+			['fr', 'Niveau 99 hors liste : les niveaux vont de 1 à 2'],
+			['en', 'Level 99 is out of list: levels run from 1 to 2']
+		] as const) {
+			i18n.locale = locale;
+			nav.search = '?exercise=grid-reading&level=99';
+			const startExercise = vi.fn(async () => {
+				throw new LevelChoiceError('out-of-list', 'grid-reading', 99, 2);
+			});
+			const services = createFakeAppServices({ startExercise });
+			render(SessionHarness, { props: { services } });
+			await waitFor(() => expect(screen.getByText(text)).toBeTruthy());
+			cleanup();
+		}
+		i18n.locale = 'fr';
+	});
+
+	it('tells an exercise without a level choice in the player’s language', async () => {
+		nav.search = '?exercise=rhythm-offbeats&level=2';
 		const startExercise = vi.fn(async () => {
-			throw new Error('Exercise grid-reading has levels 1..2, not 99');
+			throw new LevelChoiceError('no-choice', 'rhythm-offbeats', 2, 0);
 		});
 		const services = createFakeAppServices({ startExercise });
 		render(SessionHarness, { props: { services } });
 		await waitFor(() =>
-			expect(screen.getByText('Exercise grid-reading has levels 1..2, not 99')).toBeTruthy()
+			expect(screen.getByText('Cet exercice ne propose pas de niveau à choisir')).toBeTruthy()
 		);
+	});
+
+	it('keeps a technical error distinct, in its own words', async () => {
+		nav.search = '?exercise=grid-reading&level=2';
+		const startExercise = vi.fn(async () => {
+			throw new Error('Pas d’entrée audio');
+		});
+		const services = createFakeAppServices({ startExercise });
+		render(SessionHarness, { props: { services } });
+		await waitFor(() => expect(screen.getByText('Pas d’entrée audio')).toBeTruthy());
 	});
 
 	it('ignores a level named on a routine address', async () => {

@@ -456,13 +456,15 @@ export interface PlayedExercise {
 
 /** One attack of a phrase passage, as the summary tells it. */
 export interface PhraseAttackDetail {
-	/** The change the attack belongs to: its rank in the passage. */
+	/** The change the attack is judged in: its rank in the passage. */
 	change: number;
 	/** The change's symbol when its grid is still defined; null otherwise, never invented. */
 	symbol: string | null;
-	/** The pitch actually read, as MIDI; null when the reading was unreadable or names none. */
+	/** Whether the reading was readable; false keeps the instant only. */
+	readable: boolean;
+	/** The pitch actually read, as MIDI; null when unreadable or when no content was judged. */
 	midi: number | null;
-	/** The judge's word on the membership: admitted, foreign, or null when unknown. */
+	/** The judge's word on the membership: admitted, foreign, or null when nothing was judged. */
 	admitted: boolean | null;
 	/** 'inside' on a position within the window, 'outside' beyond it, null when not evaluated. */
 	placement: 'inside' | 'outside' | null;
@@ -475,6 +477,12 @@ export interface PhrasePassageDetail {
 	/** The passage as the attempt keeps it; empty when older data keeps none. */
 	passage: string;
 	attacks: PhraseAttackDetail[];
+	/**
+	 * The ranges the conserved plan knows, in order, each with its change's rank and symbol; a
+	 * range without attack judged in it is silent. Absent when the attempt keeps no readable
+	 * plan (older data, an interrupted passage keeps no attempt): no silence is invented then.
+	 */
+	ranges?: { change: number; symbol: string | null }[];
 }
 
 /** A missed change; `heard` and `expected` are the frets of a shape ("7-7-5"). */

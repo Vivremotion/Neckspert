@@ -44,6 +44,29 @@ function midiOf(answer: unknown): number | null {
 }
 
 /**
+ * The ranges a conserved plan record knows, as change ranks; null when the plan is absent or
+ * unreadable. A phrase round takes one range per member, so a range's rank is its expectation's.
+ * Anything but ranges (a point, free time) makes the record unreadable here: no silence invented.
+ */
+function planRangeCount(attempt: Attempt): number | null {
+	const plan = attempt.plan as { expectations?: unknown } | null;
+	if (typeof plan !== 'object' || plan === null || !Array.isArray(plan.expectations)) return null;
+	for (const expectation of plan.expectations) {
+		if (typeof expectation !== 'object' || expectation === null) return null;
+		const { at, span } = expectation as { at?: unknown; span?: unknown };
+		if (
+			typeof at !== 'string' ||
+			typeof span !== 'object' ||
+			span === null ||
+			typeof (span as { until?: unknown }).until !== 'string'
+		) {
+			return null;
+		}
+	}
+	return plan.expectations.length === 0 ? null : plan.expectations.length;
+}
+
+/**
  * Whether a passage passed: the share of its graded changes right and in time of at least
  * `passes`, its exercise's threshold; null when no change was graded (neither passed nor failed).
  */
@@ -128,16 +151,24 @@ export function summarizePlayed(input: {
 				placed: sum.placed + counts.placed
 			};
 			const data = attempt.data as { passage?: { id?: unknown } } | null;
+			const rangeCount = planRangeCount(attempt);
 			(phrasePassages ??= []).push({
 				passage: typeof data?.passage?.id === 'string' ? data.passage.id : '',
 				attacks: report.attacks.map((attack) => ({
 					change: attack.expectation,
 					symbol: changeSymbol(attempt, attack.expectation),
+					readable: attack.readable,
 					midi: attack.judged === null ? null : midiOf(attack.judged.answer),
 					admitted: attack.judged?.correct ?? null,
 					placement: attack.placement,
 					offsetMs: attack.offsetMs
-				}))
+				})),
+				...(rangeCount !== null && {
+					ranges: Array.from({ length: rangeCount }, (_, change) => ({
+						change,
+						symbol: changeSymbol(attempt, change)
+					}))
+				})
 			});
 		}
 		return [

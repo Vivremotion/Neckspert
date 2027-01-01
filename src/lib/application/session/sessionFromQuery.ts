@@ -20,17 +20,28 @@ export function sessionFromQuery(query: URLSearchParams): SessionOrigin | null {
 }
 
 /**
+ * A level written in the session address that is not a plain positive integer. The route tells
+ * it in the player's language; the message stays technical for logs.
+ */
+export class SessionLevelError extends Error {
+	constructor(readonly raw: string) {
+		super(`Invalid level in the session address: "${raw}"`);
+		this.name = 'SessionLevelError';
+	}
+}
+
+/**
  * The level an address asks for (`&level=<n>`, counted from 1): null when it names none.
- * Throws when one is written but is not a positive integer, so a mistyped address never
- * starts silently at another level; the out-of-list refusal is `startExercise`'s own.
+ * Throws a `SessionLevelError` when one is written but is not digits only — hex, scientific,
+ * decimal or signed forms are refused, never reinterpreted — so a mistyped address never starts
+ * silently at another level; the out-of-list refusal is `startExercise`'s own.
  * Read for an exercise played alone only: a routine address ignores it.
  */
 export function sessionLevelFromQuery(query: URLSearchParams): number | null {
 	const raw = query.get('level');
 	if (raw === null) return null;
+	if (!/^\d+$/.test(raw)) throw new SessionLevelError(raw);
 	const level = Number(raw);
-	if (!Number.isInteger(level) || level < 1) {
-		throw new Error(`Invalid level in the session address: "${raw}"`);
-	}
+	if (!Number.isSafeInteger(level) || level < 1) throw new SessionLevelError(raw);
 	return level;
 }

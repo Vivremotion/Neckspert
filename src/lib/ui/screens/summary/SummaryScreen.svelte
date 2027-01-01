@@ -3,7 +3,7 @@
 	import { GLOSSARY, termOfFailure, termOfMeasure } from '$lib/domain/glossary';
 	import { formatNote, pitchOfMidi, spellPitch } from '$lib/domain/music';
 	import type { MeasureId } from '$lib/domain/time';
-	import type { PhraseAttackDetail } from '$lib/domain/types';
+	import type { PhraseAttackDetail, PhrasePassageDetail } from '$lib/domain/types';
 	import Term from '$lib/ui/primitives/Term.svelte';
 	import { provideGlossaryScope } from '$lib/ui/primitives/glossaryScope';
 	import { allGrids } from '$lib/domain/grid';
@@ -108,21 +108,44 @@
 
 	/** One attack of a phrase passage, in plain words: change, pitch read, membership, placement. */
 	function attackText(attack: PhraseAttackDetail): string {
-		const parts: string[] = [];
-		if (attack.symbol !== null) parts.push(attack.symbol);
-		if (attack.midi === null && attack.admitted === null) {
+		const parts: string[] = [attack.symbol ?? t.changeN(attack.change + 1)];
+		if (!attack.readable) {
 			parts.push(t.unreadable);
 		} else {
 			if (attack.midi !== null)
 				parts.push(formatNote(spellPitch(pitchOfMidi(attack.midi), () => 0)));
 			if (attack.admitted === true) parts.push(t.admitted);
 			else if (attack.admitted === false) parts.push(t.foreign);
+			else parts.push(t.notJudged);
 		}
 		if (attack.placement === 'inside') parts.push(t.inTime);
 		else if (attack.placement === 'outside') parts.push(t.outsideWindow);
 		else parts.push(t.notEvaluated);
 		if (attack.offsetMs !== null) parts.push(t.offset(attack.offsetMs));
 		return parts.join(' · ');
+	}
+
+	/**
+	 * The display lines of a passage: each range the conserved plan knows, with its attacks or
+	 * its silence between the others; the attacks alone when no plan is kept (no silence invented).
+	 */
+	function passageLines(passage: PhrasePassageDetail): string[] {
+		if (!passage.ranges) return passage.attacks.map(attackText);
+		const lines: string[] = [];
+		const seen = new Set<number>();
+		for (const range of passage.ranges) {
+			seen.add(range.change);
+			const ofRange = passage.attacks.filter((attack) => attack.change === range.change);
+			if (ofRange.length === 0) {
+				lines.push(`${range.symbol ?? t.changeN(range.change + 1)} · ${t.silent}`);
+			} else {
+				for (const attack of ofRange) lines.push(attackText(attack));
+			}
+		}
+		for (const attack of passage.attacks) {
+			if (!seen.has(attack.change)) lines.push(attackText(attack));
+		}
+		return lines;
 	}
 
 	/** The series in memory, drawn only when it has a run to tell. */
@@ -257,22 +280,24 @@
 							<span>{t.tempos(line.tempo.first, line.tempo.last)}</span>
 						{/if}
 						{#if line.phrasePassages}
-							<!-- The detail of each phrase passage: every attack with its change, the
-							     pitch read, its membership and its placement; a silence says so. -->
+							<!-- The detail of each phrase passage: every known range with its attacks
+							     or its silence, each attack with its change, the pitch read, its
+							     membership and its placement. -->
 							<div class="phrase-detail">
 								{#each line.phrasePassages as passage, pi (pi)}
+									{@const lines = passageLines(passage)}
 									{#if line.phrasePassages.length > 1}
 										<p class="passage-name">{t.passageN(pi + 1)}</p>
 									{/if}
-									{#if passage.attacks.length === 0}
+									{#if lines.length === 0}
 										<p class="phrase-line">{t.silence}</p>
 									{:else}
 										<ul class="phrase-attacks" aria-label={t.phraseDetail}>
-											{#each passage.attacks.slice(0, PHRASE_ATTACKS_SHOWN) as attack, ai (ai)}
-												<li>{attackText(attack)}</li>
+											{#each lines.slice(0, PHRASE_ATTACKS_SHOWN) as text, li (li)}
+												<li>{text}</li>
 											{/each}
-											{#if passage.attacks.length > PHRASE_ATTACKS_SHOWN}
-												<li>{t.moreAttacks(passage.attacks.length - PHRASE_ATTACKS_SHOWN)}</li>
+											{#if lines.length > PHRASE_ATTACKS_SHOWN}
+												<li>{t.moreAttacks(lines.length - PHRASE_ATTACKS_SHOWN)}</li>
 											{/if}
 										</ul>
 									{/if}

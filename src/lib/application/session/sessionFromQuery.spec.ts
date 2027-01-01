@@ -53,17 +53,29 @@ describe('sessionLevelFromQuery', () => {
 		expect(level('?exercise=grid-reading&level=10')).toBe(10);
 	});
 
-	it('refuses a level written but not a positive integer', () => {
+	it('refuses a level written but not a plain positive integer', () => {
 		for (const search of [
 			'?exercise=grid-reading&level=abc',
 			'?exercise=grid-reading&level=',
 			'?exercise=grid-reading&level=0',
 			'?exercise=grid-reading&level=-1',
 			'?exercise=grid-reading&level=1.5',
+			'?exercise=grid-reading&level=2.0',
+			'?exercise=grid-reading&level=0x10',
+			'?exercise=grid-reading&level=1e2',
+			'?exercise=grid-reading&level=+2',
+			'?exercise=grid-reading&level=%202',
 			'?exercise=grid-reading&level=NaN',
-			'?exercise=grid-reading&level=Infinity'
+			'?exercise=grid-reading&level=Infinity',
+			`?exercise=grid-reading&level=${'9'.repeat(400)}`
 		]) {
 			expect(() => level(search), search).toThrow();
 		}
+	});
+
+	it('reads only digits, so no form is reinterpreted', () => {
+		expect(level('?exercise=grid-reading&level=02')).toBe(2);
+		expect(() => level('?exercise=grid-reading&level=0x2')).toThrow();
+		expect(() => level('?exercise=grid-reading&level=2e0')).toThrow();
 	});
 });
