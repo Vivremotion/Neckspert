@@ -29,6 +29,9 @@ vite.config.ts.timestamp-*
 # Recordings from the triad detection spike (/dev/corpus): large, local only.
 /corpus
 
+# Private phrase takes and annotations for the placement bench: never committed.
+/phrase-takes/
+
 # Private definition files kept on the author's machine: never committed. See docs/fichiers-de-definitions.md.
 /exercises.local/
 
