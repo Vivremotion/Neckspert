@@ -1,9 +1,11 @@
 import { findExercise } from '$lib/domain/exercise/registry';
+import { gridById, gridChanges } from '$lib/domain/grid';
 import {
 	isGraded,
 	type Attempt,
 	type Execution,
 	type ExerciseId,
+	type PhrasePassageDetail,
 	type PlayedExercise
 } from '$lib/domain/types';
 import {
@@ -20,6 +22,26 @@ interface Played {
 }
 
 const keyOf = ({ exerciseId, scope }: Played) => `${exerciseId}\u0000${scope ?? ''}`;
+
+/** The symbol of the change an attack belongs to, when the conserved data still names it. */
+function changeSymbol(attempt: Attempt, rank: number): string | null {
+	const data = attempt.data as { passage?: { items?: readonly unknown[] } } | null;
+	const item = data?.passage?.items?.[rank] as { grid?: unknown; index?: unknown } | undefined;
+	if (typeof item?.grid !== 'string' || typeof item.index !== 'number') return null;
+	try {
+		return gridChanges(gridById(item.grid))[item.index]?.symbol ?? null;
+	} catch {
+		// The grid is gone: nothing is invented.
+		return null;
+	}
+}
+
+/** The pitch an answer names, as MIDI; null when it names none. */
+function midiOf(answer: unknown): number | null {
+	if (typeof answer !== 'object' || answer === null) return null;
+	const midi = (answer as { midi?: unknown }).midi;
+	return typeof midi === 'number' && Number.isInteger(midi) ? midi : null;
+}
 
 /**
  * Whether a passage passed: the share of its graded changes right and in time of at least
@@ -91,8 +113,9 @@ export function summarizePlayed(input: {
 		const graded = rounds.filter(isGraded);
 		const passed = graded.filter((attempt) => attempt.success === true);
 		// The descriptive counts of the line's phrase rounds, summed from their reports; each
-		// attack counted once, after its revisions.
+		// attack counted once, after its revisions. Each passage also keeps its detail.
 		let phrase: PhraseCounts | undefined;
+		let phrasePassages: PhrasePassageDetail[] | undefined;
 		for (const attempt of rounds) {
 			const report = phraseReportOf(attempt.verdict);
 			if (!report) continue;
@@ -104,6 +127,18 @@ export function summarizePlayed(input: {
 				admitted: sum.admitted + counts.admitted,
 				placed: sum.placed + counts.placed
 			};
+			const data = attempt.data as { passage?: { id?: unknown } } | null;
+			(phrasePassages ??= []).push({
+				passage: typeof data?.passage?.id === 'string' ? data.passage.id : '',
+				attacks: report.attacks.map((attack) => ({
+					change: attack.expectation,
+					symbol: changeSymbol(attempt, attack.expectation),
+					midi: attack.judged === null ? null : midiOf(attack.judged.answer),
+					admitted: attack.judged?.correct ?? null,
+					placement: attack.placement,
+					offsetMs: attack.offsetMs
+				}))
+			});
 		}
 		return [
 			{
@@ -112,6 +147,7 @@ export function summarizePlayed(input: {
 				graded: graded.length,
 				passed: passed.length,
 				...(phrase && { phrase }),
+				...(phrasePassages && { phrasePassages }),
 				level,
 				tempo: first === null || last === null ? null : { first, last },
 				inPassages: changes.length > 0,

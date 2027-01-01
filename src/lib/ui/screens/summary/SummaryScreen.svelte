@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { exerciseTitle } from '$lib/application/session/playOrigin';
 	import { GLOSSARY, termOfFailure, termOfMeasure } from '$lib/domain/glossary';
+	import { formatNote, pitchOfMidi, spellPitch } from '$lib/domain/music';
 	import type { MeasureId } from '$lib/domain/time';
+	import type { PhraseAttackDetail } from '$lib/domain/types';
 	import Term from '$lib/ui/primitives/Term.svelte';
 	import { provideGlossaryScope } from '$lib/ui/primitives/glossaryScope';
 	import { allGrids } from '$lib/domain/grid';
@@ -99,6 +101,27 @@
 	/** The share of a line's graded rounds that passed, in whole percent; null when none was graded. */
 	function share(line: PlayedExercise): number | null {
 		return line.graded > 0 ? Math.round((line.passed / line.graded) * 100) : null;
+	}
+
+	/** Attacks drawn per passage: a long session stays cheap to display. */
+	const PHRASE_ATTACKS_SHOWN = 100;
+
+	/** One attack of a phrase passage, in plain words: change, pitch read, membership, placement. */
+	function attackText(attack: PhraseAttackDetail): string {
+		const parts: string[] = [];
+		if (attack.symbol !== null) parts.push(attack.symbol);
+		if (attack.midi === null && attack.admitted === null) {
+			parts.push(t.unreadable);
+		} else {
+			if (attack.midi !== null) parts.push(formatNote(spellPitch(pitchOfMidi(attack.midi), () => 0)));
+			if (attack.admitted === true) parts.push(t.admitted);
+			else if (attack.admitted === false) parts.push(t.foreign);
+		}
+		if (attack.placement === 'inside') parts.push(t.inTime);
+		else if (attack.placement === 'outside') parts.push(t.outsideWindow);
+		else parts.push(t.notEvaluated);
+		if (attack.offsetMs !== null) parts.push(t.offset(attack.offsetMs));
+		return parts.join(' · ');
 	}
 
 	/** The series in memory, drawn only when it has a run to tell. */
@@ -231,6 +254,29 @@
 						{/if}
 						{#if line.tempo}
 							<span>{t.tempos(line.tempo.first, line.tempo.last)}</span>
+						{/if}
+						{#if line.phrasePassages}
+							<!-- The detail of each phrase passage: every attack with its change, the
+							     pitch read, its membership and its placement; a silence says so. -->
+							<div class="phrase-detail">
+								{#each line.phrasePassages as passage, pi (pi)}
+									{#if line.phrasePassages.length > 1}
+										<p class="passage-name">{t.passageN(pi + 1)}</p>
+									{/if}
+									{#if passage.attacks.length === 0}
+										<p class="phrase-line">{t.silence}</p>
+									{:else}
+										<ul class="phrase-attacks" aria-label={t.phraseDetail}>
+											{#each passage.attacks.slice(0, PHRASE_ATTACKS_SHOWN) as attack, ai (ai)}
+												<li>{attackText(attack)}</li>
+											{/each}
+											{#if passage.attacks.length > PHRASE_ATTACKS_SHOWN}
+												<li>{t.moreAttacks(passage.attacks.length - PHRASE_ATTACKS_SHOWN)}</li>
+											{/if}
+										</ul>
+									{/if}
+								{/each}
+							</div>
 						{/if}
 					</li>
 				{/each}
@@ -404,6 +450,29 @@
 	.rows li.exercise strong,
 	.rows li.miss strong {
 		font-weight: 700;
+	}
+
+	.phrase-detail {
+		display: flex;
+		flex-direction: column;
+		gap: var(--np-step-1);
+		width: 100%;
+		font-size: var(--np-size-meta);
+		color: var(--np-earth-text);
+	}
+
+	.passage-name,
+	.phrase-line {
+		margin: 0;
+	}
+
+	.phrase-attacks {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: var(--np-step-1);
 	}
 
 	.fatigue.alert {

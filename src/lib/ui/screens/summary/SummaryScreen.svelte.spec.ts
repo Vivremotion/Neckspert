@@ -561,3 +561,115 @@ describe('SummaryScreen, descriptive rounds', () => {
 		expect(screen.queryByText('0 cycles réussis sur 2')).toBeNull();
 	});
 });
+
+describe('SummaryScreen, the detail of a phrase passage', () => {
+	const phraseLine = (over: Partial<PlayedExercise> = {}): PlayedExercise =>
+		played({
+			exerciseId: 'grid-reading',
+			rounds: 1,
+			graded: 0,
+			inPassages: true,
+			phrase: { attacks: 3, readable: 2, admitted: 2, placed: 2 },
+			phrasePassages: [
+				{
+					passage: 's:0',
+					attacks: [
+						{
+							change: 0,
+							symbol: 'Dm7',
+							midi: 65,
+							admitted: true,
+							placement: 'inside',
+							offsetMs: 0
+						},
+						{
+							change: 1,
+							symbol: 'G7',
+							midi: 71,
+							admitted: false,
+							placement: 'inside',
+							offsetMs: -30
+						},
+						{
+							change: 1,
+							symbol: 'G7',
+							midi: null,
+							admitted: null,
+							placement: 'outside',
+							offsetMs: null
+						}
+					]
+				}
+			],
+			...over
+		});
+
+	const render40 = (line: PlayedExercise, locale: 'fr' | 'en' = 'fr') => {
+		i18n.locale = locale;
+		render(SummaryScreen, {
+			props: {
+				summary: { ...summary, memory: false, exercises: [line], fatigueDetected: false },
+				now: 0,
+				onhome: () => {},
+				onmap: () => {}
+			}
+		});
+	};
+
+	it('tells each attack: its change, the pitch read, its membership, its placement, the signed offset', () => {
+		render40(phraseLine());
+		expect(screen.getByText('Dm7 · F · admise · dans le temps · 0 ms')).toBeTruthy();
+		expect(screen.getByText('G7 · B · étrangère · dans le temps · -30 ms')).toBeTruthy();
+		// Unreadable: no pitch, no membership; outside the window, no offset.
+		expect(screen.getByText('G7 · illisible · hors fenêtre')).toBeTruthy();
+	});
+
+	it('distinguishes a placement not evaluated and a silent passage', () => {
+		render40(
+			phraseLine({
+				phrasePassages: [
+					{
+						passage: 's:0',
+						attacks: [
+							{
+								change: 0,
+								symbol: null,
+								midi: 65,
+								admitted: true,
+								placement: null,
+								offsetMs: null
+							}
+						]
+					},
+					{ passage: 's:1', attacks: [] }
+				]
+			})
+		);
+		expect(screen.getByText('F · admise · placement non évalué')).toBeTruthy();
+		expect(screen.getByText('Silence')).toBeTruthy();
+		// Two passages: each is named.
+		expect(screen.getByText('Passage 1')).toBeTruthy();
+		expect(screen.getByText('Passage 2')).toBeTruthy();
+	});
+
+	it('caps the attacks drawn of a long passage', () => {
+		const many = Array.from({ length: 150 }, (_, i) => ({
+			change: 0,
+			symbol: 'Dm7',
+			midi: 65,
+			admitted: true,
+			placement: 'inside' as const,
+			offsetMs: 0
+		}));
+		render40(phraseLine({ phrasePassages: [{ passage: 's:0', attacks: many }] }));
+		expect(screen.getAllByText('Dm7 · F · admise · dans le temps · 0 ms')).toHaveLength(100);
+		expect(screen.getByText('… et 50 autres')).toBeTruthy();
+	});
+
+	it('speaks the detail in the player’s language', () => {
+		render40(phraseLine(), 'en');
+		expect(screen.getByText('Dm7 · F · admitted · in time · 0 ms')).toBeTruthy();
+		expect(screen.getByText('G7 · B · foreign · in time · -30 ms')).toBeTruthy();
+		expect(screen.getByText('G7 · unreadable · outside the window')).toBeTruthy();
+	});
+});

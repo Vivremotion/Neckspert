@@ -11,7 +11,7 @@ import { attackSensor, chordSensor, noteSensor, tapSensor } from '$lib/applicati
 import { SessionMemory } from '$lib/application/session/sessionMemory';
 import type { SessionDeps } from '$lib/application/session/SessionDeps';
 import { phraseReportOf, type PhraseAttack } from '$lib/domain/time/modes/phraseVerdict';
-import type { Attempt, BackupFile } from '$lib/domain/types';
+import type { Attempt, BackupFile, PhrasePassageDetail } from '$lib/domain/types';
 import {
 	FakeAttackDetector,
 	FakeChordVerifier,
@@ -695,5 +695,52 @@ describe('the chart of a continuous passage (lot 4, section 2)', () => {
 		const line = summary.exercises.find((e) => e.exerciseId === PHRASE_EXERCISE_ID);
 		expect(line?.phrase).toEqual({ attacks: 1, readable: 1, admitted: 1, placed: 1 });
 		expect(line?.graded).toBe(0);
+	});
+});
+
+describe('the detail of a phrase passage in the summary (lot 4, section 3)', () => {
+	afterEach(() => {
+		loadDefinitions({ catalog: CATALOG_FILES });
+	});
+
+	it('reads each attack with its change after closing, and again after reopening', async () => {
+		const session = await startPhraseSession(1);
+		// Fa on the Dm7 beat (admitted, on the beat), then Fa again just after the change
+		// (foreign to G7, beyond the 30 ms window).
+		await emitAt(session, session.firstBeatS, F_MIDI);
+		await emitAt(session, session.changeS + 0.1, F_MIDI);
+		await settle(session);
+
+		const read = async (services: AppServices) => {
+			const summary = await services.sessionSummary(session.controller.sessionId);
+			return summary.exercises.find((e) => e.exerciseId === PHRASE_EXERCISE_ID)?.phrasePassages;
+		};
+		const expected = (detail: unknown) => {
+			const passages = detail as PhrasePassageDetail[];
+			expect(passages).toHaveLength(1);
+			expect(passages[0].attacks).toHaveLength(2);
+			expect(passages[0].attacks[0]).toMatchObject({
+				change: 0,
+				symbol: 'Dm7',
+				midi: F_MIDI,
+				admitted: true,
+				placement: 'inside'
+			});
+			expect(passages[0].attacks[0].offsetMs).toBeCloseTo(0, 0);
+			expect(passages[0].attacks[1]).toEqual({
+				change: 1,
+				symbol: 'G7',
+				midi: F_MIDI,
+				admitted: false,
+				placement: 'outside',
+				offsetMs: null
+			});
+		};
+		expected(await read(session.services));
+
+		// After closing: the services reopened on the same stores read the same detail.
+		const reopened = harness(session.repos);
+		await reopened.services.definitions.ready();
+		expected(await read(reopened.services));
 	});
 });

@@ -447,6 +447,34 @@ export interface PlayedExercise {
 	 * once, after revisions); absent when the line played no phrase round.
 	 */
 	phrase?: PhraseCounts;
+	/**
+	 * The detail of its phrase passages, one entry per passage played as a phrase round, its
+	 * attacks in order; absent when the line played no phrase round.
+	 */
+	phrasePassages?: PhrasePassageDetail[];
+}
+
+/** One attack of a phrase passage, as the summary tells it. */
+export interface PhraseAttackDetail {
+	/** The change the attack belongs to: its rank in the passage. */
+	change: number;
+	/** The change's symbol when its grid is still defined; null otherwise, never invented. */
+	symbol: string | null;
+	/** The pitch actually read, as MIDI; null when the reading was unreadable or names none. */
+	midi: number | null;
+	/** The judge's word on the membership: admitted, foreign, or null when unknown. */
+	admitted: boolean | null;
+	/** 'inside' on a position within the window, 'outside' beyond it, null when not evaluated. */
+	placement: 'inside' | 'outside' | null;
+	/** The signed offset in ms; null when no position is associated. */
+	offsetMs: number | null;
+}
+
+/** A passage played as one phrase round, its attacks in order. */
+export interface PhrasePassageDetail {
+	/** The passage as the attempt keeps it; empty when older data keeps none. */
+	passage: string;
+	attacks: PhraseAttackDetail[];
 }
 
 /** A missed change; `heard` and `expected` are the frets of a shape ("7-7-5"). */
