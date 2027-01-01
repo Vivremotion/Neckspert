@@ -10,6 +10,8 @@ export const GESTURE_EXERCISE_IDS = [
 	'grid-in-zone',
 	'grid-reading'
 ] as const;
+/** The catalog's phrase exercise on iohefy-a (lot 4). */
+export const GRID_PHRASE_ID = 'grid-phrase';
 /** The grid the gesture demo plays (`/dev/gesture`). */
 export const DEMO_GRID_ID = 'iohefy-a';
 /** The exercise whose figure the figure view's development page shows (`/dev/rhythm`). */

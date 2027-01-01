@@ -55,7 +55,7 @@ describe('loadDefinitions', () => {
 		expect(refusals).toEqual([]);
 		expect(errors).toEqual([]);
 		const ids = allExercises().map((exercise) => exercise.id);
-		expect(ids).toHaveLength(12);
+		expect(ids).toHaveLength(13);
 		expect(ids.at(-1)).toBe('local-arpeggio');
 	});
 
@@ -213,7 +213,7 @@ describe('loadDefinitions', () => {
 		loadDefinitions({ catalog: CATALOG_FILES });
 		const ids = allExercises().map((exercise) => exercise.id);
 		expect(ids).not.toContain('first');
-		expect(ids).toHaveLength(11);
+		expect(ids).toHaveLength(12);
 	});
 
 	it('lets an imported file and a catalog file share a name', async () => {

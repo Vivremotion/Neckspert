@@ -46,7 +46,7 @@ describe('the catalog files', () => {
 
 	it('loads without a single refusal', () => {
 		expect(load()).toEqual([]);
-		expect(allExercises()).toHaveLength(11);
+		expect(allExercises()).toHaveLength(12);
 		expect(allGrids().map((grid) => grid.id)).toEqual(['iohefy-a', 'blues-f']);
 	});
 
@@ -95,7 +95,7 @@ describe('the catalog files', () => {
 		}
 	});
 
-	it('names eight exercises after the skill they practise, the rhythm keeping its own ids', () => {
+	it('names eight exercises after the skill they practise, the rhythm and the phrase keeping their own ids', () => {
 		expect(load()).toEqual([]);
 		const named = Object.fromEntries(allExercises().map((e) => [e.id, e.practices]));
 		expect(named).toEqual({
@@ -107,6 +107,7 @@ describe('the catalog files', () => {
 			'grid-in-direction': 'grid-in-direction',
 			'grid-in-zone': 'grid-in-zone',
 			'grid-reading': 'grid-reading',
+			'grid-phrase': 'grid-reading',
 			'rhythm-silent-bars': 'inner-pulse',
 			'rhythm-two-four': 'displaced-pulse',
 			'rhythm-offbeats': 'figure-independence'

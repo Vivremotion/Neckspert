@@ -29,6 +29,8 @@ import {
 	InMemoryDefinitionFileRepository
 } from '$lib/testing/fakes';
 import { PHRASE_EXERCISE_ID, phraseFile } from '$lib/testing/phraseDefinition';
+import { GRID_PHRASE_ID } from '$lib/testing/catalogIds';
+import { gridById, gridChanges } from '$lib/domain/grid';
 
 /**
  * Task 10 of docs/superpowers/plans/2026-12-31-phrases-en-seance.md: a phrase session played
@@ -742,5 +744,67 @@ describe('the detail of a phrase passage in the summary (lot 4, section 3)', () 
 		const reopened = harness(session.repos);
 		await reopened.services.definitions.ready();
 		expected(await read(reopened.services));
+	});
+});
+
+describe('the catalog phrase exercise (lot 4, section 4)', () => {
+	afterEach(() => {
+		loadDefinitions({ catalog: CATALOG_FILES });
+	});
+
+	it('is listed with its two levels and plays at the chosen one on iohefy-a', async () => {
+		const { services, deps } = harness();
+		await services.definitions.ready();
+		const entry = (await services.library()).find((e) => e.exerciseId === GRID_PHRASE_ID);
+		expect(entry?.playable).toBe(true);
+		expect(entry?.selectableLevels).toBe(2);
+		expect(entry?.title.fr).toBe('Phrase sur la grille');
+
+		await deps.settings.update({ latency: { note: { ms: LATENCY_MS, provenance: 'system' } } });
+		const controller = await services.startExercise(GRID_PHRASE_ID, { level: 2 });
+		await controller.ready?.();
+		await controller.start();
+		await runOnTransport(deps, () => controller.view.status === 'awaiting');
+
+		// The chart of iohefy-a, followed from the transport's own instants.
+		const stage = controller.view.stage as {
+			view: string;
+			model: { rounds: { label: string }[]; ranges?: unknown[] };
+		} | null;
+		expect(stage?.view).toBe('grid-scroll');
+		expect(stage?.model.rounds.map((round) => round.label)).toEqual(
+			gridChanges(gridById('iohefy-a')).map((change) => change.symbol)
+		);
+		expect(stage?.model.ranges).toHaveLength(9);
+
+		// The grid's first beat, read on the transport's clicks as in the imported proof.
+		const clicks = deps.sounds
+			.emitted()
+			.filter(({ sound }) => sound === 'click-accent' || sound === 'click');
+		const firstBeatS = clicks[4].time;
+		// Fa on the Dm7 beat: admitted, on the beat.
+		const rawS = firstBeatS + LATENCY_MS / 1000;
+		await runOnTransport(deps, () => deps.clock.now() >= rawS, 0.001, 10000);
+		deps.detector.emitNote({
+			time: rawS,
+			midi: F_MIDI,
+			frequencyHz: frequencyOf(F_MIDI),
+			clarity: 0.9
+		});
+		// Let the passage (eight bars at 100 bpm) settle, then stop.
+		await runOnTransport(deps, () => deps.clock.now() >= firstBeatS + 8 * 4 * BEAT_S + 0.3, 0.01, 20000);
+		controller.quit();
+		await drain();
+
+		const summary = await services.sessionSummary(controller.sessionId);
+		const line = summary.exercises.find((e) => e.exerciseId === GRID_PHRASE_ID);
+		expect(line?.phrase).toEqual({ attacks: 1, readable: 1, admitted: 1, placed: 1 });
+		expect(line?.phrasePassages?.[0].attacks[0]).toMatchObject({
+			change: 0,
+			symbol: 'Dm7',
+			midi: F_MIDI,
+			admitted: true,
+			placement: 'inside'
+		});
 	});
 });

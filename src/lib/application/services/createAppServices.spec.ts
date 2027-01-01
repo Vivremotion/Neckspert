@@ -1503,11 +1503,12 @@ describe('the library', () => {
 			'grid-in-direction',
 			'grid-in-zone',
 			'grid-reading',
+			'grid-phrase',
 			...allExercises()
 				.map((e) => e.id)
 				.filter((id) => id.startsWith('rhythm-'))
 		]);
-		expect(library).toHaveLength(11);
+		expect(library).toHaveLength(12);
 		const byId = new Map(library.map((entry) => [entry.exerciseId, entry]));
 		const routinesOf = (id: string) => byId.get(id)?.routines.map((title) => title.fr);
 		expect(routinesOf('identify-note')).toEqual(['Apprentissage']);
@@ -1539,6 +1540,7 @@ describe('the library', () => {
 			'grid-in-direction': false,
 			'grid-in-zone': false,
 			'grid-reading': false,
+			'grid-phrase': true,
 			'chord-anchor': true,
 			'chord-zone': true,
 			'locate-note-string': true,
@@ -1555,7 +1557,7 @@ describe('the library', () => {
 		const { services, deps } = harness();
 		await deps.cards.putMany(triadCards('chord-anchor', 'D', 'maj', [3, 2, 1]));
 		const library = await services.library();
-		expect(library.filter((entry) => entry.playable)).toHaveLength(8);
+		expect(library.filter((entry) => entry.playable)).toHaveLength(9);
 		for (const entry of library.filter((e) => e.playable)) {
 			const controller = await services.startExercise(entry.exerciseId);
 			await controller.ready?.();
@@ -1586,7 +1588,7 @@ describe('the library', () => {
 		expect(new Set(library.map((entry) => entry.exerciseId))).toEqual(
 			new Set(allExercises().map((e) => e.id))
 		);
-		expect(library).toHaveLength(8);
+		expect(library).toHaveLength(9);
 		expect(library.some((entry) => entry.exerciseId === RHYTHM_OFFBEATS.id)).toBe(false);
 	});
 
@@ -1608,6 +1610,7 @@ describe('the library', () => {
 		expect(ids.slice(7)).toEqual([
 			'grid-reading',
 			'my-listed',
+			'grid-phrase',
 			...allExercises()
 				.map((e) => e.id)
 				.filter((id) => id.startsWith('rhythm-')),
@@ -1637,7 +1640,7 @@ describe('the library', () => {
 		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const { services } = harness();
 		const library = await services.library();
-		expect(library).toHaveLength(12);
+		expect(library).toHaveLength(13);
 		expect(library.find((e) => e.exerciseId === 'broken-opening')?.playable).toBe(false);
 		expect(library.find((e) => e.exerciseId === 'identify-note')?.playable).toBe(true);
 		expect(error).toHaveBeenCalledWith(

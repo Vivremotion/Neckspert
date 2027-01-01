@@ -39,6 +39,7 @@ describe('roundProblem', () => {
 			'chord-zone',
 			'grid-in-direction',
 			'grid-in-zone',
+			'grid-phrase',
 			'grid-reading',
 			'identify-note',
 			'inversion-run',
