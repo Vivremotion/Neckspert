@@ -50,7 +50,7 @@ export const summaryMessages = defineMessages({
 		outsideWindow: 'hors fenêtre',
 		notEvaluated: 'placement non évalué',
 		offset: (ms: number) => `${ms > 0 ? '+' : ''}${Math.round(ms)} ms`,
-		moreAttacks: (n: number) => `… et ${n} autres`,
+		showMore: 'Afficher plus',
 		levelReached: (shown: number, of: number) => `Niveau atteint : ${shown} sur ${of}`,
 		cyclesSucceeded: (successes: number, cycles: number) =>
 			`${successes} ${successes > 1 ? 'cycles réussis' : 'cycle réussi'} sur ${cycles}`,
@@ -155,7 +155,7 @@ export const summaryMessages = defineMessages({
 		outsideWindow: 'outside the window',
 		notEvaluated: 'placement not evaluated',
 		offset: (ms: number) => `${ms > 0 ? '+' : ''}${Math.round(ms)} ms`,
-		moreAttacks: (n: number) => `… and ${n} more`,
+		showMore: 'Show more',
 		levelReached: (shown: number, of: number) => `Level reached: ${shown} of ${of}`,
 		cyclesSucceeded: (successes: number, cycles: number) =>
 			`${successes} ${successes === 1 ? 'cycle' : 'cycles'} succeeded out of ${cycles}`,

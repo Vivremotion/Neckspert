@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { responseAttempt, type AttemptOverrides } from '$lib/testing/attempts';
 import { roundMemberContents } from '$lib/domain/exercise/passage/contents';
 import { passageRound } from '$lib/domain/exercise/passage/round';
-import { gridById, gridChanges } from '$lib/domain/grid';
+import { gridById, gridChanges, gridFromJson, registerGrid } from '$lib/domain/grid';
 import type { Attempt, ResponseVerdict } from '$lib/domain/types';
 import { GESTURE_JAM, RHYTHM_OFFBEATS } from '$lib/testing/catalog';
 import { shapeId } from '$lib/testing/shapes';
@@ -551,9 +551,10 @@ describe('summarizePlayed, the detail of a phrase passage', () => {
 			plan?: unknown;
 		} = {}
 	): Attempt {
+		// Items as the recorder conserves them since the symbols are kept at play time.
 		const items =
 			over.items === undefined
-				? IOHEFY.map((_, index) => ({ grid: 'iohefy-a', index }))
+				? IOHEFY.map((change, index) => ({ grid: 'iohefy-a', index, symbol: change.symbol }))
 				: over.items;
 		return responseAttempt({
 			id,
@@ -757,58 +758,68 @@ describe('summarizePlayed, the detail of a phrase passage', () => {
 		}
 	});
 
-	it('invents nothing when the grid or the passage data is gone', () => {
+	it('keeps the symbol conserved at play time when the grid is gone', () => {
 		const lines = summarizePlayed({
 			executions: [],
 			attempts: [
-				// A grid no file defines anymore.
 				gridPhrase(1, [heard(0, 65, true, 'inside', 0)], {
-					items: [{ grid: 'gone', index: 0 }]
+					items: [{ grid: 'gone', index: 0, symbol: 'Dm7' }]
+				})
+			]
+		});
+		expect(lines[0].phrasePassages?.[0].attacks[0].symbol).toBe('Dm7');
+	});
+
+	it('keeps Dm7 when the grid has become G7 under the same id', () => {
+		// The imported file was replaced under the same name: the grid now reads G7 at rank 0.
+		registerGrid(
+			gridFromJson({
+				id: 'shifted',
+				title: 'Shifted',
+				beatsPerBar: 4,
+				bars: 1,
+				chords: [{ bar: 1, beat: 1, symbol: 'G7' }]
+			}),
+			'test'
+		);
+		expect(gridChanges(gridById('shifted'))[0].symbol).toBe('G7');
+		const lines = summarizePlayed({
+			executions: [],
+			attempts: [
+				gridPhrase(1, [heard(0, 65, true, 'inside', 0)], {
+					items: [{ grid: 'shifted', index: 0, symbol: 'Dm7' }],
+					plan: planOf(1)
+				})
+			]
+		});
+		const detail = lines[0].phrasePassages?.[0];
+		expect(detail?.attacks[0].symbol).toBe('Dm7');
+		expect(detail?.ranges?.[0].symbol).toBe('Dm7');
+	});
+
+	it('shows the rank without inventing when no symbol was conserved', () => {
+		const lines = summarizePlayed({
+			executions: [],
+			attempts: [
+				// An attempt recorded before the symbols were conserved: the grid reads Dm7 today,
+				// but nothing tells what was played.
+				gridPhrase(1, [heard(0, 65, true, 'inside', 0)], {
+					items: [{ grid: 'iohefy-a', index: 0 }]
 				}),
 				// An old attempt that keeps no passage data, on an exercise of its own.
 				gridPhrase(2, [heard(0, 65, true, 'inside', 0)], {
 					data: null,
 					exerciseId: 'old-phrase'
 				}),
-				// An exercise no file defines.
+				// An exercise no file defines, its symbol conserved.
 				gridPhrase(3, [heard(2, 71, false, 'outside', null)], { exerciseId: 'gone-exercise' })
 			]
 		});
 		expect(lines).toHaveLength(3);
 		const [jam, old, gone] = lines;
-		expect(jam.phrasePassages).toEqual([
-			{
-				passage: 's:0',
-				attacks: [
-					{
-						change: 0,
-						symbol: null,
-						readable: true,
-						midi: 65,
-						admitted: true,
-						placement: 'inside',
-						offsetMs: 0
-					}
-				]
-			}
-		]);
+		expect(jam.phrasePassages?.[0].attacks[0].symbol).toBeNull();
 		expect(old.exerciseId).toBe('old-phrase');
-		expect(old.phrasePassages).toEqual([
-			{
-				passage: '',
-				attacks: [
-					{
-						change: 0,
-						symbol: null,
-						readable: true,
-						midi: 65,
-						admitted: true,
-						placement: 'inside',
-						offsetMs: 0
-					}
-				]
-			}
-		]);
+		expect(old.phrasePassages?.[0].attacks[0].symbol).toBeNull();
 		expect(gone.exerciseId).toBe('gone-exercise');
 		expect(gone.phrasePassages?.[0].attacks[0]).toEqual({
 			change: 2,

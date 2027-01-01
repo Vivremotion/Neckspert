@@ -28,7 +28,7 @@ import {
 	FakeLoadMark,
 	InMemoryDefinitionFileRepository
 } from '$lib/testing/fakes';
-import { PHRASE_EXERCISE_ID, phraseFile } from '$lib/testing/phraseDefinition';
+import { PHRASE_EXERCISE_ID, PHRASE_GRID_ID, phraseFile } from '$lib/testing/phraseDefinition';
 import { GRID_PHRASE_ID } from '$lib/testing/catalogIds';
 import { gridById, gridChanges } from '$lib/domain/grid';
 
@@ -767,6 +767,33 @@ describe('the detail of a phrase passage in the summary (lot 4, section 3)', () 
 		]);
 		expect(detail?.attacks.map((attack) => attack.change)).toEqual([1]);
 		expect(detail?.attacks[0]).toMatchObject({ symbol: 'G7', admitted: true, placement: 'inside' });
+	});
+
+	it('keeps Dm7 in the old summary when the file is replaced under the same name with G7', async () => {
+		const session = await startPhraseSession(1);
+		await emitAt(session, session.firstBeatS, F_MIDI);
+		await settle(session);
+		const read = async () =>
+			(await session.services.sessionSummary(session.controller.sessionId)).exercises.find(
+				(e) => e.exerciseId === PHRASE_EXERCISE_ID
+			)?.phrasePassages?.[0];
+		expect((await read())?.attacks[0].symbol).toBe('Dm7');
+
+		// The imported file is replaced under the same name: the grid's first chord becomes G7.
+		const replaced = JSON.parse(phraseFile());
+		replaced.grids[0].chords[0].symbol = 'G7';
+		replaced.grids[0].chords[1].symbol = 'Dm7';
+		const result = await session.services.definitions.import([
+			{ name: 'phrases.json', text: JSON.stringify(replaced) }
+		]);
+		expect(result.refused).toEqual([]);
+		expect(gridChanges(gridById(PHRASE_GRID_ID))[0].symbol).toBe('G7');
+
+		// The old session's summary still tells what was played, not what the grid became.
+		const detail = await read();
+		expect(detail?.attacks[0].symbol).toBe('Dm7');
+		expect(detail?.ranges?.[0].symbol).toBe('Dm7');
+		expect(detail?.ranges?.[1].symbol).toBe('G7');
 	});
 });
 

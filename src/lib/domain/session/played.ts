@@ -1,5 +1,4 @@
 import { findExercise } from '$lib/domain/exercise/registry';
-import { gridById, gridChanges } from '$lib/domain/grid';
 import {
 	isGraded,
 	type Attempt,
@@ -23,17 +22,15 @@ interface Played {
 
 const keyOf = ({ exerciseId, scope }: Played) => `${exerciseId}\u0000${scope ?? ''}`;
 
-/** The symbol of the change an attack belongs to, when the conserved data still names it. */
+/**
+ * The symbol of the change an attack belongs to: the one conserved in the item at play time.
+ * Null when none was conserved (items stored before, another set's items): the rank is told
+ * instead, and the grid of today is never read — it may have been replaced under the same id.
+ */
 function changeSymbol(attempt: Attempt, rank: number): string | null {
 	const data = attempt.data as { passage?: { items?: readonly unknown[] } } | null;
-	const item = data?.passage?.items?.[rank] as { grid?: unknown; index?: unknown } | undefined;
-	if (typeof item?.grid !== 'string' || typeof item.index !== 'number') return null;
-	try {
-		return gridChanges(gridById(item.grid))[item.index]?.symbol ?? null;
-	} catch {
-		// The grid is gone: nothing is invented.
-		return null;
-	}
+	const item = data?.passage?.items?.[rank] as { symbol?: unknown } | undefined;
+	return typeof item?.symbol === 'string' ? item.symbol : null;
 }
 
 /** The pitch an answer names, as MIDI; null when it names none. */

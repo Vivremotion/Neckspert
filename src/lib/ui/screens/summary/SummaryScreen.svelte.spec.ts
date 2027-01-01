@@ -707,11 +707,66 @@ describe('SummaryScreen, the detail of a phrase passage', () => {
 		expect(screen.getByText('Passage 2')).toBeTruthy();
 	});
 
-	it('caps the lines drawn of a long passage', () => {
-		const many = Array.from({ length: 150 }, () => attack());
+	it('bounds the first draw of a long passage and gives the rest by « Afficher plus »', async () => {
+		// 128 attacks in sixteenths over eight bars, each told by its own offset.
+		const many = Array.from({ length: 128 }, (_, i) => attack({ offsetMs: i }));
 		render40(phraseLine({ phrasePassages: [{ passage: 's:0', attacks: many }] }));
-		expect(screen.getAllByText('Dm7 · F · admise · dans le temps · 0 ms')).toHaveLength(100);
-		expect(screen.getByText('… et 50 autres')).toBeTruthy();
+		const drawn = () =>
+			within(screen.getByRole('list', { name: 'Attaques de la phrase' }))
+				.getAllByRole('listitem')
+				.filter((li) => !li.querySelector('button'));
+		expect(drawn()).toHaveLength(100);
+		// The end is not drawn yet, and the way to it is a real button.
+		expect(screen.queryByText('Dm7 · F · admise · dans le temps · +127 ms')).toBeNull();
+		const more = screen.getByRole('button', { name: 'Afficher plus' });
+		await fireEvent.click(more);
+		expect(drawn()).toHaveLength(128);
+		// The last element is consultable.
+		expect(screen.getByText('Dm7 · F · admise · dans le temps · +127 ms')).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Afficher plus' })).toBeNull();
+	});
+
+	it('keeps the silent ranges consultable past the first draw', async () => {
+		// 60 attacks on Dm7, a silent G7, then 68 attacks on the last Dm7: 129 lines.
+		const first = Array.from({ length: 60 }, (_, i) => attack({ offsetMs: i }));
+		const last = Array.from({ length: 68 }, (_, i) =>
+			attack({ change: 2, symbol: 'Dm7', offsetMs: 1000 + i })
+		);
+		render40(
+			phraseLine({
+				phrasePassages: [
+					{
+						passage: 's:0',
+						ranges: [
+							{ change: 0, symbol: 'Dm7' },
+							{ change: 1, symbol: 'G7' },
+							{ change: 2, symbol: 'Dm7' }
+						],
+						attacks: [...first, ...last]
+					}
+				]
+			})
+		);
+		const drawn = () =>
+			within(screen.getByRole('list', { name: 'Attaques de la phrase' }))
+				.getAllByRole('listitem')
+				.filter((li) => !li.querySelector('button'));
+		expect(drawn()).toHaveLength(100);
+		// The silent range sits inside the first draw.
+		expect(screen.getByText('G7 · silence')).toBeTruthy();
+		expect(screen.queryByText('Dm7 · F · admise · dans le temps · +1067 ms')).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: 'Afficher plus' }));
+		expect(drawn()).toHaveLength(129);
+		expect(screen.getByText('G7 · silence')).toBeTruthy();
+		expect(screen.getByText('Dm7 · F · admise · dans le temps · +1067 ms')).toBeTruthy();
+	});
+
+	it('speaks the way to the rest in the player’s language', async () => {
+		const many = Array.from({ length: 128 }, (_, i) => attack({ offsetMs: i }));
+		render40(phraseLine({ phrasePassages: [{ passage: 's:0', attacks: many }] }), 'en');
+		const more = screen.getByRole('button', { name: 'Show more' });
+		await fireEvent.click(more);
+		expect(screen.getByText('Dm7 · F · admitted · in time · +127 ms')).toBeTruthy();
 	});
 
 	it('speaks the detail in the player’s language', () => {

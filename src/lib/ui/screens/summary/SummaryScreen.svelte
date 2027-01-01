@@ -103,8 +103,11 @@
 		return line.graded > 0 ? Math.round((line.passed / line.graded) * 100) : null;
 	}
 
-	/** Attacks drawn per passage: a long session stays cheap to display. */
+	/** Lines drawn per passage at first: a long session stays cheap to display. */
 	const PHRASE_ATTACKS_SHOWN = 100;
+
+	/** How many lines each passage draws, beyond the first draw, by its key in this summary. */
+	let expanded = $state<Readonly<Record<string, number>>>({});
 
 	/** One attack of a phrase passage, in plain words: change, pitch read, membership, placement. */
 	function attackText(attack: PhraseAttackDetail): string {
@@ -286,6 +289,8 @@
 							<div class="phrase-detail">
 								{#each line.phrasePassages as passage, pi (pi)}
 									{@const lines = passageLines(passage)}
+									{@const key = `${summary.sessionId}:${line.exerciseId}:${line.scope ?? ''}:${pi}`}
+									{@const shown = expanded[key] ?? PHRASE_ATTACKS_SHOWN}
 									{#if line.phrasePassages.length > 1}
 										<p class="passage-name">{t.passageN(pi + 1)}</p>
 									{/if}
@@ -293,11 +298,18 @@
 										<p class="phrase-line">{t.silence}</p>
 									{:else}
 										<ul class="phrase-attacks" aria-label={t.phraseDetail}>
-											{#each lines.slice(0, PHRASE_ATTACKS_SHOWN) as text, li (li)}
+											{#each lines.slice(0, shown) as text, li (li)}
 												<li>{text}</li>
 											{/each}
-											{#if lines.length > PHRASE_ATTACKS_SHOWN}
-												<li>{t.moreAttacks(lines.length - PHRASE_ATTACKS_SHOWN)}</li>
+											{#if lines.length > shown}
+												<li class="more">
+													<Button
+														variant="quiet"
+														onclick={() =>
+															(expanded = { ...expanded, [key]: shown + PHRASE_ATTACKS_SHOWN })}
+														>{t.showMore}</Button
+													>
+												</li>
 											{/if}
 										</ul>
 									{/if}
