@@ -534,11 +534,11 @@ describe('passageStage: a whole passage played as one round', () => {
 			imported: { 'phrases.json': phraseFile() }
 		});
 		const definition = findExercise(PHRASE_EXERCISE_ID)!;
-		const index = passageIndices(definition).find((found) => found.key === `grid=${PHRASE_GRID_ID}`)!;
+		const index = passageIndices(definition).find(
+			(found) => found.key === `grid=${PHRASE_GRID_ID}`
+		)!;
 		const derivation = passageDerivation(definition.passages!.members.family)!;
-		const items = passageMembers(definition, index, {}).map((member) =>
-			derivation.itemOf(member)
-		);
+		const items = passageMembers(definition, index, {}).map((member) => derivation.itemOf(member));
 		const item = continuousRound(definition, index, {}, items, 0);
 		const plan = compilePlan(definition, item, definition.meter ?? METER_4_4, {
 			previewBeats: 0,

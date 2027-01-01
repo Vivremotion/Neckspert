@@ -1203,6 +1203,130 @@ try {
 		'en jeu libre, au-delà de ses premières consignes'
 	);
 
+	console.log('\nLa phrase sur la grille, au niveau choisi, jusqu’au bilan');
+	{
+		// The only catalog exercise whose levels the player picks.
+		const phrase = catalogExercises.find((e) => e.progression === 'manual');
+		const title = titleOf(phrase);
+		const page = await openApp('/library');
+		// A narrow display: the choice, the chart and the summary must hold.
+		await page.call('Emulation.setDeviceMetricsOverride', {
+			width: 380,
+			height: 700,
+			deviceScaleFactor: 2,
+			mobile: false
+		});
+		const chosen = await evaluate(
+			page.call,
+			`async () => {
+				const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+				const find = () => [...document.querySelectorAll('.title b')].find(
+					(b) => b.textContent.trim() === ${JSON.stringify(title)}
+				);
+				for (let i = 0; i < 100 && !find(); i++) await wait(50);
+				const row = find()?.closest('li');
+				if (!row) return { found: false };
+				const radios = [...row.querySelectorAll('input[type="radio"]')];
+				const labels = radios.map((r) => r.getAttribute('aria-label'));
+				radios[1]?.click();
+				await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+				const start = [...row.querySelectorAll('a')].find((a) => a.textContent.trim() === 'Commencer');
+				const href = start?.getAttribute('href') ?? null;
+				const overflow = document.scrollingElement.scrollWidth - window.innerWidth;
+				start?.click();
+				return { found: true, labels, href, overflow };
+			}`
+		);
+		check(assert(chosen.found, `« ${title} » a sa ligne dans la Bibliothèque`));
+		check(
+			assert(
+				chosen.labels?.join(',') === 'Niveau 1,Niveau 2',
+				`le choix numérote les niveaux à partir de 1 (${chosen.labels?.join(', ')})`
+			)
+		);
+		check(
+			assert(
+				chosen.href?.includes('level=2'),
+				`le niveau 2 choisi voyage dans l’adresse (${chosen.href})`
+			)
+		);
+		check(
+			assert(
+				chosen.overflow <= 1,
+				`la Bibliothèque tient en affichage étroit (${chosen.overflow} px de débord)`
+			)
+		);
+
+		// Play: the chart follows the transport through at least two changes, then quit to the summary.
+		const seen = await evaluate(
+			page.call,
+			`async () => {
+				const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+				const status = () => document.querySelector('[data-status]')?.getAttribute('data-status') ?? 'absent';
+				const button = (label) =>
+					[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === label && !b.disabled);
+				for (let i = 0; i < 100 && !button('Commencer'); i++) await wait(50);
+				button('Commencer')?.click();
+				const chords = [];
+				const statuses = [];
+				let last = null;
+				let awaited = false;
+				let recounted = false;
+				const until = Date.now() + 90000;
+				while (Date.now() < until) {
+					const now = status();
+					if (now !== last) {
+						statuses.push(now);
+						last = now;
+					}
+					const chord = document.querySelector('[data-testid="current-chord"]')?.textContent?.trim();
+					if (chord && chords.at(-1) !== chord) chords.push(chord);
+					if (now === 'paused') button('Reprendre')?.click();
+					// The first passage has settled once the next one is counted in.
+					if (now === 'awaiting') awaited = true;
+					if (now === 'count-in' && awaited) recounted = true;
+					if (recounted && new Set(chords).size >= 2) break;
+					await wait(50);
+				}
+				const narrow = document.scrollingElement.scrollWidth - window.innerWidth;
+				document.querySelector('a.leave')?.click();
+				for (let i = 0; i < 100 && !location.pathname.startsWith('/summary'); i++) await wait(50);
+				return {
+					chords,
+					statuses,
+					narrow,
+					url: location.pathname,
+					text: document.body.innerText,
+					texts: [...document.querySelectorAll('body *')]
+						.filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()))
+						.map((el) => ({ text: el.textContent.trim().slice(0, 60), fontSize: getComputedStyle(el).fontSize }))
+				};
+			}`
+		);
+		check(
+			assert(
+				new Set(seen.chords).size >= 2,
+				`la grille suit le temps sur au moins deux changements (${[...new Set(seen.chords)].join(' → ') || 'aucun'})`
+			)
+		);
+		check(
+			assert(seen.narrow <= 1, `le jeu tient en affichage étroit (${seen.narrow} px de débord)`)
+		);
+		check(
+			assert(seen.url.startsWith('/summary'), `le bilan s’ouvre après « Quitter » (${seen.url})`)
+		);
+		check(assert(seen.text.includes(title), `le bilan nomme « ${title} »`));
+		check(
+			assert(
+				seen.text.includes('Silence') || seen.text.includes('·'),
+				'le bilan détaille la phrase (silence ou attaques)'
+			)
+		);
+		noteTiny('app-phrase-summary', seen.texts);
+		noExceptions(page, 'phrase au niveau choisi');
+		await page.close();
+	}
+
 	console.log('\nFichier importé, depuis les Réglages');
 	{
 		const page = await openApp('/settings');

@@ -6,7 +6,10 @@
 	import { useAppServices } from '$lib/application/app';
 	import type { PlaySessionController } from '$lib/application/session/contract';
 	import { finishDestination } from '$lib/application/session/finishDestination';
-	import { sessionFromQuery, sessionLevelFromQuery } from '$lib/application/session/sessionFromQuery';
+	import {
+		sessionFromQuery,
+		sessionLevelFromQuery
+	} from '$lib/application/session/sessionFromQuery';
 	import PlayFrame from '$lib/ui/play/PlayFrame.svelte';
 	import { sessionPageMessages } from './messages';
 

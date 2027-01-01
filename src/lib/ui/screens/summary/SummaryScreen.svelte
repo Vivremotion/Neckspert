@@ -113,7 +113,8 @@
 		if (attack.midi === null && attack.admitted === null) {
 			parts.push(t.unreadable);
 		} else {
-			if (attack.midi !== null) parts.push(formatNote(spellPitch(pitchOfMidi(attack.midi), () => 0)));
+			if (attack.midi !== null)
+				parts.push(formatNote(spellPitch(pitchOfMidi(attack.midi), () => 0)));
 			if (attack.admitted === true) parts.push(t.admitted);
 			else if (attack.admitted === false) parts.push(t.foreign);
 		}

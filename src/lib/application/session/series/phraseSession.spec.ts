@@ -792,7 +792,12 @@ describe('the catalog phrase exercise (lot 4, section 4)', () => {
 			clarity: 0.9
 		});
 		// Let the passage (eight bars at 100 bpm) settle, then stop.
-		await runOnTransport(deps, () => deps.clock.now() >= firstBeatS + 8 * 4 * BEAT_S + 0.3, 0.01, 20000);
+		await runOnTransport(
+			deps,
+			() => deps.clock.now() >= firstBeatS + 8 * 4 * BEAT_S + 0.3,
+			0.01,
+			20000
+		);
 		controller.quit();
 		await drain();
 

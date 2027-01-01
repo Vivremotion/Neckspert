@@ -4,7 +4,13 @@ import type { ExerciseDefinition } from '$lib/domain/exercise/types';
 import { familyNamed, passageDerivation, type Member } from '$lib/domain/families';
 import { MEMBER_CONTENT, admittedMembers, type MemberContent } from '$lib/domain/judges';
 import { itemSet } from '$lib/domain/sets';
-import { Fraction, METER_4_4, wholePassageMode, type ResponseValue, type RoundPlan } from '$lib/domain/time';
+import {
+	Fraction,
+	METER_4_4,
+	wholePassageMode,
+	type ResponseValue,
+	type RoundPlan
+} from '$lib/domain/time';
 import type { ChordDiagramStyle, Locale, PlannedItem, PlannedPassage } from '$lib/domain/types';
 import type { StagePlace } from '$lib/application/sets/types';
 import type { LaneEntry } from '$lib/application/session/contract';
@@ -253,8 +259,7 @@ export function passageStage(input: {
 	// A round that plays its whole passage as one round tells its members' ranges, one band per
 	// member as the continuous composition compiles them; any other round tells none.
 	const continuous = wholePassageMode(plan.policy.pairing.mode);
-	const ranges =
-		continuous && place.bands.length === items.length ? place.bands : undefined;
+	const ranges = continuous && place.bands.length === items.length ? place.bands : undefined;
 	return {
 		prompt: presentPrompt(definition, item, locale, random, contentFields),
 		rounds: line.places.map((placed, rank) => ({

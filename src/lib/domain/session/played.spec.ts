@@ -609,8 +609,22 @@ describe('summarizePlayed, the detail of a phrase passage', () => {
 				passage: 's:0',
 				attacks: [
 					{ change: 0, symbol: 'Dm7', midi: 65, admitted: true, placement: 'inside', offsetMs: 0 },
-					{ change: 4, symbol: 'Cmaj7', midi: 71, admitted: false, placement: 'inside', offsetMs: -30 },
-					{ change: 4, symbol: 'Cmaj7', midi: 71, admitted: true, placement: 'outside', offsetMs: null }
+					{
+						change: 4,
+						symbol: 'Cmaj7',
+						midi: 71,
+						admitted: false,
+						placement: 'inside',
+						offsetMs: -30
+					},
+					{
+						change: 4,
+						symbol: 'Cmaj7',
+						midi: 71,
+						admitted: true,
+						placement: 'outside',
+						offsetMs: null
+					}
 				]
 			}
 		]);

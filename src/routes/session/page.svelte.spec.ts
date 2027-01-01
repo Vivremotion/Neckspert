@@ -58,9 +58,7 @@ describe('/session page, an exercise alone', () => {
 		const startExercise = vi.fn(async () => idleController());
 		const services = createFakeAppServices({ startExercise });
 		render(SessionHarness, { props: { services } });
-		await waitFor(() =>
-			expect(startExercise).toHaveBeenCalledWith('grid-reading', { level: 2 })
-		);
+		await waitFor(() => expect(startExercise).toHaveBeenCalledWith('grid-reading', { level: 2 }));
 	});
 
 	it.each([['?exercise=grid-reading&level=abc'], ['?exercise=grid-reading&level=0']])(
