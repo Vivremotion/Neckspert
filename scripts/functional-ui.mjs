@@ -545,7 +545,15 @@ try {
 	console.log('\nMode 2 /dev/identify');
 	{
 		const call = await open('http://127.0.0.1:5180/dev/identify');
-		await delay(400);
+		// The cold dev server can still be compiling while the page is already open.
+		await evaluate(
+			call,
+			`async () => {
+			for (let i=0; i<100 && !document.querySelector('.answer-keys button'); i++)
+				await new Promise(resolve => setTimeout(resolve, 50));
+			return Boolean(document.querySelector('.answer-keys button'));
+		}`
+		);
 		const before = await evaluate(
 			call,
 			`() => {
