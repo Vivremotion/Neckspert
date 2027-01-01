@@ -4,7 +4,7 @@ import type { ExerciseDefinition } from '$lib/domain/exercise/types';
 import { familyNamed, passageDerivation, type Member } from '$lib/domain/families';
 import { MEMBER_CONTENT, admittedMembers, type MemberContent } from '$lib/domain/judges';
 import { itemSet } from '$lib/domain/sets';
-import { Fraction, METER_4_4, type ResponseValue, type RoundPlan } from '$lib/domain/time';
+import { Fraction, METER_4_4, wholePassageMode, type ResponseValue, type RoundPlan } from '$lib/domain/time';
 import type { ChordDiagramStyle, Locale, PlannedItem, PlannedPassage } from '$lib/domain/types';
 import type { StagePlace } from '$lib/application/sets/types';
 import type { LaneEntry } from '$lib/application/session/contract';
@@ -40,6 +40,13 @@ export interface PassageStageModel {
 	picture: Picture | null;
 	verdict: StageVerdict | null;
 	chordDiagram: ChordDiagramStyle;
+	/**
+	 * The member ranges of a round that plays its whole passage as one round, in beats from the
+	 * series' start, as the transport gives them: the views that draw a passage follow the
+	 * change on show with them. Absent for a round served member by member, and before the
+	 * round opens (no band is placed yet).
+	 */
+	ranges?: readonly { fromBeat: number; untilBeat: number }[];
 }
 
 type Way = PassageRound['way'];
@@ -243,6 +250,11 @@ export function passageStage(input: {
 	const drawsAdmitted = picture !== undefined && CONTENT_PICTURES.includes(picture);
 	const line = lineOf(definition, round, items);
 	const labels = labelsOf(line, item, items, locale, random, contentFields);
+	// A round that plays its whole passage as one round tells its members' ranges, one band per
+	// member as the continuous composition compiles them; any other round tells none.
+	const continuous = wholePassageMode(plan.policy.pairing.mode);
+	const ranges =
+		continuous && place.bands.length === items.length ? place.bands : undefined;
 	return {
 		prompt: presentPrompt(definition, item, locale, random, contentFields),
 		rounds: line.places.map((placed, rank) => ({
@@ -257,6 +269,7 @@ export function passageStage(input: {
 		history: place.history,
 		picture: drawsAdmitted ? admittedPicture(definition, round, items, plan, settled) : null,
 		verdict: settled && stageVerdict(plan, settled, locale, random),
-		chordDiagram: input.chordDiagram
+		chordDiagram: input.chordDiagram,
+		...(ranges !== undefined && { ranges })
 	};
 }

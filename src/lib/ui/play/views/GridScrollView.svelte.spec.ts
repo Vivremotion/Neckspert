@@ -193,3 +193,41 @@ describe('GridScrollView', () => {
 		expect(screen.getByText('I Only Have Eyes for You')).toBeTruthy();
 	});
 });
+
+describe('GridScrollView, a whole passage played as one round', () => {
+	/** The iohefy-a line as one continuous round started on beat 8, its member ranges told. */
+	function continuous() {
+		const base = model({ index: 0, anchorBeat: 8 });
+		const ranges = base.rounds.map((round) => ({
+			fromBeat: 8 + round.at,
+			untilBeat: 8 + round.at + round.length
+		}));
+		return { ...base, ranges };
+	}
+
+	it('shows the change the beat is on, the next one beside it', () => {
+		const controller = new StageController();
+		controller.view.status = 'awaiting';
+		controller.nowBeat = 8.5;
+		render(GridScrollView, { props: { controller, model: continuous() } });
+		expect(screen.getByTestId('current-chord').textContent?.trim()).toBe('Dm7');
+		expect(screen.getByTestId('next-chord').textContent?.replace(/\s+/g, '')).toBe('→G7');
+		cleanup();
+		// The boundary within the bar belongs to the new change: F7 starts on beat 3 of bar 6.
+		const later = new StageController();
+		later.view.status = 'awaiting';
+		later.nowBeat = 30;
+		render(GridScrollView, { props: { controller: later, model: continuous() } });
+		expect(screen.getByTestId('current-chord').textContent?.trim()).toBe('F7');
+		expect(screen.getByTestId('next-chord').textContent?.replace(/\s+/g, '')).toBe('→Em7');
+	});
+
+	it('shows the grid from its start before the passage, the first change next', () => {
+		const controller = new StageController();
+		controller.view.status = 'awaiting';
+		controller.nowBeat = 7.5;
+		render(GridScrollView, { props: { controller, model: continuous() } });
+		expect(screen.queryByTestId('current-chord')).toBeNull();
+		expect(screen.getByTestId('next-chord').textContent?.replace(/\s+/g, '')).toBe('→Dm7');
+	});
+});

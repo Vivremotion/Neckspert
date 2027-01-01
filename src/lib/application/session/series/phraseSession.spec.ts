@@ -608,3 +608,92 @@ describe('a phrase session from an imported file (task 10)', () => {
 		expect(reopenedLine?.passed).toBe(0);
 	});
 });
+
+describe('the chart of a continuous passage (lot 4, section 2)', () => {
+	afterEach(() => {
+		loadDefinitions({ catalog: CATALOG_FILES });
+	});
+
+	interface StageModel {
+		rounds: { at: number; length: number; label: string }[];
+		index: number;
+		anchorBeat: number | null;
+		ranges?: { fromBeat: number; untilBeat: number }[];
+	}
+
+	function stageOf(controller: PlaySessionController): { view: string; model: StageModel } | null {
+		return controller.view.stage as { view: string; model: StageModel } | null;
+	}
+
+	it('draws the grid from the count-in, follows the beat, and reads two passages to the stop', async () => {
+		const session = await startPhraseSession(2);
+		const { controller, deps } = session;
+
+		// The round open: the chart view, the line of the grid, and the member ranges the
+		// transport gives (Dm7 from the first beat, G7 one beat later at 100 bpm).
+		const opened = stageOf(controller);
+		expect(opened?.view).toBe('grid-scroll');
+		const first = opened!.model;
+		expect(first.rounds.map((round) => round.label)).toEqual(['Dm7', 'G7']);
+		expect(first.index).toBe(0);
+		expect(first.ranges).toHaveLength(2);
+		expect(first.ranges![0].fromBeat).toBeCloseTo(first.anchorBeat!, 6);
+		expect(first.ranges![1].fromBeat - first.ranges![0].fromBeat).toBeCloseTo(1, 6);
+		expect(first.ranges![1].untilBeat - first.ranges![1].fromBeat).toBeCloseTo(3, 6);
+
+		// A Si on the change, then the passage settles.
+		await emitAt(session, session.changeS, B_MIDI);
+		await runOnTransport(deps, () => deps.clock.now() >= session.endS + 0.3, 0.01, 5000);
+
+		// The next passage opens later on the same transport, its own ranges.
+		await runOnTransport(
+			deps,
+			() => {
+				const model = stageOf(controller)?.model;
+				return (
+					controller.view.status === 'awaiting' &&
+					model?.ranges !== undefined &&
+					model.ranges[0].fromBeat > first.ranges![0].fromBeat + 0.5
+				);
+			},
+			0.01,
+			20000
+		);
+		const second = stageOf(controller)!.model;
+		expect(second.rounds.map((round) => round.label)).toEqual(['Dm7', 'G7']);
+		expect(second.ranges![0].fromBeat).toBeGreaterThan(first.ranges![0].fromBeat);
+
+		// Pause cuts the passage under way; the pause page covers the field.
+		controller.pause();
+		await drain();
+		expect(controller.view.status).toBe('paused');
+
+		// Resume: the counted bar shows the waiting model, no range placed yet…
+		controller.resume();
+		await runOnTransport(
+			deps,
+			() => {
+				const model = stageOf(controller)?.model;
+				return controller.view.status === 'count-in' && model !== undefined && model !== second;
+			},
+			0.01,
+			20000
+		);
+		expect(stageOf(controller)?.model.ranges).toBeUndefined();
+		// …then the new passage opens with its ranges (the reprise).
+		await runOnTransport(deps, () => controller.view.status === 'awaiting', 0.01, 20000);
+		const resumed = stageOf(controller)!.model;
+		expect(resumed.ranges).toHaveLength(2);
+		expect(resumed.rounds.map((round) => round.label)).toEqual(['Dm7', 'G7']);
+
+		// The stop: quit, and the summary reads what the settled passage kept.
+		controller.quit();
+		await drain();
+		const attempts = await deps.attempts.listBySession(controller.sessionId);
+		expect(attempts).toHaveLength(1);
+		const summary = await session.services.sessionSummary(controller.sessionId);
+		const line = summary.exercises.find((e) => e.exerciseId === PHRASE_EXERCISE_ID);
+		expect(line?.phrase).toEqual({ attacks: 1, readable: 1, admitted: 1, placed: 1 });
+		expect(line?.graded).toBe(0);
+	});
+});

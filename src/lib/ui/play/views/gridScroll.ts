@@ -35,9 +35,16 @@ export interface GridPlacement {
  * announced at least a beat ahead, and the verdict of each round played (from the model's
  * history, at the round's beat). Before its round opens, the model's `anchorBeat` is null: the
  * grid shows from its start, the round next.
+ *
+ * A round that plays its whole passage as one round tells its members' ranges on the transport
+ * (`ranges`, in beats from the series' start): the change on show then follows the beat through
+ * them, a boundary belonging to the new one, instead of standing on the round's rank.
  */
 export function gridPlacement(
-	model: Pick<PassageStageModel, 'rounds' | 'beatsPerBar' | 'index' | 'anchorBeat' | 'history'>,
+	model: Pick<
+		PassageStageModel,
+		'rounds' | 'beatsPerBar' | 'index' | 'anchorBeat' | 'history' | 'ranges'
+	>,
 	input: {
 		nowBeat: number;
 		visibleBars: number;
@@ -45,14 +52,39 @@ export function gridPlacement(
 		barsBefore?: number;
 	}
 ): GridPlacement {
-	const { rounds, beatsPerBar, index, anchorBeat, history } = model;
+	const { rounds, beatsPerBar, index, anchorBeat, history, ranges } = model;
 	const { nowBeat } = input;
 	if (rounds.length === 0) return { bars: [], current: null, next: null, nextAnnounced: false };
-	const opened = anchorBeat !== null;
-	const current = opened ? index : null;
-	const nextIndex = opened ? index + 1 : index;
-	const next = nextIndex < rounds.length ? nextIndex : null;
-	const start = opened ? anchorBeat - rounds[index].at : null;
+	const continuous = ranges !== undefined && ranges.length === rounds.length;
+	let current: number | null;
+	let next: number | null;
+	let start: number | null;
+	if (continuous) {
+		start = ranges[0].fromBeat;
+		// The last range the beat has reached; contiguous ranges make it the one on show.
+		let k = -1;
+		for (let i = 0; i < ranges.length; i++) {
+			if (nowBeat >= ranges[i].fromBeat - BEAT_TOLERANCE) k = i;
+			else break;
+		}
+		if (k < 0) {
+			current = null;
+			next = 0;
+		} else if (nowBeat < ranges[k].untilBeat - BEAT_TOLERANCE) {
+			current = k;
+			next = k + 1 < rounds.length ? k + 1 : null;
+		} else {
+			// Past the last range: the last change stays on show until the next model.
+			current = rounds.length - 1;
+			next = null;
+		}
+	} else {
+		const opened = anchorBeat !== null;
+		current = opened ? index : null;
+		const nextIndex = opened ? index + 1 : index;
+		next = nextIndex < rounds.length ? nextIndex : null;
+		start = opened ? anchorBeat - rounds[index].at : null;
+	}
 	const nextAnnounced =
 		next !== null && start !== null && start + rounds[next].at - nowBeat <= 1 + BEAT_TOLERANCE;
 

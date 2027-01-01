@@ -103,3 +103,93 @@ describe('gridPlacement', () => {
 		}
 	});
 });
+
+describe('gridPlacement, a whole passage played as one round', () => {
+	// iohefy-a started on beat 8 and played as one continuous round: each member's range in
+	// beats from the series' start, as the transport gives them (Dm7 [8,12), G7 [12,16), …,
+	// Cmaj7 [24,30) spanning two bars, F7 [30,32) starting on beat 3 of a bar).
+	const RANGES = IOHEFY.map(({ at, length }) => ({
+		fromBeat: 8 + at,
+		untilBeat: 8 + at + length
+	}));
+	const continuous = (nowBeat: number, rounds = IOHEFY, ranges = RANGES) =>
+		gridPlacement(
+			{ rounds, beatsPerBar: 4, index: 0, anchorBeat: 8, history: [], ranges },
+			{ nowBeat, visibleBars: 4 }
+		);
+
+	it('follows the beat through the changes, a boundary belonging to the new one', () => {
+		expect(continuous(8).current).toBe(0);
+		expect(continuous(11.999).current).toBe(0);
+		// The boundary within the bar: F7 starts on beat 3 of bar 6 (beat 30), not on a bar line.
+		expect(continuous(29.999).current).toBe(4);
+		expect(continuous(30).current).toBe(5);
+		expect(continuous(30).next).toBe(6);
+		// Cmaj7 spans bars 5 and 6: still the change on show in the second bar.
+		expect(continuous(27).current).toBe(4);
+		expect(continuous(24).current).toBe(4);
+		expect(continuous(23.999).current).toBe(3);
+	});
+
+	it('before the passage, shows the grid from its start, the first change next', () => {
+		const p = continuous(7.5);
+		expect(p.current).toBeNull();
+		expect(p.next).toBe(0);
+		expect(p.bars.map((bar) => bar.bar)).toEqual([0, 1, 2, 3]);
+		expect(p.bars[0].cells[0]).toMatchObject({ change: 0, state: 'next' });
+	});
+
+	it('after the last change, keeps it on show and names no next', () => {
+		const p = continuous(40);
+		expect(p.current).toBe(IOHEFY.length - 1);
+		expect(p.next).toBeNull();
+		expect(p.nextAnnounced).toBe(false);
+	});
+
+	it('announces the next change once it is a beat away or less', () => {
+		expect(continuous(10.5).nextAnnounced).toBe(false);
+		expect(continuous(11).nextAnnounced).toBe(true);
+	});
+
+	it('scrolls bar by bar behind the change on show', () => {
+		expect(continuous(27).bars.map((bar) => bar.bar)).toEqual([4, 5, 6, 7]);
+	});
+
+	it('keeps two consecutive ranges of one symbol as two distinct cells', () => {
+		const rounds = [
+			{ at: 0, length: 2, label: 'Dm7', way: null },
+			{ at: 2, length: 2, label: 'Dm7', way: null },
+			{ at: 4, length: 4, label: 'G7', way: null }
+		];
+		const ranges = [
+			{ fromBeat: 8, untilBeat: 10 },
+			{ fromBeat: 10, untilBeat: 12 },
+			{ fromBeat: 12, untilBeat: 16 }
+		];
+		const p = continuous(10, rounds, ranges);
+		expect(p.current).toBe(1);
+		const cells = p.bars.flatMap((bar) => bar.cells);
+		expect(cells.filter((cell) => cell.symbol === 'Dm7')).toHaveLength(2);
+		expect(cells.map((cell) => cell.change)).toEqual([0, 1, 2]);
+	});
+
+	it('places a second passage on its own ranges', () => {
+		// The same grid played again from beat 48: the model of the second passage alone.
+		const second = RANGES.map((r) => ({ fromBeat: r.fromBeat + 40, untilBeat: r.untilBeat + 40 }));
+		const p = gridPlacement(
+			{ rounds: IOHEFY, beatsPerBar: 4, index: 0, anchorBeat: 48, history: [], ranges: second },
+			{ nowBeat: 52, visibleBars: 4 }
+		);
+		expect(p.current).toBe(1);
+		expect(p.bars.map((bar) => bar.bar)).toEqual([1, 2, 3, 4]);
+	});
+
+	it('falls back to the round on show when no range is told (before the round opens)', () => {
+		const p = gridPlacement(
+			{ rounds: IOHEFY, beatsPerBar: 4, index: 0, anchorBeat: null, history: [] },
+			{ nowBeat: 5, visibleBars: 4 }
+		);
+		expect(p.current).toBeNull();
+		expect(p.next).toBe(0);
+	});
+});
