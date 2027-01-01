@@ -333,6 +333,9 @@ describe('limits', () => {
 		const ranges = buildPhraseRanges(take);
 		const times = attacks.map((a) => a.timeSec);
 		const placed = placeDetectedAttacks(times, ranges, 100, [1, 2, 3, 4], 30);
-		expect(placed).toHaveLength(64);
+		// The passage is 2.4s (4 beats at 100bpm). Attacks at i*0.15 for i=0..15
+		// fall within [0, 2.4); the rest are outside the passage and rejected,
+		// as PhrasePairing.offer rejects them.
+		expect(placed).toHaveLength(16);
 	});
 });

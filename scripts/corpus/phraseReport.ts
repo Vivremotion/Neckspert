@@ -22,6 +22,8 @@ export interface DetectedAttack {
 	placement: 'inside' | 'outside' | null;
 	/** Signed placement offset in ms, null when no position is associated. */
 	offsetMs: number | null;
+	/** When the reading arrived during playback, in WAV seconds. Absent on the ideal path. */
+	arrivalS?: number;
 }
 
 export interface PathReportInput {
