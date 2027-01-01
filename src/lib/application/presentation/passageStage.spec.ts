@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { passageMembers, passageIndices } from '$lib/domain/exercise/passage/indices';
 import { compilePassageRound, firstEach, passageRound } from '$lib/domain/exercise/passage/round';
 import type { ExerciseDefinition, PromptPresentation } from '$lib/domain/exercise/types';
@@ -16,6 +16,7 @@ import { gridById, gridChanges, gridFromJson, registerGrid, triadOf } from '$lib
 import { CONTENT_JUDGES, type MemberContent } from '$lib/domain/judges';
 import { itemSet } from '$lib/domain/sets';
 import type { ResponseValue, RoundPlan } from '$lib/domain/time';
+import { Fraction, METER_4_4 } from '$lib/domain/time';
 import type { PlannedItem, PlannedPassage } from '$lib/domain/types';
 import { CHANGES_EXERCISES, alternatingGrid } from '$lib/testing/changesPassages';
 import { GESTURE_CLIMB, GESTURE_JAM, GESTURE_LINK, GESTURE_ZONE } from '$lib/testing/catalog';
@@ -24,6 +25,12 @@ import { SET_PRESENTERS, VIEW_PRESENTERS } from '$lib/application/sets';
 import { passageStage } from './passageStage';
 import { presentationProblem, screenProblem } from './validate';
 import type { Picture } from './pictures';
+import { CATALOG_FILES } from '$lib/composition/catalogFiles';
+import { loadDefinitions } from '$lib/composition/definitions';
+import { continuousRound } from '$lib/domain/exercise/passage/continuous';
+import { findExercise } from '$lib/domain/exercise/registry';
+import { compilePlan } from '$lib/application/session/series/compilePlan';
+import { PHRASE_EXERCISE_ID, PHRASE_GRID_ID, phraseFile } from '$lib/testing/phraseDefinition';
 
 const G_B_E = [3, 2, 1] as const;
 
@@ -512,5 +519,85 @@ describe('passageStage: a long passage', () => {
 		// Another passage of the same index has its own line.
 		show(LONG, passageOf(LONG, `grid=${LONG_GRID}`, {}, 's:again')[0], null, plan);
 		expect(position).toHaveBeenCalledTimes(512);
+	});
+});
+
+describe('passageStage: a whole passage played as one round', () => {
+	afterEach(() => {
+		loadDefinitions({ catalog: CATALOG_FILES });
+	});
+
+	/** The phrase exercise of the synthetic file, its continuous round and its composed plan. */
+	function phraseRound() {
+		loadDefinitions({
+			catalog: CATALOG_FILES,
+			imported: { 'phrases.json': phraseFile() }
+		});
+		const definition = findExercise(PHRASE_EXERCISE_ID)!;
+		const index = passageIndices(definition).find(
+			(found) => found.key === `grid=${PHRASE_GRID_ID}`
+		)!;
+		const derivation = passageDerivation(definition.passages!.members.family)!;
+		const items = passageMembers(definition, index, {}).map((member) => derivation.itemOf(member));
+		const item = continuousRound(definition, index, {}, items, 0);
+		const plan = compilePlan(definition, item, definition.meter ?? METER_4_4, {
+			previewBeats: 0,
+			fromRunStart: null
+		});
+		return { definition, item, items, plan };
+	}
+
+	/** The bands the series places for the round: each expectation's range in beats. */
+	function bandsOf(definition: ExerciseDefinition, plan: RoundPlan, origin: number) {
+		const unit = (definition.meter ?? METER_4_4).unit;
+		const beats = (f: Fraction) => f.div(unit).toNumber();
+		return plan.expectations.flatMap((e) =>
+			e.at === null || e.span === 'point'
+				? []
+				: [{ fromBeat: origin + beats(e.at), untilBeat: origin + beats(e.span.until) }]
+		);
+	}
+
+	it('tells the member ranges of the continuous round, one per change, with their symbols', () => {
+		const { definition, item, items, plan } = phraseRound();
+		const origin = 8;
+		const bands = bandsOf(definition, plan, origin);
+		const model = passageStage({
+			definition,
+			item,
+			plan,
+			settled: null,
+			place: { anchorBeat: origin, promptBeat: origin - 1, history: [], bands },
+			beatsPerBar: 4,
+			chordDiagram: 'grid',
+			locale: 'fr',
+			random: () => 0
+		});
+		expect(model.ranges).toEqual(bands);
+		expect(model.ranges).toHaveLength(items.length);
+		expect(model.index).toBe(0);
+		// One cell per change of the grid, written with its symbol.
+		expect(model.rounds.map((round) => round.label)).toEqual(
+			gridChanges(gridById(PHRASE_GRID_ID)).map((change) => change.symbol)
+		);
+	});
+
+	it('tells no range before the round opens, nor to a round served member by member', () => {
+		const { definition, item, plan } = phraseRound();
+		const waiting = passageStage({
+			definition,
+			item,
+			plan,
+			settled: null,
+			place: { anchorBeat: null, promptBeat: null, history: [], bands: [] },
+			beatsPerBar: 4,
+			chordDiagram: 'grid',
+			locale: 'fr',
+			random: () => 0
+		});
+		expect(waiting.ranges).toBeUndefined();
+		// A gesture round, served member by member, keeps no range either.
+		const rounds = passageOf(CLIMB, 'grid=iohefy-a;strings=3,2,1', { direction: 'up' });
+		expect(show(CLIMB, rounds[2]).ranges).toBeUndefined();
 	});
 });

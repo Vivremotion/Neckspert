@@ -14,7 +14,7 @@ A fretboard-memory trainer for guitarists, built as a rhythm game. The player he
 
 ## Manual levels and continuous phrases
 
-`startExercise(id, { level })` takes a one-based manual level. Without a choice, including in routines, use level 1. Never advance or persist a manual exercise level. A continuous phrase composes the passage into one round. The `phrase` verdict has nullable success and correctness, including for silence. Count attacks from the versioned report and exclude descriptive attempts from graded outcomes. See `docs/fichiers-de-definitions.md` and `src/lib/application/session/series/phraseSession.spec.ts` for the import-to-summary contract.
+`startExercise(id, { level })` takes a one-based manual level. Without a choice, including in routines, use level 1. Never advance or persist a manual exercise level. A continuous phrase composes the passage into one round. The `phrase` verdict has nullable success and correctness, including for silence. Count attacks from the versioned report and exclude descriptive attempts from graded outcomes. The Library offers the level choice (numbered from 1, carried in the session address `&level=<n>`, never written to preferences); the `grid-scroll` view follows a continuous passage by the transport's own instants (`PassageStageModel.ranges`); the summary details each phrase attack per passage (`PlayedExercise.phrasePassages`). See `docs/fichiers-de-definitions.md` and `src/lib/application/session/series/phraseSession.spec.ts` for the import-to-summary contract.
 
 ## Commands
 

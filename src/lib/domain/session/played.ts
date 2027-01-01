@@ -4,6 +4,7 @@ import {
 	type Attempt,
 	type Execution,
 	type ExerciseId,
+	type PhrasePassageDetail,
 	type PlayedExercise
 } from '$lib/domain/types';
 import {
@@ -20,6 +21,47 @@ interface Played {
 }
 
 const keyOf = ({ exerciseId, scope }: Played) => `${exerciseId}\u0000${scope ?? ''}`;
+
+/**
+ * The symbol of the change an attack belongs to: the one conserved in the item at play time.
+ * Null when none was conserved (items stored before, another set's items): the rank is told
+ * instead, and the grid of today is never read — it may have been replaced under the same id.
+ */
+function changeSymbol(attempt: Attempt, rank: number): string | null {
+	const data = attempt.data as { passage?: { items?: readonly unknown[] } } | null;
+	const item = data?.passage?.items?.[rank] as { symbol?: unknown } | undefined;
+	return typeof item?.symbol === 'string' ? item.symbol : null;
+}
+
+/** The pitch an answer names, as MIDI; null when it names none. */
+function midiOf(answer: unknown): number | null {
+	if (typeof answer !== 'object' || answer === null) return null;
+	const midi = (answer as { midi?: unknown }).midi;
+	return typeof midi === 'number' && Number.isInteger(midi) ? midi : null;
+}
+
+/**
+ * The ranges a conserved plan record knows, as change ranks; null when the plan is absent or
+ * unreadable. A phrase round takes one range per member, so a range's rank is its expectation's.
+ * Anything but ranges (a point, free time) makes the record unreadable here: no silence invented.
+ */
+function planRangeCount(attempt: Attempt): number | null {
+	const plan = attempt.plan as { expectations?: unknown } | null;
+	if (typeof plan !== 'object' || plan === null || !Array.isArray(plan.expectations)) return null;
+	for (const expectation of plan.expectations) {
+		if (typeof expectation !== 'object' || expectation === null) return null;
+		const { at, span } = expectation as { at?: unknown; span?: unknown };
+		if (
+			typeof at !== 'string' ||
+			typeof span !== 'object' ||
+			span === null ||
+			typeof (span as { until?: unknown }).until !== 'string'
+		) {
+			return null;
+		}
+	}
+	return plan.expectations.length === 0 ? null : plan.expectations.length;
+}
 
 /**
  * Whether a passage passed: the share of its graded changes right and in time of at least
@@ -91,8 +133,9 @@ export function summarizePlayed(input: {
 		const graded = rounds.filter(isGraded);
 		const passed = graded.filter((attempt) => attempt.success === true);
 		// The descriptive counts of the line's phrase rounds, summed from their reports; each
-		// attack counted once, after its revisions.
+		// attack counted once, after its revisions. Each passage also keeps its detail.
 		let phrase: PhraseCounts | undefined;
+		let phrasePassages: PhrasePassageDetail[] | undefined;
 		for (const attempt of rounds) {
 			const report = phraseReportOf(attempt.verdict);
 			if (!report) continue;
@@ -104,6 +147,26 @@ export function summarizePlayed(input: {
 				admitted: sum.admitted + counts.admitted,
 				placed: sum.placed + counts.placed
 			};
+			const data = attempt.data as { passage?: { id?: unknown } } | null;
+			const rangeCount = planRangeCount(attempt);
+			(phrasePassages ??= []).push({
+				passage: typeof data?.passage?.id === 'string' ? data.passage.id : '',
+				attacks: report.attacks.map((attack) => ({
+					change: attack.expectation,
+					symbol: changeSymbol(attempt, attack.expectation),
+					readable: attack.readable,
+					midi: attack.judged === null ? null : midiOf(attack.judged.answer),
+					admitted: attack.judged?.correct ?? null,
+					placement: attack.placement,
+					offsetMs: attack.offsetMs
+				})),
+				...(rangeCount !== null && {
+					ranges: Array.from({ length: rangeCount }, (_, change) => ({
+						change,
+						symbol: changeSymbol(attempt, change)
+					}))
+				})
+			});
 		}
 		return [
 			{
@@ -112,6 +175,7 @@ export function summarizePlayed(input: {
 				graded: graded.length,
 				passed: passed.length,
 				...(phrase && { phrase }),
+				...(phrasePassages && { phrasePassages }),
 				level,
 				tempo: first === null || last === null ? null : { first, last },
 				inPassages: changes.length > 0,

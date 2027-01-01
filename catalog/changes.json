@@ -1022,6 +1022,94 @@
 				"fr": "Joue la grille comme tu veux : n’importe quelle forme, n’importe quel rythme. Seul l’accord compte.",
 				"en": "Play the chart as you like: any shape, any rhythm. Only the chord counts."
 			}
+		},
+		{
+			"id": "grid-phrase",
+			"title": {
+				"fr": "Phrase sur la grille",
+				"en": "Phrase on the chart"
+			},
+			"practices": "grid-reading",
+			"progression": "manual",
+			"tempo": 100,
+			"params": {
+				"windows": {
+					"perfectMs": 30
+				}
+			},
+			"levels": [
+				{
+					"params": {
+						"windows.perfectMs": 30
+					}
+				},
+				{
+					"params": {
+						"windows.perfectMs": 20
+					}
+				}
+			],
+			"passages": {
+				"of": {
+					"grid": ["iohefy-a"]
+				},
+				"members": {
+					"family": "grid-changes"
+				},
+				"scope": "grid"
+			},
+			"round": {
+				"prompt": {
+					"lead": 1
+				},
+				"countEndsOn": "target",
+				"expectations": [
+					{
+						"at": {
+							"beats": 0
+						},
+						"until": {
+							"beats": {
+								"item": "change-beats"
+							}
+						},
+						"sensor": "note",
+						"content": {
+							"family": "pitch-classes",
+							"of": "change-triad"
+						},
+						"window": {
+							"ms": {
+								"param": "windows.perfectMs"
+							}
+						}
+					}
+				],
+				"length": {
+					"beats": {
+						"item": "change-beats"
+					}
+				},
+				"policy": {
+					"unit": "response",
+					"verdict": "phrase",
+					"correction": false,
+					"pairing": {
+						"mode": "phrase",
+						"divisions": [1, 2, 3, 4]
+					}
+				}
+			},
+			"view": "grid-scroll",
+			"presentation": {
+				"primary": "{symbol}",
+				"secondary": "{title}",
+				"target": "{symbol}"
+			},
+			"howTo": {
+				"fr": "Improvise sur la grille : joue des notes de la triade de l’accord courant, à ton rythme, silences compris. Le bilan détaille chaque attaque.",
+				"en": "Improvise on the chart: play notes of the current chord's triad, at your own rhythm, silences included. The summary details each attack."
+			}
 		}
 	]
 }

@@ -205,7 +205,8 @@ describe('passage derivations', () => {
 			passageDerivation('grid-changes')!.itemOf(FAMILIES['grid-changes'].member('blues-f#3')!)
 		).toEqual({
 			grid: 'blues-f',
-			index: 3
+			index: 3,
+			symbol: 'Bb7'
 		});
 	});
 });

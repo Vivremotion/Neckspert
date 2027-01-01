@@ -1052,6 +1052,104 @@ exports[`keeps grid-in-zone as it is 1`] = `
 }
 `;
 
+exports[`keeps grid-phrase as it is 1`] = `
+{
+  "howTo": {
+    "en": "Improvise on the chart: play notes of the current chord's triad, at your own rhythm, silences included. The summary details each attack.",
+    "fr": "Improvise sur la grille : joue des notes de la triade de l’accord courant, à ton rythme, silences compris. Le bilan détaille chaque attaque.",
+  },
+  "id": "grid-phrase",
+  "levels": [
+    {
+      "params": {
+        "windows.perfectMs": 30,
+      },
+    },
+    {
+      "params": {
+        "windows.perfectMs": 20,
+      },
+    },
+  ],
+  "params": {
+    "windows": {
+      "perfectMs": 30,
+    },
+  },
+  "passages": {
+    "members": {
+      "family": "grid-changes",
+    },
+    "of": {
+      "grid": [
+        "iohefy-a",
+      ],
+    },
+    "scope": "grid",
+  },
+  "practices": "grid-reading",
+  "presentation": {
+    "primary": "{symbol}",
+    "secondary": "{title}",
+    "target": "{symbol}",
+  },
+  "progression": "manual",
+  "round": {
+    "countEndsOn": "target",
+    "expectations": [
+      {
+        "at": {
+          "beats": 0,
+        },
+        "content": {
+          "family": "pitch-classes",
+          "of": "change-triad",
+        },
+        "sensor": "note",
+        "until": {
+          "beats": {
+            "item": "change-beats",
+          },
+        },
+        "window": {
+          "ms": {
+            "param": "windows.perfectMs",
+          },
+        },
+      },
+    ],
+    "length": {
+      "beats": {
+        "item": "change-beats",
+      },
+    },
+    "policy": {
+      "correction": false,
+      "pairing": {
+        "divisions": [
+          1,
+          2,
+          3,
+          4,
+        ],
+        "mode": "phrase",
+      },
+      "unit": "response",
+      "verdict": "phrase",
+    },
+    "prompt": {
+      "lead": 1,
+    },
+  },
+  "tempo": 100,
+  "title": {
+    "en": "Phrase on the chart",
+    "fr": "Phrase sur la grille",
+  },
+  "view": "grid-scroll",
+}
+`;
+
 exports[`keeps grid-reading as it is 1`] = `
 {
   "howTo": {

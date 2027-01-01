@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { responseAttempt, type AttemptOverrides } from '$lib/testing/attempts';
 import { roundMemberContents } from '$lib/domain/exercise/passage/contents';
 import { passageRound } from '$lib/domain/exercise/passage/round';
-import { gridById, gridChanges } from '$lib/domain/grid';
+import { gridById, gridChanges, gridFromJson, registerGrid } from '$lib/domain/grid';
 import type { Attempt, ResponseVerdict } from '$lib/domain/types';
 import { GESTURE_JAM, RHYTHM_OFFBEATS } from '$lib/testing/catalog';
 import { shapeId } from '$lib/testing/shapes';
@@ -535,5 +535,309 @@ describe('summarizePlayed, phrase rounds', () => {
 			]
 		});
 		expect(lines[0].phrase).toBeUndefined();
+	});
+});
+
+describe('summarizePlayed, the detail of a phrase passage', () => {
+	/** A phrase attempt on a grid, its passage and items conserved as the recorder writes them. */
+	function gridPhrase(
+		id: number,
+		attacks: object[],
+		over: {
+			items?: unknown;
+			passageId?: string;
+			exerciseId?: string;
+			data?: unknown;
+			plan?: unknown;
+		} = {}
+	): Attempt {
+		// Items as the recorder conserves them since the symbols are kept at play time.
+		const items =
+			over.items === undefined
+				? IOHEFY.map((change, index) => ({ grid: 'iohefy-a', index, symbol: change.symbol }))
+				: over.items;
+		return responseAttempt({
+			id,
+			sessionId: 's1',
+			exerciseId: over.exerciseId ?? GESTURE_JAM.id,
+			skill: 'grid-reading',
+			cardKey: `grid-reading:iohefy-a#0`,
+			phase: 'free',
+			temperature: 'hot',
+			promptedAt: id,
+			tempoBpm: 100,
+			leadBeats: null,
+			timingOffsetMs: null,
+			reactionMs: null,
+			correct: null,
+			verdict: { relation: 'phrase', version: 1, value: { attacks } },
+			success: null,
+			data:
+				over.data === undefined
+					? {
+							item: { grid: 'iohefy-a', index: 0 },
+							level: 0,
+							passage: { id: over.passageId ?? 's:0', index: INDEX.key, rank: 0, each: {}, items }
+						}
+					: over.data,
+			plan: over.plan === undefined ? null : over.plan,
+			observations: []
+		});
+	}
+
+	let clock = 0;
+	const heard = (
+		expectation: number,
+		midi: number,
+		correct: boolean,
+		placement: 'inside' | 'outside' | null,
+		offsetMs: number | null
+	) => ({
+		expectation,
+		time: (clock += 0.1),
+		readable: true,
+		judged: { correct, answer: { midi }, confusion: null },
+		placement,
+		offsetMs
+	});
+
+	/** The plan record a phrase round keeps: one range per change, as fractions text. */
+	const planOf = (ranges: number) => ({
+		expectations: Array.from({ length: ranges }, (_, i) => ({
+			at: `${i}/4`,
+			span: { until: `${i + 1}/4` },
+			role: 'target',
+			sensor: 'note',
+			content: null,
+			window: { ms: 30 },
+			bar: 0
+		})),
+		length: `${ranges}/4`,
+		policy: { unit: 'response', verdict: 'phrase', pairing: { mode: 'phrase' } },
+		mutedBars: [],
+		startAudioS: 1
+	});
+
+	it('tells each attack with its change, the pitch read, its membership and its placement', () => {
+		const lines = summarizePlayed({
+			executions: [],
+			attempts: [
+				gridPhrase(1, [
+					heard(0, 65, true, 'inside', 0),
+					heard(4, 71, false, 'inside', -30),
+					heard(4, 71, true, 'outside', null)
+				])
+			]
+		});
+		expect(lines[0].phrasePassages).toEqual([
+			{
+				passage: 's:0',
+				attacks: [
+					{
+						change: 0,
+						symbol: 'Dm7',
+						readable: true,
+						midi: 65,
+						admitted: true,
+						placement: 'inside',
+						offsetMs: 0
+					},
+					{
+						change: 4,
+						symbol: 'Cmaj7',
+						readable: true,
+						midi: 71,
+						admitted: false,
+						placement: 'inside',
+						offsetMs: -30
+					},
+					{
+						change: 4,
+						symbol: 'Cmaj7',
+						readable: true,
+						midi: 71,
+						admitted: true,
+						placement: 'outside',
+						offsetMs: null
+					}
+				]
+			}
+		]);
+		expect(lines[0].phrasePassages?.[0].ranges).toBeUndefined();
+	});
+
+	it('distinguishes an unreadable reading, a readable one without judgment, and a placement not evaluated', () => {
+		const lines = summarizePlayed({
+			executions: [],
+			attempts: [
+				gridPhrase(1, [
+					{
+						expectation: 1,
+						time: (clock += 0.1),
+						readable: false,
+						judged: null,
+						placement: 'inside',
+						offsetMs: -30
+					},
+					// Readable, but the range judges no content: the pitch was heard, nothing judged.
+					{
+						expectation: 1,
+						time: (clock += 0.1),
+						readable: true,
+						judged: null,
+						placement: null,
+						offsetMs: null
+					},
+					heard(1, 67, true, null, null)
+				])
+			]
+		});
+		expect(lines[0].phrasePassages?.[0].attacks).toEqual([
+			{
+				change: 1,
+				symbol: 'G7',
+				readable: false,
+				midi: null,
+				admitted: null,
+				placement: 'inside',
+				offsetMs: -30
+			},
+			{
+				change: 1,
+				symbol: 'G7',
+				readable: true,
+				midi: null,
+				admitted: null,
+				placement: null,
+				offsetMs: null
+			},
+			{
+				change: 1,
+				symbol: 'G7',
+				readable: true,
+				midi: 67,
+				admitted: true,
+				placement: null,
+				offsetMs: null
+			}
+		]);
+	});
+
+	it('tells the ranges the conserved plan knows, so a silent range between two others shows', () => {
+		const lines = summarizePlayed({
+			executions: [],
+			attempts: [
+				gridPhrase(1, [heard(0, 65, true, 'inside', 0), heard(2, 71, false, 'outside', null)], {
+					plan: planOf(3)
+				})
+			]
+		});
+		const detail = lines[0].phrasePassages?.[0];
+		expect(detail?.ranges).toEqual([
+			{ change: 0, symbol: 'Dm7' },
+			{ change: 1, symbol: 'G7' },
+			{ change: 2, symbol: 'Dm7' }
+		]);
+		// The middle range has no attack: the screen tells it silent, between the two others.
+		expect(detail?.attacks.map((attack) => attack.change)).toEqual([0, 2]);
+	});
+
+	it('invents no range when the plan is absent or unreadable', () => {
+		for (const plan of [
+			null,
+			{},
+			{ expectations: 'no' },
+			{ expectations: [{ at: null, span: 'point' }] }
+		]) {
+			const lines = summarizePlayed({
+				executions: [],
+				attempts: [gridPhrase(1, [heard(0, 65, true, 'inside', 0)], { plan })]
+			});
+			expect(lines[0].phrasePassages?.[0].ranges).toBeUndefined();
+			expect(lines[0].phrasePassages?.[0].attacks).toHaveLength(1);
+		}
+	});
+
+	it('keeps the symbol conserved at play time when the grid is gone', () => {
+		const lines = summarizePlayed({
+			executions: [],
+			attempts: [
+				gridPhrase(1, [heard(0, 65, true, 'inside', 0)], {
+					items: [{ grid: 'gone', index: 0, symbol: 'Dm7' }]
+				})
+			]
+		});
+		expect(lines[0].phrasePassages?.[0].attacks[0].symbol).toBe('Dm7');
+	});
+
+	it('keeps Dm7 when the grid has become G7 under the same id', () => {
+		// The imported file was replaced under the same name: the grid now reads G7 at rank 0.
+		registerGrid(
+			gridFromJson({
+				id: 'shifted',
+				title: 'Shifted',
+				beatsPerBar: 4,
+				bars: 1,
+				chords: [{ bar: 1, beat: 1, symbol: 'G7' }]
+			}),
+			'test'
+		);
+		expect(gridChanges(gridById('shifted'))[0].symbol).toBe('G7');
+		const lines = summarizePlayed({
+			executions: [],
+			attempts: [
+				gridPhrase(1, [heard(0, 65, true, 'inside', 0)], {
+					items: [{ grid: 'shifted', index: 0, symbol: 'Dm7' }],
+					plan: planOf(1)
+				})
+			]
+		});
+		const detail = lines[0].phrasePassages?.[0];
+		expect(detail?.attacks[0].symbol).toBe('Dm7');
+		expect(detail?.ranges?.[0].symbol).toBe('Dm7');
+	});
+
+	it('shows the rank without inventing when no symbol was conserved', () => {
+		const lines = summarizePlayed({
+			executions: [],
+			attempts: [
+				// An attempt recorded before the symbols were conserved: the grid reads Dm7 today,
+				// but nothing tells what was played.
+				gridPhrase(1, [heard(0, 65, true, 'inside', 0)], {
+					items: [{ grid: 'iohefy-a', index: 0 }]
+				}),
+				// An old attempt that keeps no passage data, on an exercise of its own.
+				gridPhrase(2, [heard(0, 65, true, 'inside', 0)], {
+					data: null,
+					exerciseId: 'old-phrase'
+				}),
+				// An exercise no file defines, its symbol conserved.
+				gridPhrase(3, [heard(2, 71, false, 'outside', null)], { exerciseId: 'gone-exercise' })
+			]
+		});
+		expect(lines).toHaveLength(3);
+		const [jam, old, gone] = lines;
+		expect(jam.phrasePassages?.[0].attacks[0].symbol).toBeNull();
+		expect(old.exerciseId).toBe('old-phrase');
+		expect(old.phrasePassages?.[0].attacks[0].symbol).toBeNull();
+		expect(gone.exerciseId).toBe('gone-exercise');
+		expect(gone.phrasePassages?.[0].attacks[0]).toEqual({
+			change: 2,
+			symbol: 'Dm7',
+			readable: true,
+			midi: 71,
+			admitted: false,
+			placement: 'outside',
+			offsetMs: null
+		});
+	});
+
+	it('tells no detail on a line without a phrase round, and a silent passage its empty list', () => {
+		const lines = summarizePlayed({
+			executions: [],
+			attempts: [gridPhrase(1, [])]
+		});
+		expect(lines[0].phrasePassages).toEqual([{ passage: 's:0', attacks: [] }]);
+		expect(lines[0].phrase).toEqual({ attacks: 0, readable: 0, admitted: 0, placed: 0 });
 	});
 });

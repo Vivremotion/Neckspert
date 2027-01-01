@@ -6,7 +6,12 @@
 	import { useAppServices } from '$lib/application/app';
 	import type { PlaySessionController } from '$lib/application/session/contract';
 	import { finishDestination } from '$lib/application/session/finishDestination';
-	import { sessionFromQuery } from '$lib/application/session/sessionFromQuery';
+	import {
+		SessionLevelError,
+		sessionFromQuery,
+		sessionLevelFromQuery
+	} from '$lib/application/session/sessionFromQuery';
+	import { LevelChoiceError } from '$lib/application/services/levelChoice';
 	import PlayFrame from '$lib/ui/play/PlayFrame.svelte';
 	import { sessionPageMessages } from './messages';
 
@@ -27,10 +32,34 @@
 				notFound = true;
 				return;
 			}
-			controller =
-				'routine' in origin
-					? await services.startRoutine(origin.routine, { free: origin.free === true })
-					: await services.startExercise(origin.exercise);
+			if ('routine' in origin) {
+				// A routine address ignores a level.
+				controller = await services.startRoutine(origin.routine, { free: origin.free === true });
+			} else {
+				let level: number | null;
+				try {
+					level = sessionLevelFromQuery(page.url.searchParams);
+				} catch (e) {
+					if (e instanceof SessionLevelError) {
+						error = t.invalidLevel(e.raw);
+						return;
+					}
+					throw e;
+				}
+				try {
+					controller =
+						level === null
+							? await services.startExercise(origin.exercise)
+							: await services.startExercise(origin.exercise, { level });
+				} catch (e) {
+					// Level refusals are told in the player's language; any other error keeps its own words.
+					if (e instanceof LevelChoiceError) {
+						error = e.code === 'no-choice' ? t.noLevelChoice : t.levelOutOfList(e.level, e.count);
+						return;
+					}
+					throw e;
+				}
+			}
 			// The frame tells the first exercise's instruction on its start screen.
 			await controller.ready?.();
 			ready = true;

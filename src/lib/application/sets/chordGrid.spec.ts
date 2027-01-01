@@ -199,7 +199,7 @@ describe('the presenters of the changes', () => {
 		it('keeps an attempt’s item, its passage, the shape heard and what went wrong', () => {
 			const { planned, round } = climbing;
 			const data = (result: { answer: unknown; confusion: unknown } | null) => ({
-				item: { grid: 'blues-f', index: 0 },
+				item: { grid: 'blues-f', index: 0, symbol: 'F7' },
 				passage: {
 					id: 's:0',
 					index: 'grid=blues-f;strings=3,2,1',

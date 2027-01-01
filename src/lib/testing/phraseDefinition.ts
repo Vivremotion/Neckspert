@@ -1,8 +1,9 @@
 /**
- * The lot-3 synthetic phrase definition (docs/superpowers/plans/2026-12-31-phrases-en-seance.md,
- * task 10), as a definition file writes it: a one-bar grid (Dm7 on beat 1, G7 on beat 2), a
- * manual-levels exercise practising the catalog skill `grid-reading`, one contiguous range per
- * change, judged by the descriptive phrase verdict on the note sensor.
+ * The synthetic phrase definition (docs/superpowers/plans/2026-12-31-phrases-en-seance.md,
+ * task 10, read on the grid since lot 4), as a definition file writes it: a one-bar grid (Dm7 on
+ * beat 1, G7 on beat 2), a manual-levels exercise practising the catalog skill `grid-reading`,
+ * one contiguous range per change, judged by the descriptive phrase verdict on the note sensor,
+ * drawn on the chart view with each change's symbol.
  *
  * Shared by `application/definitions/service.spec.ts` (the import checks) and
  * `application/session/series/phraseSession.spec.ts` (the played session). Synthetic data only.
@@ -75,7 +76,12 @@ export function phraseFile(options: PhraseFileOptions = {}): string {
 						pairing: { mode: 'phrase', ...(divisions ? { divisions } : {}) }
 					}
 				},
-				presentation: { primary: 'Joue sur la grille', target: 'Joue sur la grille' }
+				presentation: {
+					primary: '{symbol}',
+					secondary: '{title}',
+					target: '{symbol}'
+				},
+				view: 'grid-scroll'
 			}
 		]
 	});

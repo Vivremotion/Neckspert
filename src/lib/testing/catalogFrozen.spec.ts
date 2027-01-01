@@ -12,13 +12,14 @@ const IDS = [
 	'grid-in-direction',
 	'grid-in-zone',
 	'grid-reading',
+	'grid-phrase',
 	'rhythm-silent-bars',
 	'rhythm-two-four',
 	'rhythm-offbeats'
 ];
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
 
-it('holds exactly the eleven exercises', () => {
+it('holds exactly the twelve exercises', () => {
 	expect(
 		allExercises()
 			.map((exercise) => exercise.id)

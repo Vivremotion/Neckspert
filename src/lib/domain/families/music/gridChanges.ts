@@ -86,8 +86,10 @@ export const MUSIC_PASSAGE_DERIVATIONS: Readonly<Record<string, PassageDerivatio
 			return { grid: of.grid };
 		},
 		itemOf(member) {
-			const { id, rank } = member as GridChangeMember;
-			return { grid: id.slice(0, id.lastIndexOf(SEPARATOR)), index: rank };
+			const { id, rank, symbol } = member as GridChangeMember;
+			// The symbol travels with the item: a summary reads what was played, whatever the
+			// grid becomes later (a file replaced under the same id).
+			return { grid: id.slice(0, id.lastIndexOf(SEPARATOR)), index: rank, symbol };
 		}
 	}
 };

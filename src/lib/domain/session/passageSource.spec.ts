@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { compileRound } from '$lib/domain/exercise/round/compile';
 import type { ExerciseDefinition } from '$lib/domain/exercise/types';
 import { chordShapes } from '$lib/domain/families/guitar/chordShapes';
-import { triadOf } from '$lib/domain/grid';
+import { triadOf, gridChanges } from '$lib/domain/grid';
 import { gridById, registerGrid } from '$lib/domain/grid/registry';
 import { passageIndices, passageMembers } from '$lib/domain/exercise/passage/indices';
 import { roundCheckCost } from '$lib/domain/exercise/checkCost';
@@ -148,7 +148,11 @@ describe('createPassageSource', () => {
 		const s = source([CLIMB_PASSAGES], iohefy('chord-anchor', G_B_E));
 		const played = playPassage(s, { now: NOW });
 		expect(played.map((p) => p.item)).toEqual(
-			Array.from({ length: IOHEFY_CHANGES }, (_, index) => ({ grid: 'iohefy-a', index }))
+			gridChanges(gridById('iohefy-a')).map((change, index) => ({
+				grid: 'iohefy-a',
+				index,
+				symbol: change.symbol
+			}))
 		);
 		expect(played.map((p) => p.countIn ?? false)).toEqual(
 			Array.from({ length: IOHEFY_CHANGES }, (_, i) => i === 0)

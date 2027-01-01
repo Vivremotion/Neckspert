@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { exerciseTitle } from '$lib/application/session/playOrigin';
 	import { GLOSSARY, termOfFailure, termOfMeasure } from '$lib/domain/glossary';
+	import { formatNote, pitchOfMidi, spellPitch } from '$lib/domain/music';
 	import type { MeasureId } from '$lib/domain/time';
+	import type { PhraseAttackDetail, PhrasePassageDetail } from '$lib/domain/types';
 	import Term from '$lib/ui/primitives/Term.svelte';
 	import { provideGlossaryScope } from '$lib/ui/primitives/glossaryScope';
 	import { allGrids } from '$lib/domain/grid';
@@ -99,6 +101,54 @@
 	/** The share of a line's graded rounds that passed, in whole percent; null when none was graded. */
 	function share(line: PlayedExercise): number | null {
 		return line.graded > 0 ? Math.round((line.passed / line.graded) * 100) : null;
+	}
+
+	/** Lines drawn per passage at first: a long session stays cheap to display. */
+	const PHRASE_ATTACKS_SHOWN = 100;
+
+	/** How many lines each passage draws, beyond the first draw, by its key in this summary. */
+	let expanded = $state<Readonly<Record<string, number>>>({});
+
+	/** One attack of a phrase passage, in plain words: change, pitch read, membership, placement. */
+	function attackText(attack: PhraseAttackDetail): string {
+		const parts: string[] = [attack.symbol ?? t.changeN(attack.change + 1)];
+		if (!attack.readable) {
+			parts.push(t.unreadable);
+		} else {
+			if (attack.midi !== null)
+				parts.push(formatNote(spellPitch(pitchOfMidi(attack.midi), () => 0)));
+			if (attack.admitted === true) parts.push(t.admitted);
+			else if (attack.admitted === false) parts.push(t.foreign);
+			else parts.push(t.notJudged);
+		}
+		if (attack.placement === 'inside') parts.push(t.inTime);
+		else if (attack.placement === 'outside') parts.push(t.outsideWindow);
+		else parts.push(t.notEvaluated);
+		if (attack.offsetMs !== null) parts.push(t.offset(attack.offsetMs));
+		return parts.join(' · ');
+	}
+
+	/**
+	 * The display lines of a passage: each range the conserved plan knows, with its attacks or
+	 * its silence between the others; the attacks alone when no plan is kept (no silence invented).
+	 */
+	function passageLines(passage: PhrasePassageDetail): string[] {
+		if (!passage.ranges) return passage.attacks.map(attackText);
+		const lines: string[] = [];
+		const seen = new Set<number>();
+		for (const range of passage.ranges) {
+			seen.add(range.change);
+			const ofRange = passage.attacks.filter((attack) => attack.change === range.change);
+			if (ofRange.length === 0) {
+				lines.push(`${range.symbol ?? t.changeN(range.change + 1)} · ${t.silent}`);
+			} else {
+				for (const attack of ofRange) lines.push(attackText(attack));
+			}
+		}
+		for (const attack of passage.attacks) {
+			if (!seen.has(attack.change)) lines.push(attackText(attack));
+		}
+		return lines;
 	}
 
 	/** The series in memory, drawn only when it has a run to tell. */
@@ -231,6 +281,40 @@
 						{/if}
 						{#if line.tempo}
 							<span>{t.tempos(line.tempo.first, line.tempo.last)}</span>
+						{/if}
+						{#if line.phrasePassages}
+							<!-- The detail of each phrase passage: every known range with its attacks
+							     or its silence, each attack with its change, the pitch read, its
+							     membership and its placement. -->
+							<div class="phrase-detail">
+								{#each line.phrasePassages as passage, pi (pi)}
+									{@const lines = passageLines(passage)}
+									{@const key = `${summary.sessionId}:${line.exerciseId}:${line.scope ?? ''}:${pi}`}
+									{@const shown = expanded[key] ?? PHRASE_ATTACKS_SHOWN}
+									{#if line.phrasePassages.length > 1}
+										<p class="passage-name">{t.passageN(pi + 1)}</p>
+									{/if}
+									{#if lines.length === 0}
+										<p class="phrase-line">{t.silence}</p>
+									{:else}
+										<ul class="phrase-attacks" aria-label={t.phraseDetail}>
+											{#each lines.slice(0, shown) as text, li (li)}
+												<li>{text}</li>
+											{/each}
+											{#if lines.length > shown}
+												<li class="more">
+													<Button
+														variant="quiet"
+														onclick={() =>
+															(expanded = { ...expanded, [key]: shown + PHRASE_ATTACKS_SHOWN })}
+														>{t.showMore}</Button
+													>
+												</li>
+											{/if}
+										</ul>
+									{/if}
+								{/each}
+							</div>
 						{/if}
 					</li>
 				{/each}
@@ -404,6 +488,29 @@
 	.rows li.exercise strong,
 	.rows li.miss strong {
 		font-weight: 700;
+	}
+
+	.phrase-detail {
+		display: flex;
+		flex-direction: column;
+		gap: var(--np-step-1);
+		width: 100%;
+		font-size: var(--np-size-meta);
+		color: var(--np-earth-text);
+	}
+
+	.passage-name,
+	.phrase-line {
+		margin: 0;
+	}
+
+	.phrase-attacks {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: var(--np-step-1);
 	}
 
 	.fatigue.alert {

@@ -4,10 +4,15 @@ import type { AttemptPassage } from '$lib/domain/types';
 import type { VoicingFigureItem } from './placedVoicing';
 import type { ItemSet } from './types';
 
-/** A change of a chord grid: the grid and the rank of the change in it. */
+/**
+ * A change of a chord grid: the grid and the rank of the change in it. `symbol` is conserved
+ * when the item is made, so a summary reads what was played whatever the grid becomes later
+ * (a file replaced under the same id); absent on items parsed from a key or stored before.
+ */
 export interface ChangeItem {
 	grid: string;
 	index: number;
+	symbol?: string;
 }
 
 /** Joins a grid and the rank of a change in it: `iohefy-a#2`. */

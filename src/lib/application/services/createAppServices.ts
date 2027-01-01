@@ -49,6 +49,7 @@ import {
 	type LearningSubject
 } from '$lib/domain/learning';
 import { hasCards } from '$lib/domain/skill/registry';
+import { chosenLevelOf } from './levelChoice';
 import {
 	findRoutine,
 	opened,
@@ -139,27 +140,6 @@ export function createAppServices(
 			const own = owners.get(card.skill);
 			return own === undefined || own.some((owns) => owns(card));
 		});
-	};
-
-	/**
-	 * The level chosen for a manual exercise, as an index (the contract counts from 1); undefined
-	 * without a choice. Throws before anything starts: a choice on an exercise that holds none
-	 * (its progression is not manual, or it practises a skill with cards), or a level that is no
-	 * integer of 1..N.
-	 */
-	const chosenLevelOf = (
-		definition: ExerciseDefinition,
-		level: number | undefined
-	): number | undefined => {
-		if (level === undefined) return undefined;
-		if (progressionOf(definition) !== 'manual' || hasCards(definition.practices)) {
-			throw new Error(`Exercise ${definition.id} holds no level to choose`);
-		}
-		const count = exerciseLevelsOf(definition).length;
-		if (!Number.isInteger(level) || level < 1 || level > count) {
-			throw new Error(`Exercise ${definition.id} has levels 1..${count}, not ${level}`);
-		}
-		return level - 1;
 	};
 
 	/**

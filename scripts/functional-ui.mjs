@@ -1203,6 +1203,277 @@ try {
 		'en jeu libre, au-delà de ses premières consignes'
 	);
 
+	// The catalog exercise judged by the phrase verdict, shared by the legs below.
+	const phrase = catalogExercises.find((e) => e.round?.policy?.verdict === 'phrase');
+	const phraseTitle = titleOf(phrase);
+	/** The exercise's name in English as the Library tells it. */
+	const titleEnOf = (exercise) =>
+		exercise.title?.en ?? catalogSkills.find((skill) => skill.id === exercise.practices)?.name.en;
+	const phraseTitleEn = titleEnOf(phrase);
+
+	console.log('\nLa phrase sur la grille, au niveau choisi, jusqu’au bilan');
+	{
+		const title = phraseTitle;
+		const page = await openApp('/library');
+		// A narrow display: the choice, the chart and the summary must hold.
+		await page.call('Emulation.setDeviceMetricsOverride', {
+			width: 380,
+			height: 700,
+			deviceScaleFactor: 2,
+			mobile: false
+		});
+		const chosen = await evaluate(
+			page.call,
+			`async () => {
+				const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+				const find = () => [...document.querySelectorAll('.title b')].find(
+					(b) => b.textContent.trim() === ${JSON.stringify(title)}
+				);
+				for (let i = 0; i < 100 && !find(); i++) await wait(50);
+				const row = find()?.closest('li');
+				if (!row) return { found: false };
+				const radios = [...row.querySelectorAll('input[type="radio"]')];
+				const labels = radios.map((r) => r.getAttribute('aria-label'));
+				radios[1]?.click();
+				await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+				const start = [...row.querySelectorAll('a')].find((a) => a.textContent.trim() === 'Commencer');
+				const href = start?.getAttribute('href') ?? null;
+				const overflow = document.scrollingElement.scrollWidth - window.innerWidth;
+				start?.click();
+				return { found: true, labels, href, overflow };
+			}`
+		);
+		check(assert(chosen.found, `« ${title} » a sa ligne dans la Bibliothèque`));
+		check(
+			assert(
+				chosen.labels?.join(',') === 'Niveau 1,Niveau 2',
+				`le choix numérote les niveaux à partir de 1 (${chosen.labels?.join(', ')})`
+			)
+		);
+		check(
+			assert(
+				chosen.href?.includes('level=2'),
+				`le niveau 2 choisi voyage dans l’adresse (${chosen.href})`
+			)
+		);
+		check(
+			assert(
+				chosen.overflow <= 1,
+				`la Bibliothèque tient en affichage étroit (${chosen.overflow} px de débord)`
+			)
+		);
+
+		// Play: the chart follows the transport through at least two changes, then quit to the summary.
+		const seen = await evaluate(
+			page.call,
+			`async () => {
+				const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+				const status = () => document.querySelector('[data-status]')?.getAttribute('data-status') ?? 'absent';
+				const button = (label) =>
+					[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === label && !b.disabled);
+				for (let i = 0; i < 100 && !button('Commencer'); i++) await wait(50);
+				button('Commencer')?.click();
+				const chords = [];
+				const statuses = [];
+				let last = null;
+				let awaited = false;
+				let recounted = false;
+				const until = Date.now() + 90000;
+				while (Date.now() < until) {
+					const now = status();
+					if (now !== last) {
+						statuses.push(now);
+						last = now;
+					}
+					const chord = document.querySelector('[data-testid="current-chord"]')?.textContent?.trim();
+					if (chord && chords.at(-1) !== chord) chords.push(chord);
+					if (now === 'paused') button('Reprendre')?.click();
+					// The first passage has settled once the next one is counted in.
+					if (now === 'awaiting') awaited = true;
+					if (now === 'count-in' && awaited) recounted = true;
+					if (recounted && new Set(chords).size >= 2) break;
+					await wait(50);
+				}
+				const narrow = document.scrollingElement.scrollWidth - window.innerWidth;
+				document.querySelector('a.leave')?.click();
+				for (let i = 0; i < 100 && !location.pathname.startsWith('/summary'); i++) await wait(50);
+				return {
+					chords,
+					statuses,
+					narrow,
+					url: location.pathname,
+					text: document.body.innerText,
+					texts: [...document.querySelectorAll('body *')]
+						.filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()))
+						.map((el) => ({ text: el.textContent.trim().slice(0, 60), fontSize: getComputedStyle(el).fontSize }))
+				};
+			}`
+		);
+		check(
+			assert(
+				new Set(seen.chords).size >= 2,
+				`la grille suit le temps sur au moins deux changements (${[...new Set(seen.chords)].join(' → ') || 'aucun'})`
+			)
+		);
+		check(
+			assert(seen.narrow <= 1, `le jeu tient en affichage étroit (${seen.narrow} px de débord)`)
+		);
+		check(
+			assert(seen.url.startsWith('/summary'), `le bilan s’ouvre après « Quitter » (${seen.url})`)
+		);
+		check(assert(seen.text.includes(title), `le bilan nomme « ${title} »`));
+		check(
+			assert(
+				seen.text.includes('Silence') || seen.text.includes('·'),
+				'le bilan détaille la phrase (silence ou attaques)'
+			)
+		);
+		noteTiny('app-phrase-summary', seen.texts);
+		noExceptions(page, 'phrase au niveau choisi');
+		await page.close();
+	}
+
+	console.log('\nLes erreurs de niveau, en français puis en anglais');
+	{
+		// A mistyped or out-of-list level is refused in French, before anything starts.
+		for (const [query, text] of [
+			[`exercise=${phrase.id}&level=abc`, 'Niveau invalide'],
+			[`exercise=${phrase.id}&level=0x10`, 'Niveau invalide'],
+			[`exercise=${phrase.id}&level=99`, 'Niveau 99 hors liste']
+		]) {
+			const page = await openApp(`/session?${query}`);
+			const seen = await evaluate(
+				page.call,
+				`async () => {
+					for (let i = 0; i < 100 && !document.querySelector('[role="alert"]'); i++) {
+						await new Promise((resolve) => setTimeout(resolve, 50));
+					}
+					return {
+						text: document.querySelector('[role="alert"]')?.textContent ?? '',
+						status: document.querySelector('[data-status]')?.getAttribute('data-status') ?? 'absent',
+						texts: [...document.querySelectorAll('body *')]
+							.filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()))
+							.map((el) => ({ text: el.textContent.trim().slice(0, 60), fontSize: getComputedStyle(el).fontSize }))
+					};
+				}`
+			);
+			check(
+				assert(
+					seen.text.includes(text) && seen.status === 'absent',
+					`"${query}" est refusé en français (« ${text} »), sans démarrer (${seen.status})`
+				)
+			);
+			noteTiny('app-session-level-error', seen.texts);
+			noExceptions(page, `erreur de niveau ${query}`);
+			await page.close();
+		}
+
+		// Switch the app to English, then the same refusals and the choice speak English.
+		{
+			const page = await openApp('/settings');
+			const switched = await evaluate(
+				page.call,
+				`async () => {
+					const group = [...document.querySelectorAll('[role="group"]')].find(
+						(g) => g.getAttribute('aria-label') === 'Langue'
+					);
+					const en = group ? [...group.querySelectorAll('button')].find((b) => b.textContent.trim() === 'EN') : null;
+					en?.click();
+					for (let i = 0; i < 100 && !document.body.innerText.includes('Language'); i++) {
+						await new Promise((resolve) => setTimeout(resolve, 50));
+					}
+					return document.body.innerText.includes('Language');
+				}`
+			);
+			check(assert(switched, 'les réglages passent à l’anglais'));
+			noExceptions(page, 'réglages en anglais');
+			await page.close();
+		}
+		{
+			const page = await openApp('/library');
+			const choice = await evaluate(
+				page.call,
+				`async () => {
+					const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+					const find = () => [...document.querySelectorAll('.title b')].find(
+						(b) => b.textContent.trim() === ${JSON.stringify(phraseTitleEn)}
+					);
+					for (let i = 0; i < 100 && !find(); i++) await wait(50);
+					const row = find()?.closest('li');
+					if (!row) return { found: false };
+					const radios = [...row.querySelectorAll('input[type="radio"]')];
+					const labels = radios.map((r) => r.getAttribute('aria-label'));
+					const group = row.querySelector('[role="radiogroup"]')?.getAttribute('aria-label') ?? null;
+					radios[1]?.click();
+					await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+					const start = [...row.querySelectorAll('a')].find((a) => a.getAttribute('href')?.includes('level='));
+					return { found: true, labels, group, start: start?.textContent.trim() ?? null, href: start?.getAttribute('href') ?? null };
+				}`
+			);
+			check(
+				assert(
+					choice.found &&
+						choice.group === 'Level' &&
+						choice.labels?.join(',') === 'Level 1,Level 2',
+					`le choix parle anglais (${choice.group}, ${choice.labels?.join(', ')})`
+				)
+			);
+			check(
+				assert(
+					choice.start === 'Start' && choice.href?.includes('level=2'),
+					`« Start » mène au niveau 2 choisi (${choice.href})`
+				)
+			);
+			noExceptions(page, 'bibliothèque en anglais');
+			await page.close();
+		}
+		for (const [query, text] of [
+			[`exercise=${phrase.id}&level=abc`, 'Invalid level'],
+			[`exercise=${phrase.id}&level=99`, 'Level 99 is out of list']
+		]) {
+			const page = await openApp(`/session?${query}`);
+			const seen = await evaluate(
+				page.call,
+				`async () => {
+					for (let i = 0; i < 100 && !document.querySelector('[role="alert"]'); i++) {
+						await new Promise((resolve) => setTimeout(resolve, 50));
+					}
+					return {
+						text: document.querySelector('[role="alert"]')?.textContent ?? '',
+						status: document.querySelector('[data-status]')?.getAttribute('data-status') ?? 'absent'
+					};
+				}`
+			);
+			check(
+				assert(
+					seen.text.includes(text) && seen.status === 'absent',
+					`"${query}" est refusé en anglais (« ${text} »), sans démarrer (${seen.status})`
+				)
+			);
+			noExceptions(page, `erreur de niveau en anglais ${query}`);
+			await page.close();
+		}
+		// Back to French for the imported-file legs that follow.
+		{
+			const page = await openApp('/settings');
+			await evaluate(
+				page.call,
+				`async () => {
+					const group = [...document.querySelectorAll('[role="group"]')].find(
+						(g) => g.getAttribute('aria-label') === 'Language'
+					);
+					const fr = group ? [...group.querySelectorAll('button')].find((b) => b.textContent.trim() === 'FR') : null;
+					fr?.click();
+					for (let i = 0; i < 100 && !document.body.innerText.includes('Langue'); i++) {
+						await new Promise((resolve) => setTimeout(resolve, 50));
+					}
+					return document.body.innerText.includes('Langue');
+				}`
+			);
+			await page.close();
+		}
+	}
+
 	console.log('\nFichier importé, depuis les Réglages');
 	{
 		const page = await openApp('/settings');

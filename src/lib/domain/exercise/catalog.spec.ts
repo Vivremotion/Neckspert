@@ -109,7 +109,7 @@ describe('exercise catalog', () => {
 		expect(JSON.parse(JSON.stringify(allExercises()), fractionsBack)).toEqual(allExercises());
 		// A round template holds no fraction object: it goes through JSON as it is.
 		const rounds = allExercises().filter((exercise) => exercise.round);
-		expect(rounds).toHaveLength(11);
+		expect(rounds).toHaveLength(12);
 		for (const { round } of rounds) expect(JSON.parse(JSON.stringify(round))).toEqual(round);
 	});
 

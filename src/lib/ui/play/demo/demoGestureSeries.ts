@@ -1,7 +1,7 @@
 import { SET_PRESENTERS, VIEW_PRESENTERS } from '$lib/application/sets';
 import type { ChordExpectation } from '$lib/application/ports';
 import { AttemptRecorder } from '$lib/application/session/AttemptRecorder';
-import { chordSensor } from '$lib/application/session/sensors';
+import { chordSensor, noteSensor } from '$lib/application/session/sensors';
 import { SessionController } from '$lib/application/session/SessionController.svelte';
 import { SessionMemory } from '$lib/application/session/sessionMemory';
 import { allExercises, exerciseById, findExercise } from '$lib/domain/exercise';
@@ -115,6 +115,7 @@ export function demoGestureSeries(mode: DemoGestureMode, locale: () => Locale) {
 	const clock = new FakeClock();
 	const sounds = new FakeSoundScheduler(clock);
 	const chords = new FakeChordVerifier();
+	const detector = new FakeNoteDetector();
 	const repositories = {
 		attempts: new InMemoryAttemptRepository(),
 		sessions: new InMemorySessionRepository(),
@@ -155,8 +156,9 @@ export function demoGestureSeries(mode: DemoGestureMode, locale: () => Locale) {
 		{
 			clock,
 			sounds,
-			detector: new FakeNoteDetector(),
-			sensors: { chord: chordSensor(chords) },
+			detector,
+			// Every exercise the session opens plays here: the phrase's note sensor too.
+			sensors: { chord: chordSensor(chords), note: noteSensor(detector) },
 			presenters: SET_PRESENTERS,
 			views: VIEW_PRESENTERS,
 			plays: allExercises()
