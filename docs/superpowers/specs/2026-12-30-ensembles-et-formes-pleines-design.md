@@ -1,5 +1,13 @@
 # Chantier 3 — Ensembles admis et formes pleines (#23)
 
+## Contrat du lot 3 — séance
+
+Le service lance un exercice seul avec `startExercise(id, { level: 2 })` pour choisir le deuxième niveau manuel. Ce choix vaut pour la séance entière. Le mode automatique conserve le comportement antérieur. Un passage descriptif sans niveaux n'a pas de progression. Une figure à résultat booléen accepte aussi le choix manuel.
+
+Le changement entendu et sa triade ou son matériau écrit déterminent l'appartenance. En rythme contraint, une attaque dans la tolérance d'une position est attribuée à sa plage, indépendamment de la hauteur. Sinon, sa plage reste celle de l'instant corrigé. Sans divisions, le placement est inconnu. Le relevé par attaque est conservé sans décision globale. Le [guide des fichiers](../../fichiers-de-definitions.md#une-phrase-sur-une-grille) décrit les limites et l'exemple Dm7 → G7.
+
+Le lot 4 expose le choix et la lecture du bilan au joueur. Les essais synthétiques du lot 3 ne valident pas la perception du placement sur guitare. Au lot 5, comparer sur prises annotées la tolérance à différents tempos, les chevauchements, les syncopes tenues, les réattaques proches et les erreurs de détection. Mesurer séparément la résolution des attaques et leur attribution temporelle.
+
 Proposition du 30 décembre 2026, à discuter avant tout plan d’implémentation. Elle remplace le brouillon qui imposait une note sur chaque premier temps. Cette contrainte changerait l’exercice d’improvisation. Le corpus, les supports et les définitions qui en seraient tirées restent privés. Les exemples ci-dessous sont des cas de test inventés.
 
 ## Conclusion de l’étude
