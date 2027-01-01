@@ -480,8 +480,8 @@ describe('summarizePlayed, phrase rounds', () => {
 		const lines = summarizePlayed({
 			executions: [],
 			attempts: [
-				phrase(1, [attack(0, true, 'inside'), attack(0, false, 'inside')]),
-				phrase(2, [attack(1, null, 'inside'), attack(1, true, 'outside')]),
+				phrase(1, [attack(0, true, 'inside'), { ...attack(0, false, 'inside'), time: 0.05 }]),
+				phrase(2, [attack(1, null, 'inside'), { ...attack(1, true, 'outside'), time: 0.15 }]),
 				// A graded round beside them keeps its own counts.
 				responseAttempt({
 					id: 3,

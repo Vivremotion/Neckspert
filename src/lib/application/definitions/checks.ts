@@ -190,6 +190,17 @@ export function definitionChecks(
 				const prefix = `${exercise.id}: `;
 				return problem.startsWith(prefix) ? problem.slice(prefix.length) : problem;
 			}
+			// Only the note sensor supplies the MIDI payload required for pitch membership.
+			for (const [i, expectation] of (exercise.round?.expectations ?? []).entries()) {
+				if (
+					'content' in expectation &&
+					isSelectionTemplate(expectation.content) &&
+					expectation.content.family === 'pitch-classes' &&
+					expectation.sensor !== 'note'
+				) {
+					return `round.expectations[${i}].sensor must be note for pitch-classes`;
+				}
+			}
 			const opens = passagesOpensProblem(exercise);
 			if (opens !== null) return opens;
 			const learning = learningProblem(exercise);

@@ -1344,17 +1344,24 @@ export class SessionController implements PlaySessionController {
 		// It sounds as the run did, its muted bars heard: the pulse found again, not the silence
 		// practised; its last bar counted only where the run's level counts one.
 		const setup = this.runSetupOf(played);
-		const { to } = this.transport.breath(from, breathMinMs ?? 0, {
+		// A continuous passage can be scheduled before the previous round settles.
+		// Keep the requested silent bars before the breath and its counted bar.
+		const breathFrom = from + (taken.restBars ?? 0);
+		const { to } = this.transport.breath(breathFrom, breathMinMs ?? 0, {
 			accompaniment: setup.listenIn ?? this.seriesClick,
 			countIn: setup.countIn
 		});
-		this.breath = { from, to };
+		this.breath = { from: breathFrom, to };
 		this.accompaniedUntil = to;
 		this.pending = this.leveled(taken);
 		this.wakeAt(Fraction.of(from), (time) => {
 			this.endRun(time, 'done');
-			this.log?.open('breath', time);
+			this.log?.open(breathFrom > from ? 'rest' : 'breath', time);
 		});
+		if (breathFrom > from)
+			this.wakeAt(Fraction.of(breathFrom), (time) => {
+				this.log?.open('breath', time);
+			});
 		const after = round?.given.settleAfter ?? Fraction.ZERO;
 		this.wakeAt(end.add(after), (now) => {
 			if (round) this.settleLingering(round, now);

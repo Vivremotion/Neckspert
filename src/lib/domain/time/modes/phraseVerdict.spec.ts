@@ -7,12 +7,7 @@ import type { RoundPlan } from '../plan';
 import { PlanRound, type RoundOutcome, type VerdictEnvelope } from '../round';
 import { ROUND_MODES } from './index';
 import { phrasePairing } from './phrase';
-import {
-	phraseCounts,
-	phraseReportOf,
-	phraseVerdict,
-	type PhraseReport
-} from './phraseVerdict';
+import { phraseCounts, phraseReportOf, phraseVerdict, type PhraseReport } from './phraseVerdict';
 import { F, mapAt } from './testing/plans';
 
 /** The pitch-classes family is registered publicly since lot 3: this only runs the test. */
@@ -104,6 +99,17 @@ function playPhrase(options: {
 }
 
 describe('phraseVerdict', () => {
+	it('keeps only timing when the last pitch reading is provisional', () => {
+		const { report } = playPhrase({
+			windowMs: 30,
+			divisions: [1],
+			attacks: [{ time: 0.7, midi: 71, final: false }]
+		});
+		expect(report?.attacks).toEqual([
+			expect.objectContaining({ time: 0.7, readable: false, judged: null, placement: 'inside' })
+		]);
+	});
+
 	it('describes each attack without grading the performance', () => {
 		withPitchClasses(() => {
 			const { outcome, report } = playPhrase({
@@ -229,15 +235,9 @@ describe('phraseVerdict', () => {
 	it('reads back only a known version with a coherent shape', () => {
 		expect(phraseReportOf(null)).toBeNull();
 		expect(phraseReportOf(undefined)).toBeNull();
-		expect(
-			phraseReportOf({ relation: 'phrase', version: 2, value: { attacks: [] } })
-		).toBeNull();
-		expect(
-			phraseReportOf({ relation: 'cycle', version: 1, value: { attacks: [] } })
-		).toBeNull();
-		expect(
-			phraseReportOf({ relation: 'phrase', version: 1, value: { attacks: 'no' } })
-		).toBeNull();
+		expect(phraseReportOf({ relation: 'phrase', version: 2, value: { attacks: [] } })).toBeNull();
+		expect(phraseReportOf({ relation: 'cycle', version: 1, value: { attacks: [] } })).toBeNull();
+		expect(phraseReportOf({ relation: 'phrase', version: 1, value: { attacks: 'no' } })).toBeNull();
 		expect(
 			phraseReportOf({ relation: 'phrase', version: 1, value: { attacks: [{ time: 'x' }] } })
 		).toBeNull();
@@ -245,7 +245,18 @@ describe('phraseVerdict', () => {
 			phraseReportOf({
 				relation: 'phrase',
 				version: 1,
-				value: { attacks: [{ expectation: 0, time: 0.1, readable: true, judged: null, placement: 'maybe', offsetMs: null }] }
+				value: {
+					attacks: [
+						{
+							expectation: 0,
+							time: 0.1,
+							readable: true,
+							judged: null,
+							placement: 'maybe',
+							offsetMs: null
+						}
+					]
+				}
 			})
 		).toBeNull();
 		const report: PhraseReport = { attacks: [] };

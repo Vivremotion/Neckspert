@@ -718,15 +718,54 @@ describe('target attempts', () => {
 				}
 			]
 		};
-		const plan = { expectations: [{}, {}], length: '1', policy: {}, mutedBars: [] };
+		const plan = {
+			expectations: [{}, {}],
+			length: '1',
+			startAudioS: 0,
+			tempo: { bpm: 100, unit: '1/4', at: '0' },
+			policy: {},
+			mutedBars: []
+		};
 		const phrase = { relation: 'phrase', version: 1, value: report };
+		const timed = { ...plan, startAudioS: 2.5, tempo: { bpm: 100, unit: '1/4', at: '0' } };
+		const restoreAt = (time: number) =>
+			invalid({
+				success: null,
+				correct: null,
+				plan: timed,
+				verdict: { ...phrase, value: { attacks: [{ ...report.attacks[0], time }] } }
+			});
+		expect(() => restoreAt(4.899)).not.toThrow();
+		expect(() => restoreAt(4.9)).toThrow();
+		expect(() => restoreAt(9)).toThrow();
 		expect(() => invalid({ success: null, correct: null, verdict: phrase, plan })).not.toThrow();
+		const first = report.attacks[0];
+		for (const attacks of [
+			[first, first],
+			[{ ...first, readable: false }],
+			[{ ...first, time: -10 }],
+			[{ ...first, placement: 'outside' }]
+		]) {
+			expect(() =>
+				invalid({ success: null, correct: null, verdict: { ...phrase, value: { attacks } }, plan })
+			).toThrow();
+		}
+		for (const badPlan of [null, { ...plan, startAudioS: 2.5 }]) {
+			expect(() =>
+				invalid({ success: null, correct: null, verdict: phrase, plan: badPlan })
+			).toThrow();
+		}
+		expect(() => invalid({ success: true, correct: true, verdict: phrase, plan })).toThrow();
 		// Unknown version, malformed report, attack out of the plan's ranges: refused.
 		expect(() => invalid({ success: null, verdict: { ...phrase, version: 2 }, plan })).toThrow(
 			/success/
 		);
 		expect(() =>
-			invalid({ success: null, verdict: { relation: 'phrase', version: 1, value: { attacks: 'no' } }, plan })
+			invalid({
+				success: null,
+				verdict: { relation: 'phrase', version: 1, value: { attacks: 'no' } },
+				plan
+			})
 		).toThrow(/success/);
 		expect(() =>
 			invalid({

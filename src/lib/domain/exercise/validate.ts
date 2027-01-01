@@ -544,7 +544,7 @@ function servedFiguresProblem(definition: ExerciseDefinition, budget: CheckBudge
 
 /**
  * Why a passage's member cannot be played: the round of a member of an index's first passage
- * (each passage param at its first value, the params of level 1) does not compile, naming the
+ * (first parameters for ordinary rounds, every variant and level for continuous passages) does not compile, naming the
  * member, its rank and the index. More rounds than `MAX_PASSAGE_ROUND_CHECKS` are refused, counted once
  * the first passages' members are read and before any round is compiled. An index whose first
  * passage has no member, or that cannot be read (`isUnplayable`), is left to the source, which
@@ -561,48 +561,75 @@ function passageRoundsProblem(definition: ExerciseDefinition, budget: CheckBudge
 		const problem = continuousProblem(definition);
 		if (problem) return problem;
 	}
-	const each = firstEach(definition);
-	const firsts: { index: PassageIndex; members: Member[] }[] = [];
-	let count = 0;
-	for (const index of passageIndices(definition)) {
-		let members: Member[];
-		try {
-			members = passageMembers(definition, index, each);
-		} catch (error) {
-			if (isUnplayable(error)) continue;
-			throw error;
+	const indices = passageIndices(definition);
+	const levelCount = whole ? exerciseLevelsOf(definition).length : 1;
+	// A saved cursor can resume at a different value in each list. Bound all
+	// variants before expanding them, including empty or unplayable selections.
+	const lists = Object.entries(passages.each ?? {});
+	let variants = 1;
+	if (whole)
+		for (const [, values] of lists) {
+			variants *= values.length;
+			if (variants * indices.length * levelCount > MAX_PASSAGE_ROUND_CHECKS)
+				return `passages.each gives more than ${MAX_PASSAGE_ROUND_CHECKS} index and level combinations`;
 		}
-		count += members.length;
-		if (members.length > 0) firsts.push({ index, members });
+	const firsts: { index: PassageIndex; members: Member[]; each: Record<string, unknown> }[] = [];
+	let count = 0;
+	for (let variant = 0; variant < variants; variant++) {
+		let cursor = variant;
+		const each =
+			variant === 0
+				? firstEach(definition)
+				: Object.fromEntries(
+						lists.map(([name, values]) => {
+							const value = values[cursor % values.length];
+							cursor = Math.floor(cursor / values.length);
+							return [name, value];
+						})
+					);
+		for (const index of indices) {
+			let members: Member[];
+			try {
+				members = passageMembers(definition, index, each);
+			} catch (error) {
+				if (isUnplayable(error)) continue;
+				throw error;
+			}
+			count += members.length * levelCount;
+			if (whole && count > MAX_PASSAGE_ROUND_CHECKS)
+				return `passages gives more than ${MAX_PASSAGE_ROUND_CHECKS} continuous member checks`;
+			if (members.length > 0) firsts.push({ index, members, each });
+		}
 	}
-	if (count > MAX_PASSAGE_ROUND_CHECKS) {
+	if (count > MAX_PASSAGE_ROUND_CHECKS)
 		return `passages gives ${count} rounds to check in the first passage of each index, more than ${MAX_PASSAGE_ROUND_CHECKS}`;
-	}
 	// What depends on a level alone is resolved once for all the members.
 	const cache: ResolutionCache = new Map();
 	const weight = roundCheckCost(definition);
-	for (const { index, members } of firsts) {
+	for (const { index, members, each } of firsts) {
 		if (whole) {
-			// One composed round per index, its members compiled inside and charged as they compile.
+			// A level may override the material, length or window of any member.
 			const items = members.map((member) => derivation.itemOf(member));
-			budget.charge(weight * members.length);
-			try {
-				compileContinuousPassage(
-					definition,
-					continuousRound(definition, index, each, items, 0),
-					definition.meter ?? METER_4_4,
-					{
-						previewBeats: definition.flow?.previewBeats ?? 0,
-						fromRunStart: null,
-						cache,
-						maxExpectations: budget.left
-					}
-				);
-			} catch (error) {
-				if (error instanceof RoundCheckExceeded) budget.charge(error.cost);
-				if (!isUnplayable(error)) throw error;
-				const problem = (error as Error).message.replace(`${definition.id}: `, '');
-				return `passages of index ${index.key} does not compile whole: ${problem}`;
+			budget.charge(weight * members.length * levelCount);
+			for (let level = 0; level < levelCount; level++) {
+				try {
+					compileContinuousPassage(
+						definition,
+						continuousRound(definition, index, each, items, level),
+						definition.meter ?? METER_4_4,
+						{
+							previewBeats: definition.flow?.previewBeats ?? 0,
+							fromRunStart: null,
+							cache,
+							maxExpectations: budget.left
+						}
+					);
+				} catch (error) {
+					if (error instanceof RoundCheckExceeded) budget.charge(error.cost);
+					if (!isUnplayable(error)) throw error;
+					const problem = (error as Error).message.replace(`${definition.id}: `, '');
+					return `passages of index ${index.key} does not compile whole at level ${level + 1}: ${problem}`;
+				}
 			}
 			continue;
 		}
@@ -688,6 +715,8 @@ export function validateExercise(
 		// threshold, no repetition is read on its observations.
 		const verdictId = definition.round?.policy.verdict;
 		if (verdictId !== undefined && ROUND_MODES.verdicts[verdictId]?.descriptive === true) {
+			if (hasSkill(definition.practices) && skillById(definition.practices).memory)
+				return 'round.policy.verdict is descriptive on a skill with cards';
 			if (progressionOf(definition) === 'automatic') {
 				return 'progression is automatic on a descriptive verdict, which decides nothing';
 			}

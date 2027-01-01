@@ -23,6 +23,34 @@ import { exerciseById } from '$lib/domain/exercise/registry';
 const check = (exercise: ExerciseDefinition) => definitionChecks().exercise(exercise);
 
 describe('definitionChecks', () => {
+	it('rejects a descriptive policy for a card skill even without levels', () => {
+		expect(
+			check({
+				...LOCATE_NECK,
+				levels: undefined,
+				round: {
+					prompt: { lead: 1 },
+					length: { beats: 4 },
+					expectations: [
+						{
+							at: { beats: 0 },
+							until: { beats: 4 },
+							sensor: 'note',
+							content: { family: 'note-places' },
+							window: { ms: 30 }
+						}
+					],
+					policy: {
+						unit: 'response',
+						correction: false,
+						verdict: 'phrase',
+						pairing: { mode: 'phrase' }
+					}
+				}
+			})
+		).toMatch(/descriptive.*cards/);
+	});
+
 	it('accepts every exercise of the catalog', () => {
 		expect(allExercises().map((e) => [e.id, check(e)])).toEqual(
 			allExercises().map((e) => [e.id, null])

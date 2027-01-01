@@ -100,7 +100,10 @@ class PhrasePairing implements Pairing {
 	private readonly slotsS: number[] | null;
 	private readonly slotRange: number[] | null;
 	/** The reading kept of each attack, by its time, with its readability. */
-	private readonly kept = new Map<number, { payload: unknown; final: boolean; readable: boolean }>();
+	private readonly kept = new Map<
+		number,
+		{ payload: unknown; final: boolean; readable: boolean }
+	>();
 
 	constructor(
 		private readonly context: PairingContext,
@@ -202,8 +205,11 @@ class PhrasePairing implements Pairing {
 				expectation: range.expectation,
 				time,
 				// An unreadable reading keeps its instant only: no content is judged on it.
-				judged: reading.readable ? this.context.judge(range.expectation, reading.payload) : null,
-				readable: reading.readable,
+				judged:
+					reading.final && reading.readable
+						? this.context.judge(range.expectation, reading.payload)
+						: null,
+				readable: reading.final && reading.readable,
 				late: false,
 				pending: !reading.final,
 				correction: null,
@@ -235,8 +241,8 @@ class PhrasePairing implements Pairing {
 }
 
 /**
- * The experimental phrase pairing, not registered in `ROUND_MODES`: `phrasePairing(strategy)`
- * gives it for a test to inject. With `plan.policy.pairing.divisions` written, each attack is
+ * The registered phrase pairing uses the nearest position. Tests can inject another strategy.
+ * With `plan.policy.pairing.divisions` written, each attack is
  * placed on the optional positions of the beat (`subdivisionTimes`, then `placeAttacks` with
  * the round's window as the tolerance) and judged in the range of its attributed position;
  * without divisions, it is judged at the heard instant, with a null timing.

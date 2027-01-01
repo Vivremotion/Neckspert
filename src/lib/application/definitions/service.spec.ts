@@ -435,6 +435,44 @@ describe('createDefinitionsService', () => {
 });
 
 describe('a continuous phrase file', () => {
+	it('validates later passage variants at the last manual level', () => {
+		const file = JSON.parse(phraseFile({ material: [['D'], ['G']] }));
+		const exercise = file.exercises[0];
+		exercise.passages.each = { size: [1, 2] };
+		exercise.passages.members.take = { param: 'size' };
+		exercise.levels[1].params['materials.test-ii-v'] = [['D']];
+		const loaded = loadDefinitions({
+			catalog: CATALOG_FILES,
+			imported: { 'variant.json': JSON.stringify(file) }
+		});
+		expect(loaded.imported.refusals[0]?.reason).toMatch(/level 2.*materials/);
+	});
+	it('rejects a large product before expanding continuous variants', () => {
+		const file = JSON.parse(phraseFile());
+		file.exercises[0].passages.each = Object.fromEntries(
+			['a', 'b', 'c'].map((k) => [k, Array.from({ length: 64 }, (_, i) => i + 1)])
+		);
+		const loaded = loadDefinitions({
+			catalog: CATALOG_FILES,
+			imported: { 'huge.json': JSON.stringify(file) }
+		});
+		expect(loaded.imported.refusals[0]?.reason).toMatch(/passages.each.*combinations/);
+	});
+	it.each(['sensor', 'level'])('refuses an unplayable phrase at import: %s', (failure) => {
+		const file = JSON.parse(phraseFile({ material: [['D'], ['G']] }));
+		const exercise = file.exercises[0];
+		if (failure === 'sensor') exercise.round.expectations[0].sensor = 'attack';
+		else exercise.levels[1].params['materials.test-ii-v'] = [['D']];
+		const loaded = loadDefinitions({
+			catalog: CATALOG_FILES,
+			imported: { 'bad.json': JSON.stringify(file) }
+		});
+		expect(loaded.imported.refusals[0]?.reason).toMatch(
+			failure === 'sensor' ? /sensor/ : /level 2.*materials/
+		);
+		expect(exerciseIds()).not.toContain('test-phrase');
+	});
+
 	afterEach(() => {
 		loadDefinitions({ catalog: CATALOG_FILES });
 	});

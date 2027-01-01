@@ -67,8 +67,7 @@ export function phraseVerdict(): VerdictMode {
 					time: pair.time,
 					readable: pair.readable,
 					judged: pair.judged,
-					placement:
-						pair.timing === 'on-time' ? 'inside' : extra.has(pair.time) ? 'outside' : null,
+					placement: pair.timing === 'on-time' ? 'inside' : extra.has(pair.time) ? 'outside' : null,
 					offsetMs: pair.offsetMs
 				}))
 			};
@@ -94,14 +93,22 @@ export function phraseReportOf(verdict: VerdictEnvelope | null | undefined): Phr
 	}
 	const value = verdict.value as Partial<PhraseReport> | null;
 	if (typeof value !== 'object' || value === null || !Array.isArray(value.attacks)) return null;
+	let previous = -Infinity;
 	for (const attack of value.attacks) {
 		if (typeof attack !== 'object' || attack === null) return null;
 		const a = attack as Partial<PhraseAttack>;
-		if (typeof a.expectation !== 'number' || !Number.isInteger(a.expectation) || a.expectation < 0) {
+		if (
+			typeof a.expectation !== 'number' ||
+			!Number.isInteger(a.expectation) ||
+			a.expectation < 0
+		) {
 			return null;
 		}
 		if (typeof a.time !== 'number' || !Number.isFinite(a.time)) return null;
-		if (typeof a.readable !== 'boolean') return null;
+		if (a.time < 0 || a.time <= previous) return null;
+		previous = a.time;
+		if (typeof a.readable !== 'boolean' || (!a.readable && a.judged !== null)) return null;
+		if ((a.placement === 'inside') !== (a.offsetMs !== null)) return null;
 		if (a.placement !== 'inside' && a.placement !== 'outside' && a.placement !== null) return null;
 		if (a.offsetMs !== null && (typeof a.offsetMs !== 'number' || !Number.isFinite(a.offsetMs))) {
 			return null;

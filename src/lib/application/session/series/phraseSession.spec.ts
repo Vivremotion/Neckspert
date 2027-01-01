@@ -270,6 +270,24 @@ describe('a phrase session from an imported file (task 10)', () => {
 		loadDefinitions({ catalog: CATALOG_FILES });
 	});
 
+	it('leaves two silent bars and a counted bar before the next passage', async () => {
+		const file = JSON.parse(phraseFile());
+		file.exercises[0].passages.restBars = 2;
+		const s = await startPhraseSession(1, JSON.stringify(file));
+		const bar = 4 * BEAT_S;
+		const second = s.endS + 3 * bar;
+		await runOnTransport(s.deps, () => s.deps.clock.now() >= second + bar + 0.3);
+		const clicks = s.deps.sounds
+			.emitted()
+			.filter((c) => c.time >= s.endS - 1e-6 && c.time < second - 1e-6);
+		s.controller.quit();
+		await drain();
+		expect(clicks.map((c) => c.sound)).toEqual(['click-accent', 'click', 'click', 'click']);
+		expect(clicks[0].time).toBeCloseTo(second - bar, 7);
+		const attempts = await s.deps.attempts.listBySession(s.controller.sessionId);
+		expect(attempts).toHaveLength(2);
+		expect(attempts[1].plan).toMatchObject({ startAudioS: expect.closeTo(second, 6) });
+	});
 	it('Si 71 around the change: the boundary matrix at both tolerances', async () => {
 		// −31 ms: outside both windows, judged in the heard Dm7 range, foreign, unplaced.
 		for (const level of [1, 2]) {
@@ -513,6 +531,22 @@ describe('a phrase session from an imported file (task 10)', () => {
 		expect(lateRead.report.attacks[0].offsetMs).toBeCloseTo(-30, 0);
 	});
 
+	it('accepts a delayed final reading after the bar but excludes an onset exactly at its end', async () => {
+		const s = await startPhraseSession(1);
+		await runOnTransport(s.deps, () => s.deps.clock.now() >= s.endS + 0.04, 0.001, 9000);
+		for (const offset of [-0.05, 0])
+			s.deps.detector.emitNote({
+				time: s.endS + offset + LATENCY_MS / 1000,
+				midi: B_MIDI,
+				frequencyHz: frequencyOf(B_MIDI),
+				clarity: 0.9
+			});
+		await settle(s);
+		const { report } = await readAttempt(s);
+		expect(report.attacks).toHaveLength(1);
+		expect(report.attacks[0].time).toBeCloseTo(s.endS - 0.05, 7);
+		expect(report.attacks[0].judged?.correct).toBe(true);
+	});
 	it('a repeated degree counts each attack once, moves no level and creates no card; the summary survives reopening', async () => {
 		const session = await startPhraseSession(2);
 		const levelPuts = vi.spyOn(session.deps.levels, 'put');

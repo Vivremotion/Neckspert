@@ -536,38 +536,44 @@ describe('DexieBackup', () => {
 		expect(validateBackup(JSON.parse(JSON.stringify(exported)))).toEqual(exported);
 	});
 
-describe('DexieBackup, a descriptive attempt', () => {
-	it('exports and imports again a null success with its phrase report', async () => {
-		const report = {
-			attacks: [
-				{
-					expectation: 0,
-					time: 0.1,
-					readable: true,
-					judged: { correct: true, answer: { midi: 65 }, confusion: null },
-					placement: 'inside',
-					offsetMs: 0
-				}
-			]
-		};
-		const plan = { expectations: [{}], length: '1', policy: {}, mutedBars: [] };
-		await new DexieAttemptRepository(db).add(
-			makeAttempt({
-				success: null,
-				correct: null,
-				reactionMs: null,
-				timingOffsetMs: null,
-				verdict: { relation: 'phrase', version: 1, value: report },
-				plan
-			})
-		);
-		const file = await new DexieBackup(db).exportAll();
-		expect(() => validateBackup(JSON.parse(JSON.stringify(file)))).not.toThrow();
-		await new DexieBackup(db).importAll(JSON.parse(JSON.stringify(file)));
-		const [stored] = await new DexieAttemptRepository(db).all();
-		expect(stored.success).toBeNull();
-		expect(stored.verdict).toEqual({ relation: 'phrase', version: 1, value: report });
+	describe('DexieBackup, a descriptive attempt', () => {
+		it('exports and imports again a null success with its phrase report', async () => {
+			const report = {
+				attacks: [
+					{
+						expectation: 0,
+						time: 0.1,
+						readable: true,
+						judged: { correct: true, answer: { midi: 65 }, confusion: null },
+						placement: 'inside',
+						offsetMs: 0
+					}
+				]
+			};
+			const plan = {
+				expectations: [{}],
+				length: '1',
+				startAudioS: 0,
+				tempo: { bpm: 100, unit: '1/4', at: '0' },
+				policy: {},
+				mutedBars: []
+			};
+			await new DexieAttemptRepository(db).add(
+				makeAttempt({
+					success: null,
+					correct: null,
+					reactionMs: null,
+					timingOffsetMs: null,
+					verdict: { relation: 'phrase', version: 1, value: report },
+					plan
+				})
+			);
+			const file = await new DexieBackup(db).exportAll();
+			expect(() => validateBackup(JSON.parse(JSON.stringify(file)))).not.toThrow();
+			await new DexieBackup(db).importAll(JSON.parse(JSON.stringify(file)));
+			const [stored] = await new DexieAttemptRepository(db).all();
+			expect(stored.success).toBeNull();
+			expect(stored.verdict).toEqual({ relation: 'phrase', version: 1, value: report });
+		});
 	});
-});
-
 });
