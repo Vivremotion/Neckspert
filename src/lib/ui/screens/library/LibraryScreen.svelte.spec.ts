@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LibraryEntry } from '$lib/application/app';
 import { i18n } from '$lib/i18n/index.svelte';
@@ -93,5 +93,75 @@ describe('LibraryScreen', () => {
 			'Nothing to play for now'
 		]);
 		expect(list[0].querySelector('b')?.textContent).toBe('Title a');
+	});
+
+	describe('a level choice', () => {
+		it('is offered only on a playable exercise with manual levels, the first chosen', () => {
+			render(LibraryScreen, {
+				props: {
+					entries: [
+						entry('auto'),
+						entry('manual', { selectableLevels: 3 }),
+						entry('resting', { playable: false, selectableLevels: 2 })
+					]
+				}
+			});
+			const groups = screen.getAllByRole('radiogroup');
+			expect(groups).toHaveLength(1);
+			expect(groups[0].getAttribute('aria-label')).toBe('Niveau');
+			const radios = within(groups[0]).getAllByRole('radio');
+			expect(radios.map((radio) => radio.getAttribute('value'))).toEqual(['1', '2', '3']);
+			expect(radios.map((radio) => radio.getAttribute('aria-label'))).toEqual([
+				'Niveau 1',
+				'Niveau 2',
+				'Niveau 3'
+			]);
+			expect((radios[0] as HTMLInputElement).checked).toBe(true);
+			expect((radios[1] as HTMLInputElement).checked).toBe(false);
+			// The other entries keep their plain link or none.
+			expect(screen.getByRole('link', { name: /Titre auto/ }).getAttribute('href')).toBe(
+				'/session?exercise=auto'
+			);
+			expect(screen.queryByRole('link', { name: /Titre resting/ })).toBeNull();
+		});
+
+		it('leads to the session at the level picked, the first by default', async () => {
+			render(LibraryScreen, {
+				props: { entries: [entry('manual', { selectableLevels: 2 })] }
+			});
+			const start = () => screen.getByRole('link', { name: 'Commencer' });
+			expect(start().getAttribute('href')).toBe('/session?exercise=manual&level=1');
+			await fireEvent.click(screen.getByRole('radio', { name: 'Niveau 2' }));
+			expect(start().getAttribute('href')).toBe('/session?exercise=manual&level=2');
+			await fireEvent.click(screen.getByRole('radio', { name: 'Niveau 1' }));
+			expect(start().getAttribute('href')).toBe('/session?exercise=manual&level=1');
+		});
+
+		it('is a native radio group, reachable and operable from the keyboard', () => {
+			render(LibraryScreen, {
+				props: { entries: [entry('manual', { selectableLevels: 2 })] }
+			});
+			const group = screen.getByRole('radiogroup', { name: 'Niveau' });
+			const radios = within(group).getAllByRole('radio');
+			for (const radio of radios) {
+				expect(radio.tagName).toBe('INPUT');
+				expect(radio.getAttribute('type')).toBe('radio');
+				// Native radios of one name: the browser moves the choice with the arrow keys.
+				expect(radio.getAttribute('name')).toBe(radios[0].getAttribute('name'));
+				expect((radio as HTMLInputElement).tabIndex).toBeGreaterThanOrEqual(0);
+			}
+		});
+
+		it('speaks the choice in the player’s language', () => {
+			i18n.locale = 'en';
+			render(LibraryScreen, {
+				props: { entries: [entry('manual', { selectableLevels: 2 })] }
+			});
+			expect(screen.getByRole('radiogroup', { name: 'Level' })).toBeTruthy();
+			expect(screen.getByRole('radio', { name: 'Level 2' })).toBeTruthy();
+			expect(screen.getByRole('link', { name: 'Start' }).getAttribute('href')).toBe(
+				'/session?exercise=manual&level=1'
+			);
+		});
 	});
 });

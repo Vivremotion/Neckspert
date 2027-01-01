@@ -52,6 +52,53 @@ describe('/session page, an exercise alone', () => {
 			expect(nav.goto).not.toHaveBeenCalled();
 		}
 	);
+
+	it('starts the exercise at the level the address names', async () => {
+		nav.search = '?exercise=grid-reading&level=2';
+		const startExercise = vi.fn(async () => idleController());
+		const services = createFakeAppServices({ startExercise });
+		render(SessionHarness, { props: { services } });
+		await waitFor(() =>
+			expect(startExercise).toHaveBeenCalledWith('grid-reading', { level: 2 })
+		);
+	});
+
+	it.each([['?exercise=grid-reading&level=abc'], ['?exercise=grid-reading&level=0']])(
+		'refuses an invalid level without starting anywhere else (%s)',
+		async (search) => {
+			nav.search = search;
+			const startExercise = vi.fn(async () => idleController());
+			const startRoutine = vi.fn(async () => idleController());
+			const services = createFakeAppServices({ startExercise, startRoutine });
+			render(SessionHarness, { props: { services } });
+			await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+			expect(startExercise).not.toHaveBeenCalled();
+			expect(startRoutine).not.toHaveBeenCalled();
+			cleanup();
+		}
+	);
+
+	it('tells the refusal of a level out of the exercise’s list, starting nothing', async () => {
+		nav.search = '?exercise=grid-reading&level=99';
+		const startExercise = vi.fn(async () => {
+			throw new Error('Exercise grid-reading has levels 1..2, not 99');
+		});
+		const services = createFakeAppServices({ startExercise });
+		render(SessionHarness, { props: { services } });
+		await waitFor(() =>
+			expect(screen.getByText('Exercise grid-reading has levels 1..2, not 99')).toBeTruthy()
+		);
+	});
+
+	it('ignores a level named on a routine address', async () => {
+		nav.search = '?routine=notes&level=2';
+		const startRoutine = vi.fn(async () => idleController());
+		const startExercise = vi.fn(async () => idleController());
+		const services = createFakeAppServices({ startRoutine, startExercise });
+		render(SessionHarness, { props: { services } });
+		await waitFor(() => expect(startRoutine).toHaveBeenCalledWith('notes', { free: false }));
+		expect(startExercise).not.toHaveBeenCalled();
+	});
 });
 
 describe('/session page, an address that leads nowhere', () => {

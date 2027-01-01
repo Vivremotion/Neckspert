@@ -25,6 +25,13 @@
 	const home = $derived(homeMessages());
 	const words = $derived({ short: home.minutes, spoken: home.minutesSpoken });
 
+	/**
+	 * The level picked for each exercise with a choice, counted from 1, the first by default.
+	 * Component state only: nothing is written to the preferences, and the pick travels in
+	 * the session address, so the browser's back and forward keep it.
+	 */
+	let picks = $state<Readonly<Record<string, number>>>({});
+
 	/** The routines that list it, and that it has nothing to play now. */
 	function whyOf(entry: LibraryEntry): string | undefined {
 		const routines = entry.routines.map((title) => title[i18n.locale]).join(', ');
@@ -36,16 +43,37 @@
 	}
 
 	const blocks = $derived(
-		entries.map((entry): Block => ({
-			key: entry.exerciseId,
-			title: entry.title[i18n.locale],
-			why: whyOf(entry),
+		entries.map((entry): Block => {
+			const base = {
+				key: entry.exerciseId,
+				title: entry.title[i18n.locale],
+				why: whyOf(entry)
+			};
+			if (!entry.playable) return base;
 			// Played alone, as every session, for one session length.
-			...(entry.playable && {
-				duration: formatMinutes(SESSION_MS, words),
-				href: `${resolve('/session')}?exercise=${encodeURIComponent(entry.exerciseId)}`
-			})
-		}))
+			const duration = formatMinutes(SESSION_MS, words);
+			const session = (level: number | null) =>
+				`${resolve('/session')}?exercise=${encodeURIComponent(entry.exerciseId)}${level === null ? '' : `&level=${level}`}`;
+			// No choice but on an exercise whose levels the player picks.
+			if (entry.selectableLevels === null) return { ...base, duration, href: session(null) };
+			const selected = picks[entry.exerciseId] ?? 1;
+			return {
+				...base,
+				duration,
+				choice: {
+					label: t.level,
+					count: entry.selectableLevels,
+					selected,
+					name: `level-${entry.exerciseId}`,
+					optionLabel: (level: number) => t.levelN(level),
+					onpick: (level: number) => {
+						picks = { ...picks, [entry.exerciseId]: level };
+					},
+					startLabel: t.start,
+					href: session(selected)
+				}
+			};
+		})
 	);
 </script>
 

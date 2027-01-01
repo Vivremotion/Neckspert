@@ -6,7 +6,7 @@
 	import { useAppServices } from '$lib/application/app';
 	import type { PlaySessionController } from '$lib/application/session/contract';
 	import { finishDestination } from '$lib/application/session/finishDestination';
-	import { sessionFromQuery } from '$lib/application/session/sessionFromQuery';
+	import { sessionFromQuery, sessionLevelFromQuery } from '$lib/application/session/sessionFromQuery';
 	import PlayFrame from '$lib/ui/play/PlayFrame.svelte';
 	import { sessionPageMessages } from './messages';
 
@@ -27,10 +27,16 @@
 				notFound = true;
 				return;
 			}
+			// A level is read for an exercise alone only; a routine address ignores it. An
+			// invalid one throws here, before anything starts; an out-of-list one is refused
+			// by startExercise, also before anything starts.
+			const level = 'exercise' in origin ? sessionLevelFromQuery(page.url.searchParams) : null;
 			controller =
 				'routine' in origin
 					? await services.startRoutine(origin.routine, { free: origin.free === true })
-					: await services.startExercise(origin.exercise);
+					: level === null
+						? await services.startExercise(origin.exercise)
+						: await services.startExercise(origin.exercise, { level });
 			// The frame tells the first exercise's instruction on its start screen.
 			await controller.ready?.();
 			ready = true;

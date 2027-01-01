@@ -18,3 +18,19 @@ export function sessionFromQuery(query: URLSearchParams): SessionOrigin | null {
 	if (exercise !== null && findExercise(exercise)) return { exercise };
 	return null;
 }
+
+/**
+ * The level an address asks for (`&level=<n>`, counted from 1): null when it names none.
+ * Throws when one is written but is not a positive integer, so a mistyped address never
+ * starts silently at another level; the out-of-list refusal is `startExercise`'s own.
+ * Read for an exercise played alone only: a routine address ignores it.
+ */
+export function sessionLevelFromQuery(query: URLSearchParams): number | null {
+	const raw = query.get('level');
+	if (raw === null) return null;
+	const level = Number(raw);
+	if (!Number.isInteger(level) || level < 1) {
+		throw new Error(`Invalid level in the session address: "${raw}"`);
+	}
+	return level;
+}
