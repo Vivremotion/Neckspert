@@ -20,11 +20,7 @@ import {
 } from './phraseAnnotations.ts';
 import { matchAttacks, DEFAULT_MATCH_THRESHOLD_MS } from './phraseMatch.ts';
 import { computePathReport, type PathReport } from './phraseReport.ts';
-import {
-	buildPhraseRanges,
-	idealClockAttacks,
-	audioChainAttacks
-} from './phraseReplay.ts';
+import { buildPhraseRanges, idealClockAttacks, audioChainAttacks } from './phraseReplay.ts';
 import type { PlacementStrategy } from '../../src/lib/domain/time/judge/optionalPlacement.ts';
 
 export const BENCH_REPORT_VERSION = 1;
@@ -126,7 +122,14 @@ async function benchTake(
 	});
 
 	// Audio chain path: WAV through production detectors, latency subtracted once, then placed.
-	const audioDetected = await audioChainAttacks(take, ranges, divisions, windowMs, strategy, wavDir);
+	const audioDetected = await audioChainAttacks(
+		take,
+		ranges,
+		divisions,
+		windowMs,
+		strategy,
+		wavDir
+	);
 	const audioMatch = matchAttacks(scoredTruth, audioDetected, matchThresholdMs);
 	const audioReport = computePathReport({
 		truth: scoredTruth,
@@ -235,7 +238,9 @@ if (isMain) {
 	const divisionsRaw = flags.get('divisions');
 	const divisions = divisionsRaw ? divisionsRaw.split(',').map(Number) : [1, 2, 3, 4];
 	const windowMs = Number(flags.get('window') ?? '30');
-	const matchThresholdMs = Number(flags.get('match-threshold') ?? String(DEFAULT_MATCH_THRESHOLD_MS));
+	const matchThresholdMs = Number(
+		flags.get('match-threshold') ?? String(DEFAULT_MATCH_THRESHOLD_MS)
+	);
 	const strategy = (flags.get('strategy') ?? 'nearest') as PlacementStrategy;
 
 	runBench({

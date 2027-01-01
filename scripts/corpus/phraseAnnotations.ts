@@ -68,12 +68,19 @@ function checkTake(take: PhraseTakeAnnotation, index: number, seenIds: Set<strin
 	if (typeof take.id !== 'string' || take.id.length === 0) fail(`${at}: missing id`);
 	if (seenIds.has(take.id)) fail(`${at}: duplicate id "${take.id}"`);
 	seenIds.add(take.id);
-	if (typeof take.wav !== 'string' || take.wav.length === 0) fail(`${at} ("${take.id}"): missing wav`);
+	if (typeof take.wav !== 'string' || take.wav.length === 0)
+		fail(`${at} ("${take.id}"): missing wav`);
 	if (typeof take.tempoBpm !== 'number' || !Number.isFinite(take.tempoBpm) || take.tempoBpm <= 0) {
 		fail(`${at} ("${take.id}"): tempoBpm must be a positive finite number, got ${take.tempoBpm}`);
 	}
-	if (typeof take.latencyMs !== 'number' || !Number.isFinite(take.latencyMs) || take.latencyMs < 0) {
-		fail(`${at} ("${take.id}"): latencyMs must be a non-negative finite number, got ${take.latencyMs}`);
+	if (
+		typeof take.latencyMs !== 'number' ||
+		!Number.isFinite(take.latencyMs) ||
+		take.latencyMs < 0
+	) {
+		fail(
+			`${at} ("${take.id}"): latencyMs must be a non-negative finite number, got ${take.latencyMs}`
+		);
 	}
 	if (typeof take.origin !== 'string' || take.origin.length === 0) {
 		fail(`${at} ("${take.id}"): missing origin`);
@@ -141,14 +148,21 @@ function checkAttacks(attacks: GroundTruthAttack[], grid: GridAnnotation, takeId
 	}
 	let previous = -Infinity;
 	for (const [i, attack] of attacks.entries()) {
-		if (typeof attack.timeSec !== 'number' || !Number.isFinite(attack.timeSec) || attack.timeSec < 0) {
+		if (
+			typeof attack.timeSec !== 'number' ||
+			!Number.isFinite(attack.timeSec) ||
+			attack.timeSec < 0
+		) {
 			fail(`take "${takeId}": attack ${i} has invalid timeSec ${attack.timeSec}`);
 		}
 		if (attack.timeSec <= previous) {
 			fail(`take "${takeId}": attacks must be sorted by timeSec in strictly increasing order`);
 		}
 		previous = attack.timeSec;
-		if (attack.midi !== null && (typeof attack.midi !== 'number' || !Number.isInteger(attack.midi))) {
+		if (
+			attack.midi !== null &&
+			(typeof attack.midi !== 'number' || !Number.isInteger(attack.midi))
+		) {
 			fail(`take "${takeId}": attack ${i} has invalid midi ${attack.midi}`);
 		}
 		if (

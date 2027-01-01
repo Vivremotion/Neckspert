@@ -58,7 +58,14 @@ describe('computePathReport', () => {
 			{ timeSec: 0.1, midi: 65, readable: true, rangeIndex: 0, placement: 'inside', offsetMs: 0 },
 			{ timeSec: 0.7, midi: 71, readable: true, rangeIndex: 1, placement: 'inside', offsetMs: 0 },
 			{ timeSec: 1.3, midi: 67, readable: true, rangeIndex: 1, placement: 'inside', offsetMs: 0 },
-			{ timeSec: 2.0, midi: 60, readable: true, rangeIndex: 1, placement: 'outside', offsetMs: null }
+			{
+				timeSec: 2.0,
+				midi: 60,
+				readable: true,
+				rangeIndex: 1,
+				placement: 'outside',
+				offsetMs: null
+			}
 		];
 		const match = matchAttacks(truth, detected, 150);
 		const report = computePathReport({ truth, detected, match });
@@ -69,7 +76,14 @@ describe('computePathReport', () => {
 	it('counts unreadable detected attacks', () => {
 		const truth = truthAttacks();
 		const detected: DetectedAttack[] = [
-			{ timeSec: 0.1, midi: null, readable: false, rangeIndex: 0, placement: 'inside', offsetMs: 0 },
+			{
+				timeSec: 0.1,
+				midi: null,
+				readable: false,
+				rangeIndex: 0,
+				placement: 'inside',
+				offsetMs: 0
+			},
 			{ timeSec: 0.7, midi: 71, readable: true, rangeIndex: 1, placement: 'inside', offsetMs: 0 },
 			{ timeSec: 1.3, midi: 67, readable: true, rangeIndex: 1, placement: 'inside', offsetMs: 0 }
 		];
@@ -82,7 +96,14 @@ describe('computePathReport', () => {
 		const truth = truthAttacks();
 		const detected: DetectedAttack[] = [
 			{ timeSec: 0.1, midi: 64, readable: true, rangeIndex: 0, placement: 'inside', offsetMs: 0 }, // wrong pitch
-			{ timeSec: 0.7, midi: null, readable: false, rangeIndex: 1, placement: 'inside', offsetMs: 0 }, // unreadable
+			{
+				timeSec: 0.7,
+				midi: null,
+				readable: false,
+				rangeIndex: 1,
+				placement: 'inside',
+				offsetMs: 0
+			}, // unreadable
 			{ timeSec: 1.3, midi: 67, readable: true, rangeIndex: 1, placement: 'inside', offsetMs: 0 } // correct
 		];
 		const match = matchAttacks(truth, detected, 150);
@@ -135,7 +156,14 @@ describe('computePathReport', () => {
 		const truth = truthAttacks();
 		const detected: DetectedAttack[] = [
 			{ timeSec: 0.1, midi: 65, readable: true, rangeIndex: 0, placement: 'inside', offsetMs: 0 },
-			{ timeSec: 0.7, midi: 71, readable: true, rangeIndex: 1, placement: 'outside', offsetMs: null },
+			{
+				timeSec: 0.7,
+				midi: 71,
+				readable: true,
+				rangeIndex: 1,
+				placement: 'outside',
+				offsetMs: null
+			},
 			{ timeSec: 1.3, midi: 67, readable: true, rangeIndex: 1, placement: 'inside', offsetMs: 5 }
 		];
 		const match = matchAttacks(truth, detected, 150);

@@ -254,8 +254,22 @@ describe('evaluation detects an error', () => {
 			{ timeSec: 0.6, midi: 71, rangeIndex: 1 }
 		];
 		const detected = [
-			{ timeSec: 0.04, midi: 65, readable: true, rangeIndex: 0, placement: 'outside' as const, offsetMs: null },
-			{ timeSec: 0.64, midi: 71, readable: true, rangeIndex: 1, placement: 'outside' as const, offsetMs: null }
+			{
+				timeSec: 0.04,
+				midi: 65,
+				readable: true,
+				rangeIndex: 0,
+				placement: 'outside' as const,
+				offsetMs: null
+			},
+			{
+				timeSec: 0.64,
+				midi: 71,
+				readable: true,
+				rangeIndex: 1,
+				placement: 'outside' as const,
+				offsetMs: null
+			}
 		];
 		const match = matchAttacks(truth, detected, DEFAULT_MATCH_THRESHOLD_MS);
 		const report = computePathReport({ truth, detected, match });
@@ -268,7 +282,14 @@ describe('evaluation detects an error', () => {
 	it('detects a pitch error', () => {
 		const truth = [{ timeSec: 0.0, midi: 65, rangeIndex: 0 }];
 		const detected = [
-			{ timeSec: 0.0, midi: 64, readable: true, rangeIndex: 0, placement: 'inside' as const, offsetMs: 0 }
+			{
+				timeSec: 0.0,
+				midi: 64,
+				readable: true,
+				rangeIndex: 0,
+				placement: 'inside' as const,
+				offsetMs: 0
+			}
 		];
 		const match = matchAttacks(truth, detected, DEFAULT_MATCH_THRESHOLD_MS);
 		const report = computePathReport({ truth, detected, match });
@@ -279,7 +300,14 @@ describe('evaluation detects an error', () => {
 	it('detects a range misattribution', () => {
 		const truth = [{ timeSec: 0.0, midi: 65, rangeIndex: 0 }];
 		const detected = [
-			{ timeSec: 0.0, midi: 65, readable: true, rangeIndex: 1, placement: 'inside' as const, offsetMs: 0 }
+			{
+				timeSec: 0.0,
+				midi: 65,
+				readable: true,
+				rangeIndex: 1,
+				placement: 'inside' as const,
+				offsetMs: 0
+			}
 		];
 		const match = matchAttacks(truth, detected, DEFAULT_MATCH_THRESHOLD_MS);
 		const report = computePathReport({ truth, detected, match });
@@ -293,7 +321,14 @@ describe('evaluation detects an error', () => {
 			{ timeSec: 0.6, midi: 71, rangeIndex: 1 }
 		];
 		const detected = [
-			{ timeSec: 0.0, midi: 65, readable: true, rangeIndex: 0, placement: 'inside' as const, offsetMs: 0 }
+			{
+				timeSec: 0.0,
+				midi: 65,
+				readable: true,
+				rangeIndex: 0,
+				placement: 'inside' as const,
+				offsetMs: 0
+			}
 		];
 		const match = matchAttacks(truth, detected, DEFAULT_MATCH_THRESHOLD_MS);
 		const report = computePathReport({ truth, detected, match });
@@ -303,8 +338,22 @@ describe('evaluation detects an error', () => {
 	it('detects an extra (detected but not played)', () => {
 		const truth = [{ timeSec: 0.0, midi: 65, rangeIndex: 0 }];
 		const detected = [
-			{ timeSec: 0.0, midi: 65, readable: true, rangeIndex: 0, placement: 'inside' as const, offsetMs: 0 },
-			{ timeSec: 1.5, midi: 60, readable: true, rangeIndex: 1, placement: 'outside' as const, offsetMs: null }
+			{
+				timeSec: 0.0,
+				midi: 65,
+				readable: true,
+				rangeIndex: 0,
+				placement: 'inside' as const,
+				offsetMs: 0
+			},
+			{
+				timeSec: 1.5,
+				midi: 60,
+				readable: true,
+				rangeIndex: 1,
+				placement: 'outside' as const,
+				offsetMs: null
+			}
 		];
 		const match = matchAttacks(truth, detected, DEFAULT_MATCH_THRESHOLD_MS);
 		const report = computePathReport({ truth, detected, match });
